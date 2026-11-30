@@ -186,7 +186,7 @@ try {
   Object.keys(localStorage).forEach(k => { if (k.indexOf('ngmi_') === 0 && k !== 'ngmi_fps' && k !== 'ngmi_a2hs_off') localStorage.removeItem(k); });
 } catch (e) {}
 try { indexedDB.deleteDatabase('ngmi_clips'); } catch (e) {}
-    const { useState, useEffect, useRef, useCallback } = React;
+    const { useState, useEffect, useRef, useCallback, useMemo } = React;
 
 
 // ============================================================================
@@ -3655,6 +3655,9 @@ const SHOOT_WEAPONS = {
   sniper: { name: 'MOON SNIPER', short: 'SNIPER', icon: '🎯', dmg: 95, rate: 1.0, mag: 8, reload: 1.1, spread: 0.002, moveSpread: 0.05, pellets: 1, auto: false, recoil: 0.09, snd: 'shot_sniper', zoom: 3.6, pierce: 4 },
   flamer: { name: 'DRAGON BREATH', short: 'FLAMER', icon: '🐉', dmg: 9, rate: 0.05, mag: 160, reload: 1.1, spread: 0.075, moveSpread: 0.02, pellets: 3, auto: true, recoil: 0.002, snd: 'shot_flame', zoom: 1.1, flame: true, range: 14 },
   revolver: { name: 'DIAMOND REVOLVER', short: 'REVOLVER', icon: '💎', dmg: 62, rate: 0.32, mag: 8, reload: 0.8, spread: 0.006, moveSpread: 0.02, pellets: 1, auto: false, recoil: 0.065, snd: 'shot_revolver', zoom: 1.35 },
+  // 2026-12-01 owner: "more powerful weapons" (zombie mode pickups only)
+  railgun: { name: 'MOON RAILGUN', short: 'RAILGUN', icon: '🛰️', dmg: 240, rate: 0.7, mag: 6, reload: 1.1, spread: 0.0015, moveSpread: 0.012, pellets: 1, auto: false, recoil: 0.1, snd: 'shot_sniper', zoom: 1.6, pierce: 14 },
+  auto12: { name: 'LIQUIDATOR AA-12', short: 'AA-12', icon: '🔱', dmg: 15, rate: 0.18, mag: 32, reload: 1.0, spread: 0.07, moveSpread: 0.02, pellets: 9, auto: true, recoil: 0.05, snd: 'shot_shotgun', zoom: 1.15 },
   // ---- melee: never run out, never reload. reach in metres, arc = cone half-angle cosine, cleave = bodies per swing ----
   knife: { name: 'COMBAT KNIFE', short: 'KNIFE', icon: '🔪', melee: true, dmg: 42, rate: 0.26, reach: 2.5, arc: 0.6, cleave: 1, knock: 3, mag: 999, reload: 0.01, spread: 0, moveSpread: 0, pellets: 1, auto: true, recoil: 0, snd: 'swing', zoom: 1.1, vmScale: 1.55, hip: [0.34, -0.44, -0.55] },
   machete: { name: 'MACHETE', short: 'MACHETE', icon: '🗡️', melee: true, dmg: 58, rate: 0.4, reach: 3.0, arc: 0.45, cleave: 2, knock: 5, mag: 999, reload: 0.01, spread: 0, moveSpread: 0, pellets: 1, auto: true, recoil: 0, snd: 'swing', zoom: 1.1, vmScale: 1.3, hip: [0.34, -0.44, -0.55] },
@@ -3669,7 +3672,7 @@ const SHOOT_WEAPONS = {
 const SHOVE = { reach: 3.1, arc: 0.4, cleave: 8, dmg: 5, knock: 13, cd: 0.7 };
 // Pickup rules: a better gun is never swapped for a worse one. RPG outranks everything,
 // is never auto-dropped, and a second RPG turns it into a DUAL RPG (2 rockets per shot).
-const WEAPON_RANK = { knife: 0, machete: 0, katana: 0, bat: 0, crowbar: 0, shovel: 0, axe: 0, sledge: 0, pistol: 1, revolver: 2, smg: 2, shotgun: 3, rifle: 3, flamer: 3, ak: 4, sniper: 4, gatling: 5, golden: 6, rpg: 9 };
+const WEAPON_RANK = { knife: 0, machete: 0, katana: 0, bat: 0, crowbar: 0, shovel: 0, axe: 0, sledge: 0, pistol: 1, revolver: 2, smg: 2, shotgun: 3, rifle: 3, flamer: 3, ak: 4, sniper: 4, gatling: 5, golden: 6, auto12: 6, railgun: 7, rpg: 9 };
 const weaponRank = k => (WEAPON_RANK[k] === undefined ? 1 : WEAPON_RANK[k]);
 const isMelee = k => !!(SHOOT_WEAPONS[k] && SHOOT_WEAPONS[k].melee);
 const weaponMag = w => SHOOT_WEAPONS[w.key].mag * (w.dual ? 2 : 1);
@@ -3682,6 +3685,8 @@ const SHOOT_PICKUPS = {
   sniper: { icon: '🎯', label: 'MOON SNIPER · hold Z / tap ADS to scope · pierces', color: '#38bdf8' },
   flamer: { icon: '🐉', label: 'DRAGON BREATH · short-range flamethrower', color: '#fb923c' },
   revolver: { icon: '💎', label: 'DIAMOND REVOLVER · 62 dmg a shot', color: '#67e8f9' },
+  railgun: { icon: '🛰️', label: 'MOON RAILGUN · 240 dmg · goes through a whole line', color: '#22d3ee' },
+  auto12: { icon: '🔱', label: 'LIQUIDATOR AA-12 · full-auto shotgun', color: '#f43f5e' },
   medkit: { icon: '➕', label: 'MEDKIT · H / tap ➕ to throw it to a teammate', color: '#ef4444' },
   nade: { icon: '💣', label: '+2 GRENADES · F / tap 💣 to throw', color: '#84cc16' },
   burger: { icon: '🍔', label: '+50 HP', color: '#facc15' },
@@ -3709,9 +3714,13 @@ const ZOMBIE_KINDS = {
   crawler: { name: 'LIQUIDATED CRAWLER', hp: 70, spd: [5.8, 7.2], dmg: 8, reach: 1.9, cd: 0.7, s: 1.45, w: 1, color: '#9fb98a', shirt: 0x57534e, crawl: true, hb: [0.42, 0.44, 0.28, 0.55, 1.25, 0.6] },
   spitter: { name: 'FUD SPITTER', hp: 75, spd: [3.4, 4.0], dmg: 6, reach: 2.2, cd: 1.1, s: 1.6, w: 0.8, color: '#bef264', shirt: 0x365314, spit: true },
   // special: hangs back and screams — nearby zombies frenzy and runners answer the call. Kill it first.
-  screamer: { name: 'FOMO SCREAMER', hp: 120, spd: [5.0, 5.6], dmg: 6, reach: 2.1, cd: 1.0, s: 1.6, w: 0.7, color: '#f472b6', shirt: 0xd33a2c, scream: true }
+  screamer: { name: 'FOMO SCREAMER', hp: 120, spd: [5.0, 5.6], dmg: 6, reach: 2.1, cd: 1.0, s: 1.6, w: 0.7, color: '#f472b6', shirt: 0xd33a2c, scream: true },
+  // 2026-12-01: sprints at you with dynamite strapped to its chest and blows up in your face. Pop it from range — the blast hurts the horde too
+  bomber: { name: 'LEVERAGE BOMBER', hp: 60, spd: [7.4, 8.4], dmg: 0, reach: 2.4, cd: 1, s: 1.4, w: 0.9, color: '#fb923c', shirt: 0x9a3412, bomb: true },
+  // 2026-12-01: crystal-armoured — body shots do 35 %, headshots, fire and explosions hurt normally
+  diamond: { name: 'DIAMOND HANDS', hp: 260, spd: [4.6, 5.4], dmg: 14, reach: 2.4, cd: 1.1, s: 1.75, w: 1.25, color: '#67e8f9', shirt: 0x164e63, armored: 0.35 }
 };
-const ZKIND_IDS = ['walker', 'runner', 'brute', 'bloater', 'boss', 'crawler', 'spitter', 'screamer']; // index goes on the wire: only ever append
+const ZKIND_IDS = ['walker', 'runner', 'brute', 'bloater', 'boss', 'crawler', 'spitter', 'screamer', 'bomber', 'diamond']; // index goes on the wire: only ever append
 const ZOMBIE_RAID_WAVES = 10;
 let zombieKit = null;
 // Radio story beats for the zombie raid (one per wave, shown once). Canon: the rug pull didn't just drain the liquidity, the Moon turned the rugged pandas into the undead, and PaperHands became the Rug Lord.
@@ -3770,6 +3779,11 @@ function buildZombieMesh(kind) {
       bossEye: bm(0xfacc15),
       spitEye: bm(0xd9f99d),
       wartM: std(0xa3e635, { emissive: 0x4d7c0f, emissiveIntensity: 0.9 }),
+      tntM: std(0xd33a2c, { emissive: 0x7f1d1d, emissiveIntensity: 0.8 }),
+      fuseM: bm(0xfde047),
+      crystalM: std(0x67e8f9, { emissive: 0x0e7490, emissiveIntensity: 0.9, metalness: 0.2, roughness: 0.2 }),
+      stick: sh(new THREE.CylinderGeometry(0.05, 0.05, 0.36, 6)),
+      gem: sh(new THREE.OctahedronGeometry(0.13, 0)),
       gold: std(0xd4a640, { metalness: 1, roughness: 0.25, emissive: 0x4a2f00, emissiveIntensity: 0.5, side: THREE.DoubleSide }),
       shirts: {}
     };
@@ -3816,7 +3830,7 @@ function buildZombieMesh(kind) {
   const sk = Math.random() < 0.5 ? -1 : 1;
   add(K.wound, K.flesh, sk * 0.17, 0.3, 0.2, 2.0, 1.4, 0.8, head);
   add(K.wound, K.bone, sk * 0.17, 0.33, 0.25, 1.4, 0.9, 0.5, head);
-  const eyeM = def.boss || def.scream ? K.bossEye : def.spit ? K.spitEye : K.eyeM;
+  const eyeM = def.boss || def.scream || def.bomb ? K.bossEye : def.spit || def.armored ? K.spitEye : K.eyeM;
   add(K.socket, K.dark, -0.14, 0.07, 0.34, 1.15, 1.25, 0.6, head); // sunken sockets
   add(K.socket, K.dark, 0.14, 0.07, 0.34, 1.15, 1.25, 0.6, head);
   add(K.eye, eyeM, -0.14, 0.05, 0.4, 1.1, 1.1, 1, head);
@@ -3882,6 +3896,22 @@ function buildZombieMesh(kind) {
     return g;
   });
   if (def.pop) [[0.3, 0.8, 0.38], [-0.34, 0.55, 0.3], [0.05, 1.0, 0.45], [-0.1, 0.4, -0.45], [0.38, 0.5, -0.3]].forEach(([x, y, z]) => add(K.wart, K.wartM, x * def.w, y, z * def.w));
+  if (def.bomb) {
+    // a belt of red dynamite around the chest with a lit fuse
+    for (let i = 0; i < 6; i++) {
+      const a = -1.1 + (i / 5) * 2.2;
+      add(K.stick, K.tntM, Math.sin(a) * 0.34 * def.w, 0.92, Math.cos(a) * 0.3 * def.w + 0.08, 1, 1, 1);
+    }
+    add(K.eye, K.fuseM, 0.1, 1.16, 0.36 * def.w + 0.08, 1.6, 1.6, 1.6);
+  }
+  if (def.armored) {
+    // crystal plates over the shoulders, chest and fists — the head is the weak spot
+    [[0.32, 1.12, 0.12], [-0.32, 1.12, 0.12], [0.12, 0.96, 0.34], [-0.12, 0.88, 0.34], [0, 1.08, -0.3], [0.24, 0.74, 0.26], [-0.24, 0.72, 0.26]].forEach(([x, y, z], i) => {
+      const g = add(K.gem, K.crystalM, x * def.w, y, z * def.w, 1.5, 1.9, 1.2);
+      g.rotation.set(i * 0.7, i * 1.3, 0.3);
+    });
+    arms.forEach(g => add(K.gem, K.crystalM, 0, -0.2, 0.98, 1.6, 1.6, 1.6, g));
+  }
   if (def.boss) {
     add(K.crown, K.gold, 0, 0.42, 0, 1, 1, 1, head);
     for (let i = 0; i < 6; i++) {
@@ -4158,6 +4188,34 @@ function buildGunModelFresh(key, view, dual = false) {
     part(0.11, 0.12, 0.5, 0, 0, -0.15, dark);
     part(0.06, 0.06, 0.6, 0, 0.03, -0.55, accent);
     part(0.09, 0.08, 0.22, 0, -0.06, -0.45, body);
+  } else if (key === 'railgun') {
+    // twin glowing rails, coil rings, a heavy dark body
+    const glow = mat(0x22d3ee, { metalness: 0.2, roughness: 0.2, emissive: 0x0891b2, emissiveIntensity: 1.1 });
+    const steel = mat(0x1e2430, { metalness: 0.8, roughness: 0.35 });
+    part(0.1, 0.15, 0.34, 0, -0.02, 0.26, steel); // stock
+    part(0.13, 0.16, 0.5, 0, 0, -0.12, steel); // receiver
+    part(0.05, 0.14, 0.08, 0, -0.14, 0.04, dark).rotation.x = -0.3; // grip
+    part(0.025, 0.03, 0.78, 0.045, 0.03, -0.66, glow); // rails
+    part(0.025, 0.03, 0.78, -0.045, 0.03, -0.66, glow);
+    part(0.03, 0.02, 0.78, 0, 0.07, -0.66, steel);
+    for (let i = 0; i < 4; i++) {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.012, 6, 14), i % 2 ? glow : steel);
+      ring.position.set(0, 0.03, -0.42 - i * 0.18);
+      g.add(ring);
+    }
+    part(0.06, 0.06, 0.16, 0, 0.13, -0.1, dark); // sight block
+  } else if (key === 'auto12') {
+    // boxy auto shotgun with a fat drum
+    const red = mat(0x9f1239, { metalness: 0.4, roughness: 0.45 });
+    part(0.1, 0.13, 0.3, 0, -0.02, 0.22, dark);
+    part(0.12, 0.15, 0.56, 0, 0, -0.14, red);
+    part(0.07, 0.07, 0.42, 0, 0.03, -0.6, accent);
+    part(0.05, 0.14, 0.08, 0, -0.14, 0.04, dark).rotation.x = -0.3;
+    const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.1, 14), dark);
+    drum.rotation.z = Math.PI / 2;
+    drum.position.set(0, -0.17, -0.16);
+    g.add(drum);
+    part(0.05, 0.05, 0.14, 0, 0.11, -0.12, dark);
   } else if (key === 'sniper') {
     part(0.1, 0.14, 0.32, 0, -0.03, 0.25, body);
     part(0.1, 0.12, 0.6, 0, 0, -0.15, dark);
@@ -4281,11 +4339,11 @@ function buildGunModelFresh(key, view, dual = false) {
     g.add(dot);
   }
   const muzzle = new THREE.Object3D();
-  muzzle.position.set(0, 0.03, key === 'revolver' ? -0.52 : key === 'flamer' ? -0.74 : key === 'pistol' ? -0.36 : key === 'shotgun' ? -0.88 : key === 'sniper' ? -1.15 : key === 'smg' ? -0.55 : key === 'ak' || key === 'golden' ? -0.84 : key === 'gatling' ? -0.86 : key === 'rpg' ? -1.15 : -0.75);
+  muzzle.position.set(0, 0.03, key === 'revolver' ? -0.52 : key === 'flamer' ? -0.74 : key === 'pistol' ? -0.36 : key === 'shotgun' ? -0.88 : key === 'sniper' ? -1.15 : key === 'smg' ? -0.55 : key === 'ak' || key === 'golden' ? -0.84 : key === 'gatling' ? -0.86 : key === 'rpg' ? -1.15 : key === 'railgun' ? -1.06 : key === 'auto12' ? -0.82 : -0.75);
   g.add(muzzle);
   g.userData.muzzle = muzzle;
   if (g.userData.melee) g.rotation.set(0.8, 0.22, key === 'knife' || key === 'machete' || key === 'katana' ? 1.2 : key === 'axe' ? -1.25 : 0);
-  g.userData.sightY = key === 'revolver' ? 0.07 : key === 'flamer' ? 0.1 : key === 'pistol' ? 0.03 : key === 'shotgun' ? 0.04 : key === 'sniper' ? 0.12 : key === 'ak' || key === 'golden' || key === 'rpg' ? 0.1 : key === 'gatling' ? 0.3 : 0.165;
+  g.userData.sightY = key === 'revolver' ? 0.07 : key === 'flamer' ? 0.1 : key === 'pistol' ? 0.03 : key === 'shotgun' ? 0.04 : key === 'sniper' ? 0.12 : key === 'ak' || key === 'golden' || key === 'rpg' ? 0.1 : key === 'gatling' ? 0.3 : key === 'railgun' ? 0.17 : key === 'auto12' ? 0.14 : 0.165;
   mergeStaticParts(g);
   return g;
 }
@@ -6948,7 +7006,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           from = res.point.clone().addScaledVector(d, 0.05);
         }
         if (!def.flame && last) {
-          spawnTracer(muzzle, last.point, w.key === 'golden' ? 0xffc93c : w.key === 'sniper' ? 0x9be7ff : 0xfff1a8);
+          spawnTracer(muzzle, last.point, w.key === 'golden' ? 0xffc93c : w.key === 'railgun' ? 0x22d3ee : w.key === 'sniper' ? 0x9be7ff : 0xfff1a8);
           queueTracer(muzzle, last.point);
         }
       }
@@ -7391,6 +7449,8 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       smg: { dmg: 20, burst: [7, 11], cd: 0.07, mag: 40 },
       flamer: { dmg: 22, burst: [10, 16], cd: 0.07, mag: 80, near: 16 },
       rifle: { dmg: 34, burst: [3, 4], cd: 0.16, mag: 30 },
+      railgun: { dmg: 260, burst: [1, 1], cd: 0.8, mag: 6 },
+      auto12: { dmg: 20, pellets: 7, burst: [3, 5], cd: 0.2, mag: 32, near: 15 },
       rpg: { dmg: 27, burst: [3, 5], cd: 0.1, mag: 3 } // the AK-style sidearm numbers it uses up close
     };
     const botGunKey = b => (b.golden ? 'golden' : b.wkey || 'ak');
@@ -7663,7 +7723,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     const zById = new Map();
     let zSeq = 1;
     const zPool = {};
-    const ZMAX = IS_TOUCH ? 18 : 30;
+    const ZMAX = IS_TOUCH ? 22 : 36; // 2026-12-01 owner: more zombies (was 18/30)
     const ZPHASES = ['boot', 'prep', 'wave', 'clear', 'over', 'won'];
     // phase: boot → prep → wave → clear → prep … ; ends in over (squad wiped) or won (raid finale)
     // horde: 0 not yet · 1 siren warning · 2 pouring in · 3 done
@@ -7708,6 +7768,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       zById.delete(zz.id);
     };
     const crowd = () => 0.8 + 0.2 * Math.max(1, fighters.length);
+    const armoryMul = () => 1.15 + 0.07 * Math.max(0, (zd.wave || 1) - 1);
     const isBossWave = w => w > 0 && w % 5 === 0;
     const isFinalWave = w => zmode !== 'incoming' && w >= ZOMBIE_RAID_WAVES;
     // ---- coach tips: the game reveals itself in layers, each tip once, right when it becomes useful ----
@@ -7732,8 +7793,13 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     };
     const pickKind = horde => {
       const w = zd.wave, r = Math.random();
-      if (horde) return r < 0.5 ? 'runner' : r < 0.62 && w >= 3 ? 'crawler' : 'walker';
+      if (horde) {
+        if (w >= 4 && (zd.bombers || 0) < 2 + Math.floor(w / 4) && r < 0.06) { zd.bombers = (zd.bombers || 0) + 1; return 'bomber'; }
+        return r < 0.5 ? 'runner' : r < 0.62 && w >= 3 ? 'crawler' : 'walker';
+      }
       let t = 0;
+      if (w >= 3 && (zd.bombers || 0) < 1 + Math.floor(w / 3) && r < (t += 0.05 + w * 0.006)) { zd.bombers = (zd.bombers || 0) + 1; return 'bomber'; }
+      if (w >= 4 && (zd.diamonds || 0) < 1 + Math.floor(w / 3) && r < (t += 0.05 + w * 0.005)) { zd.diamonds = (zd.diamonds || 0) + 1; return 'diamond'; }
       if (w >= 2 && r < (t += 0.04 + w * 0.01)) return 'bloater';
       if (w >= 4 && zd.spitters < 1 + Math.floor(w / 3) && r < (t += 0.05 + w * 0.006)) { zd.spitters += 1; return 'spitter'; }
       if (w >= 3 && zd.screamers < (w >= 7 ? 2 : 1) && r < (t += 0.045)) { zd.screamers += 1; return 'screamer'; }
@@ -8033,6 +8099,36 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         poolZMesh(c0.kind, c0.m);
       }
     };
+    // LEVERAGE BOMBER: a fiery blast (bigger, hurts squad AND horde) instead of the bloater's acid
+    const bomberBoom = (pos, auth) => {
+      const p = new THREE.Vector3(pos.x, pos.y + 1.0, pos.z);
+      const bm = takeBoom(0xfb923c);
+      bm.ring.position.set(pos.x, pos.y + 0.15, pos.z);
+      bm.ring.userData.base = 1.2;
+      bm.glow.position.copy(p);
+      bm.t = 0;
+      bm.s = 1.15;
+      booms.push(bm);
+      spawnFx({ pos: p, size: 2.4, grow: 8, life: 0.25, color: 0xfde047, add: true, opacity: 0.9 });
+      for (let i = 0; i < 10; i++) spawnFx({ pos: p.clone().add(new THREE.Vector3(rnd() * 2, Math.random(), rnd() * 2)), size: 1.5, grow: 5, life: 1.4 + Math.random(), color: i % 2 ? 0x3f3a36 : 0x57534e, smoke: true, opacity: 0.7, vx: rnd() * 4, vy: 1.5 + Math.random() * 2, vz: rnd() * 4, drag: 1.2 });
+      for (let i = 0; i < 16; i++) spawnFx({ pos: p, size: 0.14, life: 0.6 + Math.random() * 0.4, color: i % 2 ? 0xfb923c : 0xfde047, vx: rnd() * 18, vy: 4 + Math.random() * 9, vz: rnd() * 18, g: 18, drag: 0.6 });
+      splat(pos, 3);
+      const dme = me.pos.distanceTo(p);
+      me.shake = Math.max(me.shake, Math.max(0, 1.1 - dme / 22));
+      if (dme < 9) buzz(40);
+      sfx.play('explode', Math.max(0.12, 0.9 - dme / 80));
+      if (!auth) return;
+      fighters.forEach(f => {
+        if (f.dead) return;
+        const d = Math.hypot(f.pos.x - p.x, f.pos.y + 1.2 - p.y, f.pos.z - p.z);
+        if (d < 6.5 && hasLOS(p, chestOf(f))) damage(f, { id: 'zbomb', name: 'LEVERAGE BOMBER' }, Math.round((28 * (1 - d / 6.5) + 8) * Math.min(1.8, zd.dmgMul)), false);
+      });
+      zombies.slice().forEach(o => {
+        if (o.dead || o.hp <= 0 || o.def.pop || o.def.bomb) return;
+        const d = Math.hypot(o.pos.x - p.x, o.pos.z - p.z);
+        if (d < 6.5 && Math.abs(o.pos.y - pos.y) < 3 && hasLOS(p, new THREE.Vector3(o.pos.x, o.pos.y + o.s * 0.9, o.pos.z))) applyZDamage(o, (o.def.boss ? 60 : 160) * (1 - d / 6.5) + 30, false, null, '', !o.def.boss, [((o.pos.x - p.x) / (d || 1)) * 8, ((o.pos.z - p.z) / (d || 1)) * 8, 0.5]);
+      });
+    };
     const bloaterPop = (pos, auth) => {
       const p = new THREE.Vector3(pos.x, pos.y + 1.1, pos.z);
       spawnFx({ pos: p, size: 2, grow: 7, life: 0.25, color: 0xbef264, add: true, opacity: 0.85 });
@@ -8175,6 +8271,17 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     };
     const hurtZombie = (zz, dmg, head, src, burn, knock, gib) => {
       if (!zz || zz.dead || zz.hp <= 0 || match.over || match.countdown > 0) return;
+      // DIAMOND HANDS: crystal plates shrug off body shots; heads, fire and blasts (gib) still hurt
+      if (zz.def.armored && !head && !burn && !gib) {
+        dmg *= zz.def.armored;
+        if (src && src.isMe) {
+          const nowT = performance.now();
+          if (nowT - (world.gemPing || 0) > 140) { world.gemPing = nowT; sfx.play('graze', 0.5, 1.3); }
+          showTip('diamond', '💎 DIAMOND HANDS shrug off body shots · aim for the HEAD (or blow them up)');
+        }
+      }
+      // ARMORY (2026-12-01 owner: "more powerful weapons"): your guns hit 15 % harder in zombie mode, +7 % per wave
+      if (src && src.isMe) dmg *= armoryMul();
       if (burn) {
         zz.burnT = 2.5;
         zz.burnBy = src ? { id: src.id, name: src.name } : null;
@@ -8194,7 +8301,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       const k = fighters.find(f => f.id === kid);
       if (!k) return;
       if (k.isMe || k.isBot) k.kills += 1; // remote players report their own totals
-      if (def.boss || def.pop || def.spit || def.scream || def === ZOMBIE_KINDS.brute) pushFeed(`${k.name} ${def.boss ? '👑' : '💀'} ${def.name}`, k.isMe ? '#4ade80' : '#d9f99d');
+      if (def.boss || def.pop || def.spit || def.scream || def.bomb || def.armored || def === ZOMBIE_KINDS.brute) pushFeed(`${k.name} ${def.boss ? '👑' : '💀'} ${def.name}`, k.isMe ? '#4ade80' : '#d9f99d');
       if (!k.isMe) return;
       me.headshots = (me.headshots || 0) + (head ? 1 : 0);
       showHit(head, true);
@@ -8216,9 +8323,16 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         if (clipRef.current) clipRef.current.highlight('RUG LORD SLAIN');
       } else if (def === ZOMBIE_KINDS.brute) announceNow('💀 BAG HOLDER DOWN', '#d9f99d');
       else if (def.scream) announceNow('📣 SCREAMER SILENCED', '#f9a8d4');
+      else if (def.armored) announceNow('💎 DIAMOND HANDS CRACKED', '#67e8f9');
     };
     const bossDown = () => {
-      announceNow('👹 THE RUG LORD IS DOWN!', '#c084fc');
+      const left = zombies.filter(o => o.def.boss && !o.dead && o.hp > 0).length;
+      if (left > 0) {
+        announceNow(`👹 ONE RUG LORD DOWN · ${left} LEFT`, '#c084fc');
+        sfx.play('roar', 0.8);
+        return;
+      }
+      announceNow(zd.bossWave ? '👹 BOTH RUG LORDS ARE DOWN!' : '👹 THE RUG LORD IS DOWN!', '#c084fc');
       sfx.play('roar', 0.8);
       sfx.play('streak');
       if (!net.isHost) return;
@@ -8228,6 +8342,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         zombies.slice().forEach(o => { zombieDeathFx(o, false); toCorpse(o, false, false); });
         zd.spawned = zd.toSpawn;
         zd.horde = 3;
+        zd.hordeN = zd.hordes || 1;
         zd.hordeLeft = 0;
       }
     };
@@ -8240,8 +8355,9 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       creditZombieKill(kid, zz.def, head);
       if (kid !== 'delta' && !zz.def.boss) zd.teamKills += 1;
       const pos = zz.pos.clone();
-      toCorpse(zz, head, gib || zz.def.pop);
+      toCorpse(zz, head, gib || zz.def.pop || zz.def.bomb);
       if (zz.def.pop) bloaterPop(pos, true);
+      if (zz.def.bomb) { zd.bombers = Math.max(0, (zd.bombers || 0) - 1); bomberBoom(pos, true); }
       if (zz.def.spit) zd.spitters = Math.max(0, zd.spitters - 1);
       if (zz.def.scream) zd.screamers = Math.max(0, zd.screamers - 1);
       if (zz.def.boss) bossDown();
@@ -8360,8 +8476,8 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         if (!frozen && d < def.reach && Math.abs(dy) < 2.6 && zz.atkCd <= 0 && zz.actT <= 0) {
           const zc = new THREE.Vector3(zz.pos.x, zz.pos.y + 1.2, zz.pos.z);
           if (hasLOS(zc, chestOf(t))) {
-            if (def.pop) {
-              killZombie(zz, null, '', false); // bloaters burst in your face
+            if (def.pop || def.bomb) {
+              killZombie(zz, null, '', false); // bloaters burst in your face, bombers blow up in it
               return;
             }
             zz.atkCd = def.cd * (zz.enraged ? 0.7 : 1);
@@ -8485,7 +8601,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     };
 
     // ---- squad chatter: speech bubbles, radio blips and (optional) voices ----
-    const CALLS = { reload: 'RELOADING!', help: 'HELP ME!', horde: 'HORDE INCOMING!', nade: 'FIRE IN THE HOLE!', med: 'CATCH — MEDKIT!', revive: 'I GOT YOU!', thanks: 'THANKS!', boss: 'RUG LORD! FOCUS FIRE!', brute: 'BIG ONE COMING!', bloater: 'BLOATER! SHOOT IT FROM RANGE!', spitter: 'SPITTER! WATCH THE ACID!', hurt: "I'M HURT BAD!", onme: 'ON ME! STICK TOGETHER!', clear: 'CLEAR!', barrel: 'SHOOT THE BARREL!', medrun: 'GETTING A MEDKIT!', cover: "I'LL COVER YOU!", gotkit: 'GOT A KIT · HOLD ON!', gotgun: 'GOT A BIG GUN!', rocket: 'ROCKET OUT!', gold: "GOLDEN AK · LET'S GO!", screamer: 'SCREAMER! SHUT IT UP!' };
+    const CALLS = { reload: 'RELOADING!', help: 'HELP ME!', horde: 'HORDE INCOMING!', nade: 'FIRE IN THE HOLE!', med: 'CATCH — MEDKIT!', revive: 'I GOT YOU!', thanks: 'THANKS!', boss: 'RUG LORD! FOCUS FIRE!', brute: 'BIG ONE COMING!', bloater: 'BLOATER! SHOOT IT FROM RANGE!', spitter: 'SPITTER! WATCH THE ACID!', hurt: "I'M HURT BAD!", onme: 'ON ME! STICK TOGETHER!', clear: 'CLEAR!', barrel: 'SHOOT THE BARREL!', medrun: 'GETTING A MEDKIT!', cover: "I'LL COVER YOU!", gotkit: 'GOT A KIT · HOLD ON!', gotgun: 'GOT A BIG GUN!', rocket: 'ROCKET OUT!', gold: "GOLDEN AK · LET'S GO!", screamer: 'SCREAMER! SHUT IT UP!', bomber: 'BOMBER! DROP IT BEFORE IT REACHES US!' };
     const CALL_IDS = Object.keys(CALLS);
     let lastVoiceAt = 0;
     const showBubble = (f, text) => {
@@ -8901,6 +9017,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           const [d, zz] = cand[ci];
           let sc = -d;
           if (zz.def.pop) sc += d > 7 ? 14 : -25;
+          if (zz.def.bomb) sc += d > 7 ? 22 : -10; // pop bombers before they reach the squad
           if (zz.def.spit) sc += 10;
           if (zz.def.scream) sc += 16; // silence the screamer before it calls more
           if (zz.def.boss) sc += 5;
@@ -8923,9 +9040,9 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         if (best !== b.target) {
           b.target = best;
           b.react = Math.max(0.08, 0.2 + BOT.react * 0.5 + Math.random() * 0.2);
-          if (best && !best.called && (best.def.boss || best.def.pop || best.def.spit || best.def.scream || best.kind === 'brute')) {
+          if (best && !best.called && (best.def.boss || best.def.pop || best.def.bomb || best.def.spit || best.def.scream || best.kind === 'brute')) {
             best.called = true;
-            callout(b, best.def.boss ? 'boss' : best.def.pop ? 'bloater' : best.def.spit ? 'spitter' : best.def.scream ? 'screamer' : 'brute');
+            callout(b, best.def.boss ? 'boss' : best.def.pop ? 'bloater' : best.def.bomb ? 'bomber' : best.def.spit ? 'spitter' : best.def.scream ? 'screamer' : 'brute');
           }
         }
         // frag a packed group that isn't on top of the squad
@@ -9207,7 +9324,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       // keep a safe distance (more from bloaters and the boss)
       if (b.nearZ && !reviving) {
         // slow heavies get kited; fast ones can't be outrun, so stand and fight them
-        const keep = b.nearZ.def.pop ? 8 : b.nearZ.def.boss ? 11 : b.nearZ.kind === 'brute' ? 8 : b.nearZ.kind === 'runner' ? 2.4 : 5;
+        const keep = b.nearZ.def.pop || b.nearZ.def.bomb ? 8 : b.nearZ.def.boss ? 11 : b.nearZ.kind === 'brute' ? 8 : b.nearZ.kind === 'runner' ? 2.4 : 5;
         if (b.nearD < keep) {
           const ax = b.pos.x - b.nearZ.pos.x, az = b.pos.z - b.nearZ.pos.z, al = Math.hypot(ax, az) || 1;
           const push = ((keep - b.nearD) / keep) * 1.8;
@@ -9326,6 +9443,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           f.medkits = Math.min(1, (f.medkits || 0) + 1);
         });
         if (n >= 2) pushFeed('💚 Squad regrouped · +25 🛡️ armor · +1 💣 · fallen teammates are back', '#4ade80');
+        if (n >= 2) pushFeed(`🔧 ARMORY UPGRADE · your guns now hit +${Math.round((armoryMul() - 1) * 100)}%`, '#fbbf24');
         if (n >= 2 && n % 2 === 0) {
           match.evIdx = n;
           spawnAirdrop();
@@ -9335,7 +9453,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         zd.rep = { k0: new Map(fighters.map(f => [f.id, f.kills || 0])), hs0: me.headshots || 0, tk0: zd.teamKills || 0, t0: performance.now(), downs0: me.downs || 0 };
         setWaveRep(null);
         if (isBossWave(zd.wave)) {
-          announceNow(isFinalWave(zd.wave) ? '👑 FINAL WAVE · THE RUG LORD RETURNS' : '👹 THE RUG LORD AWAKENS', '#c084fc');
+          announceNow(isFinalWave(zd.wave) ? '👑 FINAL WAVE · TWO RUG LORDS' : '👹 TWO RUG LORDS AWAKEN', '#c084fc');
           sfx.play('roar');
           sfx.setRush(true);
           world.frenzyT = 25;
@@ -9369,23 +9487,32 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       zd.hpMul = 1 + (w - 1) * (zmode === 'incoming' ? 0.18 : 0.16);
       zd.dmgMul = 1 + (w - 1) * 0.08;
       zd.spdMul = 1 + Math.min(0.3, (w - 1) * 0.03);
-      zd.toSpawn = Math.round((zd.bossWave ? 8 + w : 10 + w * 5) * c);
+      zd.toSpawn = Math.round((zd.bossWave ? 12 + w * 2 : 14 + w * 7) * c); // 2026-12-01: ~40 % more zombies
       zd.spawned = 0;
       zd.horde = 0;
-      zd.hordeLeft = Math.round((zd.bossWave ? 10 + w : 8 + w * 4) * c);
+      zd.hordeLeft = Math.round((zd.bossWave ? 12 + w : 9 + w * 4) * c);
       zd.bossDown = false;
       fighters.forEach(f => { if (f.isBot && !f.dead) { f.nades = Math.max(f.nades || 0, 2); if (w % 2 === 0) f.medkits = Math.max(f.medkits || 0, 1); } }); // resupply each wave
       zd.brutes = 0;
       zd.spitters = 0;
       zd.screamers = 0;
+      zd.bombers = 0;
+      zd.diamonds = 0;
+      zd.hordeN = 0;
+      zd.hordes = w >= 2 ? 2 : 1; // 2026-12-01 owner: two hordes incoming per wave from wave 2
       setPhase('wave', 1.2);
       if (zd.bossWave) {
-        const [bx, bz] = zSpawnPoint(30);
+        // 2026-12-01 owner: TWO Rug Lords, from two different sides (each ~62 % of the old single boss HP)
         const fin = isFinalWave(w);
-        const hp = Math.round(4500 * (0.7 + 0.3 * fighters.length) * (1 + (w / 5 - 1) * 0.7) * (fin ? 1.3 : 1));
-        const boss = spawnZ('boss', bx, bz, hp);
-        boss.final = fin;
-        if (fin) [0, 1].forEach(() => spawnZ('brute', bx, bz));
+        const hp = Math.round(4500 * 0.62 * (0.7 + 0.3 * fighters.length) * (1 + (w / 5 - 1) * 0.7) * (fin ? 1.3 : 1));
+        const p1 = zSpawnPoint(30);
+        const pts = (map.zspawns || map.spawns).filter(sp => Math.hypot(sp[0] - p1[0], sp[1] - p1[1]) > 40);
+        const p2 = pts.length ? pts[Math.floor(Math.random() * pts.length)] : zSpawnPoint(30);
+        [p1, p2].forEach(([bx, bz]) => {
+          const boss = spawnZ('boss', bx, bz, hp);
+          boss.final = fin;
+          if (fin) spawnZ('brute', bx, bz);
+        });
       }
     };
     // ---- DELTA FORCE: elite reinforcements (fictional operators). At team-kill milestones the host calls them; everyone
@@ -9572,7 +9699,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       if (zd.phase === 'clear') {
         if (zd.t <= 0) {
           zd.wave += 1;
-          setPhase('prep', 9);
+          setPhase('prep', 5); // 2026-12-01 owner: 5 s between waves is enough (was 9)
         }
         return;
       }
@@ -9585,8 +9712,23 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       }
       // --- the INCOMING horde: siren, then a rush from one direction ---
       const boss = zombies.find(o => o.def.boss);
-      if (zd.horde === 0 && (zd.bossWave ? (zd.bossDown || (boss && boss.hp < boss.maxHp * 0.6)) : zd.spawned >= zd.toSpawn * 0.5)) {
-        zd.hordeAt = zSpawnPoint(32);
+      // bosses' combined health (two Rug Lords on boss waves)
+      let bHp = 0, bMax = 0;
+      zombies.forEach(o => { if (o.def.boss) { bHp += Math.max(0, o.hp); bMax += o.maxHp; } });
+      const bFrac = bMax ? bHp / bMax : 0;
+      // two hordes per wave (from wave 2): the first at ~35 % of the spawns, the second from a different side near the end
+      const hN = zd.hordeN || 0;
+      const hordeDue = zd.bossWave
+        ? (zd.bossDown || bFrac < (hN === 0 ? 0.65 : 0.3))
+        : zd.spawned >= zd.toSpawn * (zd.hordes > 1 ? (hN === 0 ? 0.35 : 0.85) : 0.5);
+      if ((zd.horde === 0 || (zd.horde === 3 && hN < (zd.hordes || 1))) && hN < (zd.hordes || 1) && hordeDue) {
+        const prev = zd.hordeAt;
+        let at = zSpawnPoint(32);
+        if (hN > 0) for (let k = 0; k < 6 && Math.hypot(at[0] - prev[0], at[1] - prev[1]) < 35; k++) at = zSpawnPoint(32);
+        zd.hordeAt = at;
+        zd.hordeN = hN + 1;
+        if (hN > 0) zd.hordeLeft = Math.round(zd.hordeLeft0 * 0.8);
+        else zd.hordeLeft0 = zd.hordeLeft;
         zd.horde = 1;
         zd.hordeT = 3.5;
         onHorde(1);
@@ -9615,7 +9757,8 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       }
       // last few zombies: they're marked for everyone; lost ones are brought to the squad,
       // and if nobody finds them the wave still ends — a wave can never get stuck
-      if (zd.spawned >= zd.toSpawn && zd.horde === 3 && zombies.length > 0 && zombies.length <= 3) {
+      const hordesDone = zd.horde === 3 && (zd.hordeN || 0) >= (zd.hordes || 1);
+      if (zd.spawned >= zd.toSpawn && hordesDone && zombies.length > 0 && zombies.length <= 3) {
         zd.stragT = (zd.stragT || 0) + dt;
         zd.stragMove = (zd.stragMove || 0) - dt;
         if (zd.stragT > 18 && zd.stragMove <= 0) {
@@ -9635,9 +9778,9 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           }
         }
       } else zd.stragT = 0;
-      if (zd.spawned >= zd.toSpawn && zd.horde === 3 && zombies.length === 0 && (!zd.bossWave || zd.bossDown)) {
+      if (zd.spawned >= zd.toSpawn && hordesDone && zombies.length === 0 && (!zd.bossWave || zd.bossDown)) {
         if (zd.bossWave && isFinalWave(zd.wave)) setPhase('won', 0);
-        else setPhase('clear', 4);
+        else setPhase('clear', 2);
       }
     };
 
@@ -9719,7 +9862,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
 
     // the last few zombies of a wave are tracked on everyone's screen and minimap
     let huntSaid = false;
-    const huntOn = () => zd.phase === 'wave' && zd.spawned >= zd.toSpawn && zd.horde === 3 && zombies.length > 0 && zombies.length <= 3;
+    const huntOn = () => zd.phase === 'wave' && zd.spawned >= zd.toSpawn && zd.horde === 3 && (!net.isHost || (zd.hordeN || 0) >= (zd.hordes || 1)) && zombies.length > 0 && zombies.length <= 3;
     // ---- minimap (rotates with you; forward is up) ----
     const miniRects = colliders.filter(c => c.top > 1 && c.top < 40 && c.maxX - c.minX < 70 && c.maxZ - c.minZ < 70 && (c.maxX - c.minX > 1.2 || c.maxZ - c.minZ > 1.2));
     const drawMini = now => {
@@ -9814,7 +9957,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           g.arc(x, y, 5 + Math.sin(now * 0.01) * 1.5, 0, Math.PI * 2);
           g.stroke();
         }
-        g.fillStyle = big ? '#c084fc' : zz.def.scream ? '#f472b6' : zz.def.spit ? '#bef264' : zz.def.pop ? '#facc15' : zz.kind === 'brute' ? '#ef4444' : '#f87171';
+        g.fillStyle = big ? '#c084fc' : zz.def.scream ? '#f472b6' : zz.def.bomb ? '#fb923c' : zz.def.armored ? '#67e8f9' : zz.def.spit ? '#bef264' : zz.def.pop ? '#facc15' : zz.kind === 'brute' ? '#ef4444' : '#f87171';
         g.beginPath();
         g.arc(x, y, big ? (out ? 4 : 6) : zz.kind === 'brute' ? 3.4 : 2.2, 0, Math.PI * 2);
         g.fill();
@@ -10174,6 +10317,8 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
 
     // ---------- pickups ----------
     const pickSpots = [...map.pickupSpots, ...map.pickupSpots.filter(sp => sp[2] === 'burger' && !sp[3]).map(([bx, bz]) => [bx + 2.6, bz, 'vest'])];
+    // 2026-12-01 heavy weapons (zombie mode only): a 🛰️ railgun beside every ground sniper, a 🔱 AA-12 beside every ground shotgun
+    if (zombie) pickSpots.push(...map.pickupSpots.filter(sp => (sp[2] === 'sniper' || sp[2] === 'shotgun') && !sp[3]).map(([bx, bz, k]) => [bx, bz + 2.6, k === 'sniper' ? 'railgun' : 'auto12']));
     const pickups = pickSpots.map(([px, pz, kind, py = 0]) => {
       const [x, z] = py > 0 ? [px, pz] : freeSpot(px, pz);
       const def = SHOOT_PICKUPS[kind];
@@ -10553,8 +10698,9 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         if (zz) {
           zombieDeathFx(zz, !!d.hs);
           const pos = zz.pos.clone();
-          toCorpse(zz, !!d.hs, !!d.g || kdef.pop);
+          toCorpse(zz, !!d.hs, !!d.g || kdef.pop || kdef.bomb);
           if (kdef.pop) bloaterPop(pos, false);
+          if (kdef.bomb) bomberBoom(pos, false);
         }
         if (kdef.boss) bossDown();
         creditZombieKill(d.k, kdef, !!d.hs);
@@ -11556,12 +11702,19 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           }
           if (coach.text && now > coach.until) coach.text = '';
           if (!coach.text && coach.q.length) { coach.text = coach.q.shift(); coach.until = now + 6500; }
-          const boss = zombies.find(o => o.def.boss);
-          const left = Math.max(0, zd.toSpawn - zd.spawned) + (zd.horde < 3 ? zd.hordeLeft : 0) + zombies.length;
-          zHud = { wave: zd.wave, phase: zd.phase, t: Math.max(0, Math.ceil(zd.t)), left, horde: zd.horde, bossWave: zd.bossWave, final: isFinalWave(zd.wave), mode: zmode, boss: boss ? { hp: Math.max(0, boss.hp), max: boss.maxHp, enraged: !!boss.enraged } : null };
+          const bossList = zombies.filter(o => o.def.boss);
+          const boss = bossList[0];
+          const left = Math.max(0, zd.toSpawn - zd.spawned) + (zd.horde < 3 ? zd.hordeLeft : 0) + zombies.length + (net.isHost ? Math.max(0, (zd.hordes || 1) - (zd.hordeN || 0) - (zd.horde < 3 && !(zd.hordeN || 0) ? 1 : 0)) * Math.round((zd.hordeLeft0 || zd.hordeLeft || 0) * 0.8) : 0);
+          zHud = { wave: zd.wave, phase: zd.phase, t: Math.max(0, Math.ceil(zd.t)), left, horde: zd.horde, bossWave: zd.bossWave, final: isFinalWave(zd.wave), mode: zmode, boss: boss ? { hp: Math.round(bossList.reduce((a, o) => a + Math.max(0, o.hp), 0)), max: bossList.reduce((a, o) => a + o.maxHp, 0), enraged: bossList.some(o => o.enraged), n: bossList.length } : null };
           squad = fighters.map(f => ({ id: f.id, name: f.name, color: f.color, hp: Math.max(0, Math.round(f.hp)), ar: Math.round(f.armor || 0), downed: !!f.downed, dead: f.dead, isMe: f.isMe, bot: f.isBot, kills: f.kills || 0, meds: f.medkits || 0, near: !f.isMe && !f.dead ? Math.round(Math.hypot(f.pos.x - me.pos.x, f.pos.z - me.pos.z)) : 0 }));
           if ((zd.horde === 1 || zd.horde === 2) && !me.dead) zmarks.push({ k: '⚠️', c: '#ef4444', ...proj(zd.hordeAt[0], 3, zd.hordeAt[1]) });
-          if (boss && !me.dead) zmarks.push({ k: '👹', c: '#a855f7', ...proj(boss.pos.x, boss.pos.y + boss.def.s * 2, boss.pos.z) });
+          if (!me.dead) bossList.forEach(b => zmarks.push({ k: '👹', c: '#a855f7', ...proj(b.pos.x, b.pos.y + b.def.s * 2, b.pos.z) }));
+          if (!me.dead) zombies.forEach(o => {
+            if (!o.dead && !(o.rise > 0) && Math.hypot(o.pos.x - me.pos.x, o.pos.z - me.pos.z) < 40) {
+              if (o.def.bomb) { zmarks.push({ k: '🧨', c: '#fb923c', name: 'BOMBER', ...proj(o.pos.x, o.pos.y + o.s * 2, o.pos.z) }); showTip('bomber', '🧨 LEVERAGE BOMBER: runs at you and explodes. Shoot it from range — the blast shreds the zombies around it.'); }
+              else if (o.def.armored) showTip('diamond', '💎 DIAMOND HANDS shrug off body shots · aim for the HEAD (or blow them up)');
+            }
+          });
           if (!me.dead) zombies.forEach(o => { if (o.def.scream && !o.dead && !(o.rise > 0)) zmarks.push({ k: '📣', c: '#f472b6', name: 'SCREAMER', ...proj(o.pos.x, o.pos.y + o.s * 2, o.pos.z) }); });
           if (huntOn() && !me.dead) zombies.forEach(o => { if (!o.def.boss && !o.dead) zmarks.push({ k: '🧟', c: '#a3e635', ...proj(o.pos.x, o.pos.y + o.s * 1.9, o.pos.z) }); });
           if (huntOn() && !huntSaid) {
@@ -11784,7 +11937,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
             {hud.zombie.boss && (
               <div className={`${IS_TOUCH ? (isPortrait ? 'w-[210px] px-2 py-1' : 'w-[280px] px-2.5 py-1') : 'w-[260px] md:w-[460px] px-3 py-2'} bg-slate-950/85 rounded-xl border border-purple-500/60`}>
                 <div className={`flex justify-between font-black ${IS_TOUCH ? 'text-xs' : 'text-sm md:text-lg'}`}>
-                  <span className="text-purple-300 truncate">{hud.zombie.final ? '👑 RUG LORD · FINAL' : '👹 THE RUG LORD'}{hud.zombie.boss.enraged ? ' · 😡' : ''}</span>
+                  <span className="text-purple-300 truncate">{hud.zombie.boss.n > 1 ? (hud.zombie.final ? '👑 RUG LORDS ×2 · FINAL' : `👹 RUG LORDS ×${hud.zombie.boss.n}`) : hud.zombie.final ? '👑 RUG LORD · FINAL' : '👹 THE RUG LORD'}{hud.zombie.boss.enraged ? ' · 😡' : ''}</span>
                   <span className="font-mono text-white ml-1">{Math.ceil(hud.zombie.boss.hp)}</span>
                 </div>
                 <div className="h-2 mt-1 bg-slate-700 rounded overflow-hidden">
@@ -11988,16 +12141,25 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           ))}
         </div>
       )}
-      {waveRep && !results && (
-        <div className={`absolute left-1/2 -translate-x-1/2 pointer-events-none z-20 w-[min(88vw,340px)] ${isPortrait ? 'top-[56%]' : 'bottom-[4%]'}`}>
-          <div className="border-2 border-[#f2ebdf] px-3 py-2 text-white shadow-2xl" style={{ background: 'rgba(28,27,33,0.94)', animation: 'fadeUp 0.35s ease-out both' }}>
+      {/* bottom-centre stack: 📞 office (B) + ☄️ strike (G) chips sit ABOVE the wave report card in one column, so they can never overlap */}
+      {/* phones already have ☄️/📞 buttons, so during the report the chips step aside (landscape phones are short) */}
+      {((waveRep && !results) || ((hud.strike || (hud.uoffice && hud.office === 0 && !hud.dead)) && !(IS_TOUCH && waveRep))) && (
+        <div className={`absolute left-1/2 -translate-x-1/2 pointer-events-none z-20 flex flex-col items-center gap-1.5 w-[min(88vw,340px)] ${waveRep && !results ? (isPortrait ? 'top-[50%]' : 'bottom-[4%]') : 'bottom-[13%]'}`}>
+          {hud.uoffice && hud.office === 0 && !hud.dead && !(IS_TOUCH && waveRep) && (
+            <div className="text-[11px] md:text-sm font-black px-3 py-1 rounded-full bg-amber-500/90 text-slate-950 border border-white/60 whitespace-nowrap">{IS_TOUCH ? '📞 DYNAMITE READY' : '📞 OFFICE · DYNAMITE READY · press B'}</div>
+          )}
+          {hud.strike && !(IS_TOUCH && waveRep) && (
+            <div className="text-[11px] md:text-sm font-black px-3 py-1 rounded-full bg-rose-600/90 text-white animate-pulse border border-white/60 whitespace-nowrap">☄️ MOON STRIKE READY · {IS_TOUCH ? 'tap ☄️' : 'press G'}</div>
+          )}
+          {waveRep && !results && (
+          <div className="w-full border-2 border-[#f2ebdf] px-3 py-2 text-white shadow-2xl" style={{ background: 'rgba(28,27,33,0.94)', animation: 'fadeUp 0.35s ease-out both' }}>
             <div className="flex items-baseline justify-between gap-2">
               <span className="font-game text-lg leading-none text-lime-300">WAVE {waveRep.wave} REPORT</span>
               <span className="text-[12px] font-black text-slate-300">⏱ {Math.floor(waveRep.secs / 60)}:{String(waveRep.secs % 60).padStart(2, '0')}</span>
             </div>
             <div className="mt-1.5 space-y-0.5">
               {waveRep.rows.map(r => (
-                <div key={r.id} className={`flex items-center gap-2 text-[13px] font-black px-1.5 py-0.5 ${r.isMe ? 'bg-white/10' : ''}`}>
+                <div key={r.id} className={`flex items-center gap-2 font-black px-1.5 ${IS_TOUCH && !isPortrait ? 'text-[11px] py-0' : 'text-[13px] py-0.5'} ${r.isMe ? 'bg-white/10' : ''}`}>
                   <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: r.color }} />
                   <span className="flex-1 truncate">{r.isMe ? 'YOU' : r.name}{r.id === waveRep.mvp ? ' 🏅 MVP' : ''}</span>
                   <span className="text-lime-300">🧟 {r.k}</span>
@@ -12010,6 +12172,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
               <span>{waveRep.downs ? `🆘 ${waveRep.downs} DOWN` : '💚 NO DOWNS'}</span>
             </div>
           </div>
+          )}
         </div>
       )}
       {hud.zmarks && !hud.dancing && hud.zmarks.map((mk, i) => (
@@ -12068,12 +12231,6 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       )}
       {hud.hp < 30 && !hud.dead && (
         <div className="absolute inset-0 pointer-events-none z-10 animate-pulse" style={{ background: 'radial-gradient(circle at center, transparent 45%, rgba(150,0,0,0.5) 100%)' }} />
-      )}
-      {hud.strike && (
-        <div className="absolute left-1/2 bottom-[13%] -translate-x-1/2 pointer-events-none z-20 text-[11px] md:text-sm font-black px-3 py-1 rounded-full bg-rose-600/90 text-white animate-pulse border border-white/60">☄️ MOON STRIKE READY · {IS_TOUCH ? 'tap ☄️' : 'press G'}</div>
-      )}
-      {hud.uoffice && hud.office === 0 && !hud.dead && (
-        <div className="absolute left-1/2 bottom-[24%] -translate-x-1/2 pointer-events-none z-20 text-[11px] md:text-sm font-black px-3 py-1 rounded-full bg-amber-500/90 text-slate-950 border border-white/60">{IS_TOUCH ? '📞 DYNAMITE READY' : '📞 OFFICE · DYNAMITE READY · press B'}</div>
       )}
       {hud.tip && !hud.dead && (
         <div className={`absolute left-1/2 ${IS_TOUCH && isPortrait ? 'top-[38%]' : 'top-[31%]'} -translate-x-1/2 pointer-events-none z-20 text-center max-w-[70%] text-xs md:text-base font-black px-4 py-2 rounded-xl bg-slate-900/80 border border-lime-300/70 text-lime-200 shadow-lg`}>{hud.tip}</div>

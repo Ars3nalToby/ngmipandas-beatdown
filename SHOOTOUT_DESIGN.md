@@ -110,6 +110,8 @@ Rank: pistol 1 · revolver/smg 2 · shotgun/rifle/flamer 3 · ak/sniper 4 · gat
 | Boss | Co-op target, large, attack patterns |
 | Bloater / Crawler / Spitter | Pop at range / low and fast / acid from range |
 | FOMO Screamer (2026-11-29) | Hangs back, screams: frenzies nearby zombies, calls in runners. Priority target (pink 📣 marker) |
+| Leverage Bomber (2026-12-01) | Fast, explodes on contact or death (hurts squad and horde). 🧨 marker |
+| Diamond Hands (2026-12-01) | Crystal armour: body shots 35 %, head / fire / blasts full |
 `OPEN:` add or remove types.
 
 ### 5.3 Chaos without breaking flow
@@ -205,6 +207,7 @@ Record every decided `OPEN` item here with a date, then update the section above
 | 2026-11-19 | Dedicated depth-cleared viewmodel render pass (`vmScene` + `vmCam`) with hardware depth test/write on weapons, twin-tube Dual RPG model, and zombie close-range self-explosion cap (`<= 8 HP`) |
 | 2026-12-01 | Armor (owner: "players shouldn't be killed by zombies so easily"): Counter-Strike style vest that soaks 60 % of every hit until used up. Zombies: start with 50, +25 at each wave regroup, 🛡️ vest pickups (full 100) beside every burger. FFA/Siege start at 0, vests on the map |
 | 2026-12-01 | Phone controls rebuilt assist-first after owner feedback ("two thumbs can't move, aim and fire at once"): touch aim assist (friction + magnetism, same strength in all modes, toggle in settings), auto-fire on lock, auto-vault, auto reload. Only FIRE + 💣 are always visible; 🔍/➕/✋/📞/☄️ appear when useful. Supersedes the 2026-10-25 line that ➕ is always a big button. Desktop unchanged |
+| 2026-12-01 | Horde pass (owner: "more zombies, two incoming, 2 Rug Lords, different zombies, more powerful weapons, 5 s between waves"): ~40 % bigger waves, zombie cap 22 phone / 36 desktop, two hordes per wave from wave 2, two Rug Lords on boss waves (HP split), new LEVERAGE BOMBER (explodes, hurts the horde too) and DIAMOND HANDS (body-shot armour, headshot weak spot), MOON RAILGUN + LIQUIDATOR AA-12 zombie pickups, ARMORY player damage +15 % then +7 %/wave, 5 s prep. Rollback tag `shootout-before-horde-weapons-2026-12-01` |
 | 2026-11-26 | Player SWAP/DROP when 5 gun slots are full (X / contextual 🔄 SWAP touch button). Player-chosen only; automatic pickup rules unchanged; the RPG is never traded or dropped |
 | 2026-11-29 | Two new venues for FFA + Zombies: RUG PULL DOCKS (container yard, gantry cranes, cargo ship) and NGMI UNI (Great Court, cloisters, clock tower); Siege stays at Fort HODL. Venue is part of the room channel so friends always share a map |
 | 2026-11-29 | FOMO Screamer special zombie (wave 3+) and a between-wave report card (kills per teammate, MVP, headshots, downs). Lobby restructured: story only under Beatdown; Shootout defaults to Zombies |
