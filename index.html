@@ -6441,9 +6441,17 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     applyCosmetic(myMesh, prof.cosmetic);
     scene.add(myMesh);
     const myHolder = {};
+    let squadLead = null; // set to `me` once it exists
     const pickSpawn = self => {
       if (zombie) {
-        // the squad always regroups at the town square
+        // bots form up BEHIND you in a fan (never in front of your gun); you spawn near the centre
+        if (squadLead && self !== squadLead && !self.isMe && squadLead.pos && !squadLead.dead) {
+          const n = fighters.filter(f => f !== squadLead && !f.isMe).indexOf(self);
+          const slot = [-0.55, 0.55, -1.15, 1.15][Math.max(0, n) % 4];
+          const back = squadLead.yaw + slot, rr = 3.2 + Math.random() * 1.2;
+          // the camera looks along (-sin yaw, -cos yaw), so behind is (+sin, +cos)
+          return freeSpot(squadLead.pos.x + Math.sin(back) * rr, squadLead.pos.z + Math.cos(back) * rr);
+        }
         const a = Math.random() * Math.PI * 2, rr = 2 + Math.random() * 5;
         return freeSpot(Math.cos(a) * rr, Math.sin(a) * rr);
       }
@@ -6464,6 +6472,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     const NADE_CD = 10; // recharging grenade pool: grenades are always available (pickups still top up to 4)
     const me = createFighter(myId, name || 'Panda', cls, { isMe: true, team: myTeam });
     me.yaw = 0;
+    squadLead = me;
     me.pitch = 0;
     me.weapons = [{ key: 'ak', mag: SHOOT_WEAPONS.ak.mag }, { key: 'pistol', mag: SHOOT_WEAPONS.pistol.mag }];
     me.grenades = NADE_MAX;
@@ -6483,6 +6492,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       me.pos.set(x, 0, z);
       me.vel.set(0, 0, 0);
       me.yaw = Math.atan2(x, z); // face the centre
+      if (zombie && map.venue && map.venue !== 'town') me.yaw += Math.PI; // new venues have a landmark at the centre (fountain, forklift): face out into the open instead
       me.pitch = 0;
       me.hp = 100;
       me.dead = false;
@@ -11758,7 +11768,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       <div className={`absolute left-0 safe-x z-20 pointer-events-none ${IS_TOUCH ? (isPortrait ? 'top-[calc(env(safe-area-inset-top)+68px)]' : 'top-[calc(env(safe-area-inset-top)+72px)]') : 'bottom-0 safe-bottom'}`}>
         <div className={`flex items-center gap-2 bg-white/90 rounded-lg px-2 shadow ${IS_TOUCH ? 'py-1' : 'px-2.5 py-1.5'}`}>
           <span className={`font-game text-slate-900 text-right ${IS_TOUCH ? (isPortrait ? 'text-lg w-9' : 'text-xl w-10') : 'text-2xl md:text-4xl w-14 md:w-20'}`}>{hud.hp}</span>
-          <div className={`bg-slate-300 rounded overflow-hidden ${IS_TOUCH ? (isPortrait ? 'w-20 h-3' : 'w-24 h-3.5') : 'w-28 md:w-56 h-4 md:h-5'}`}><div className={`h-full ${hud.hp > 50 ? 'bg-emerald-500' : hud.hp > 25 ? 'bg-amber-400' : 'bg-rose-500'}`} style={{ width: `${hud.hp}%` }} /></div>
+          <div className={`bg-slate-300 rounded overflow-hidden ${IS_TOUCH ? (isPortrait ? 'w-20 h-3' : 'w-24 h-3.5') : 'w-28 md:w-56 h-4 md:h-5'}`}><div className="h-full" style={{ width: `${hud.hp}%`, background: hud.hp > 50 ? '#4f7a4c' : hud.hp > 25 ? '#e4bd2c' : '#d33a2c' }} /> {/* inline colours: the FLIPSIDE theme turned the green fill ink-black, which read as an EMPTY bar */}</div>
         </div>
         {IS_TOUCH && isPortrait && !results && (
           <div className="flex items-center gap-1.5 mt-1.5 pointer-events-auto">
@@ -13356,10 +13366,14 @@ function App() {
     };
 
     const spawnMemeSprite = (x, y, z, text, color = '#22c55e') => {
-      const tex = drawLabelTexture(text, 'transparent', color, 512, 128, 52, '#000000');
+      // the same few call-outs repeat all match: draw each one once (cached + shared, never disposed)
+      const tex = TEX_CACHE.size < 400 ? cachedTex(`meme|${text}|${color}`, () => drawLabelTexture(text, 'transparent', color, 512, 128, 52, '#000000')) : drawLabelTexture(text, 'transparent', color, 512, 128, 52, '#000000');
       const mat = new THREE.SpriteMaterial({ map: tex, transparent: true });
       const sprite = new THREE.Sprite(mat);
-      sprite.position.set(x + (Math.random() - 0.5) * 1.5, y + 2.8, z);
+      // stack instead of overlapping: each recent pop-up nearby lifts this one by a line
+      let lift = 0;
+      floatingMemes.forEach(fm => { if (fm.life > 0.45 && Math.abs(fm.sprite.position.x - x) < 3 && Math.abs(fm.sprite.position.z - z) < 3) lift += 1.05; });
+      sprite.position.set(x + (Math.random() - 0.5) * 0.6, y + 2.8 + Math.min(lift, 4.2), z);
       sprite.scale.set(5.5, 1.4, 1);
       scene.add(sprite);
       floatingMemes.push({ sprite, mat, life: 1.0 });
@@ -13475,14 +13489,21 @@ function App() {
       const armor = target.buffs.armor > 0 ? 0.4 : 1;
       const pump = attacker.buffs.pump > 0 ? 1.7 : 1;
       const kb = Math.min(110, base * ratio * (1 + target.dmg / 45) * knockbackMult() * armor * pump);
-      target.lastHitBy = attacker;
-      target.lastHitAt = performance.now();
+      // ring-out credit: a real hit always claims it; a weak tap (gang auto-hit, body shove) can't steal it
+      // from someone else's real hit in the last 2.5 s
+      const nowL = performance.now(), weak = light || base < 4;
+      if (!weak || !target.lastHitBy || target.lastHitBy === attacker || !target.lastHitHard || nowL - (target.lastHitAt || 0) > 2500) {
+        target.lastHitBy = attacker;
+        target.lastHitAt = nowL;
+        target.lastHitHard = !weak;
+      }
       const p = target.mesh.position;
       const isCrit = kb > 32;
       burst(p.x, p.y + 1.5, p.z, attacker.gangColor, 6 + Math.round(kb / 6), 6 + kb * 0.25);
       if (kb > 5 && (attacker.isLocal || target.isLocal || kb > 14)) impactSpark(p.x - dirX * 0.6, p.y + 1.6, p.z - dirZ * 0.6, Math.min(7, 2.2 + kb * 0.12), kb > 22 ? '#ffffff' : attacker.gangColor);
       const vol = (target.isLocal || attacker.isLocal) ? 1 : volAt(p) * 0.7;
       if (attacker.isLocal && kb > stats.biggestHit) stats.biggestHit = kb;
+      if (attacker.isLocal && !light) stats.hits += 1;
       if (attacker.isLocal && !(attacker.tornadoT > 0)) ult.v = Math.min(100, ult.v + Math.min(5, 0.6 + kb * 0.1));
       if (target.isLocal && kb > 18) buzz(14);
       if (attacker.isLocal && !target.isLocal) {
@@ -13537,7 +13558,7 @@ function App() {
 
     // ---------- match flow ----------
     const match = { left: MATCH_SECONDS, countdown: 3.3, over: false, finalRush: false };
-    const stats = { bestCombo: 0, biggestHit: 0, falls: 0 };
+    const stats = { bestCombo: 0, biggestHit: 0, falls: 0, hits: 0 };
     ['3', '2', '1'].forEach((n, i) => bdLater(() => { announceNow(n, '#ffffff'); sfx.play('pop', 1, 0.8); }, 150 + i * 1000));
     bdLater(() => { announceNow('FIGHT!', '#00ffa3'); sfx.play('streak'); }, 3150);
     setMatchTime(MATCH_SECONDS);
@@ -13985,8 +14006,7 @@ function App() {
             isLocal: false
           };
           launch(target, attacker, hdx, hdz, netNum(data.b, 0, 24), netNum(data.u, 0, 14), netNum(data.dm, 0, 28), data.lt === 1);
-          if (src) target.lastHitBy = src;
-          target.lastHitAt = performance.now();
+          if (src && target.lastHitBy === attacker) target.lastHitBy = src; // only if launch() gave them the credit (weak taps can't steal it)
           if (data.fl && Math.random() < 0.5) flingMinion(target, hdx, hdz);
         } else if (data.t === 'k') {
           // a fighter owned by someone else got ringed out by one of MINE
@@ -14105,7 +14125,7 @@ function App() {
       // and if nobody is in the cone, anyone hugging you (any side) is punched instead of a whiff.
       let [ax, az] = forwardOf(f);
       if (Math.hypot(mx || 0, mz || 0) > 0.2) { const l = Math.hypot(mx, mz); ax = mx / l; az = mz / l; }
-      const AIM = human ? 6.2 : 4.4, CONE = human ? -0.05 : 0.2;
+      const AIM = human ? 5.2 : 4.4, CONE = human ? -0.05 : 0.2;
       let best = null, bs = 1e9, bd = 0;
       fighters.forEach(o => {
         if (o.id === f.id || o.respawnLock > 0 || Math.abs(o.mesh.position.y - p.y) > 2.2) return;
@@ -14124,12 +14144,12 @@ function App() {
       f.punchAnim = big ? 0.38 : 0.24;
       f.squash = big ? 0.3 : 0.15;
       // the lunge closes the gap to whoever you're aiming at, so a punch thrown from 5 m still connects
-      const lunge = best && human ? Math.min(30, Math.max(big ? 15 : 9, (bd - 1.6) / 0.12)) : big ? 15 : 9;
+      const lunge = best && human ? Math.min(20, Math.max(big ? 15 : 9, (bd - 1.6) / 0.12)) : big ? 15 : 9;
       f.vx += ax * lunge;
       f.vz += az * lunge;
       sfx.play('dash', f.isLocal ? 0.45 : volAt(p) * 0.3, big ? 0.8 : 1.2);
       // human fists hit harder than bot fists (bots keep their old numbers so an idle player isn't farmed)
-      const base = human ? [9, 11, 19][f.punchStep - 1] : big ? 15 : 6.5;
+      const base = human ? [7.5, 8.5, 16][f.punchStep - 1] : big ? 15 : 6.5;
       const reach = human ? (big ? 5.0 : 4.4) : big ? 4.2 : 3.6;
       let hits = 0;
       fighters.forEach(o => {
@@ -14712,12 +14732,12 @@ function App() {
             if (vrel > 0 && !(a.dashT > 0) && !(b.dashT > 0) && !a.pounding && !b.pounding) {
               const ka = wb / tot, kb2 = wa / tot;
               // a bot walking into a player can't carry them toward the edge (planted feet); players CAN carry bots
-              const ca = a.isLocal && b.isBot ? 0.2 : 0.85, cb = b.isLocal && a.isBot ? 0.2 : 0.85;
+              const ca = a.isLocal && b.isBot ? 0.2 : 0.5, cb = b.isLocal && a.isBot ? 0.2 : 0.5;
               if (sim(a)) { a.vx -= nx * vrel * ka * ca; a.vz -= nz * vrel * ka * ca; }
               if (sim(b)) { b.vx += nx * vrel * kb2 * cb; b.vz += nz * vrel * kb2 * cb; }
               // the pushed one can't walk straight back into you for a moment
-              if (sim(b) && b.isBot && kb2 > 0.55) b.pinT = Math.max(b.pinT || 0, 0.22);
-              if (sim(a) && a.isBot && ka > 0.55) a.pinT = Math.max(a.pinT || 0, 0.22);
+              if (sim(b) && b.isBot && kb2 > 0.55) b.pinT = Math.max(b.pinT || 0, 0.12);
+              if (sim(a) && a.isBot && ka > 0.55) a.pinT = Math.max(a.pinT || 0, 0.12);
               // running into someone is a SHOVE you can feel: a little bump, %, spark and sound
               const pusher = ua >= ub ? a : b, pushed = pusher === a ? b : a, sgn = pusher === a ? 1 : -1;
               if (vrel > 7 && !(pusher.shoveCd > 0) && pusher.isLocal && pusher.stun <= 0) { // shoves are a player power, bots don't get them
@@ -15145,8 +15165,7 @@ function App() {
               const pushForce = 6 * surroundFactor * dt;
               enemy.vx += (dx / dist) * pushForce;
               enemy.vz += (dz / dist) * pushForce;
-              enemy.lastHitBy = f;
-              enemy.lastHitAt = now;
+              // (standing next to someone is not a hit: no ring-out credit from proximity)
 
               // gang punches: bigger gang + swarm = harder, faster hits
               if (f.punchCd <= 0 && f.stun <= 0) {
@@ -15352,7 +15371,7 @@ function App() {
         fm.mat.opacity = Math.max(0, fm.life);
         if (fm.life <= 0) {
           scene.remove(fm.sprite);
-          if (fm.mat.map) fm.mat.map.dispose();
+          if (fm.mat.map && !fm.mat.map.userData.shared) fm.mat.map.dispose();
           fm.mat.dispose();
           floatingMemes.splice(i, 1);
         }
@@ -16151,20 +16170,29 @@ function App() {
             </div>
             <div className="text-slate-400 text-sm mt-1">Match over · ranked by ring-out K.O.s</div>
             <div className="mt-4 space-y-1.5 text-left">
+              <div className="flex items-center gap-3 px-3 text-[11px] font-black tracking-widest text-slate-500">
+                <span className="w-6" />
+                <span className="w-3" />
+                <span className="flex-1">PLAYER</span>
+                <span className="w-14 text-right">💥 KO</span>
+                <span className="w-14 text-right">💀 FELL</span>
+                <span className="w-12 text-right">🐼</span>
+              </div>
               {results.board.slice(0, 8).map((r, i) => (
                 <div key={r.id} className={`flex items-center gap-3 px-3 py-2 rounded-xl ${r.isLocal ? 'bg-emerald-500/20 border border-emerald-400/60' : 'bg-slate-900/70'}`}>
                   <span className="font-game w-6 text-slate-400">{i + 1}</span>
-                  <span className="w-3 h-3 rounded-full" style={{ background: r.color }} />
+                  <span className="w-3 h-3 rounded-full shrink-0" style={{ background: r.color }} />
                   <span className="flex-1 font-bold truncate">{r.name}{r.isLocal ? ' (you)' : ''}</span>
-                  <span className="font-black text-amber-300">{r.kos}K<span className="text-slate-500"> / </span><span className="text-rose-300">{r.deaths}D</span></span>
-                  <span className="font-black text-emerald-300 w-12 text-right">{r.gang} 🐼</span>
+                  <span className="font-game text-lg w-14 text-right text-amber-300">{r.kos}</span>
+                  <span className="font-game text-lg w-14 text-right text-rose-300">{r.deaths}</span>
+                  <span className="font-black text-emerald-300 w-12 text-right">{r.gang}</span>
                 </div>
               ))}
             </div>
             <div className="grid grid-cols-3 gap-2 mt-4">
               <div className="bg-slate-900/80 rounded-xl py-2"><div className="font-game text-xl text-orange-300">x{results.bestCombo}</div><div className="text-[10px] text-slate-400 font-bold">BEST COMBO</div></div>
               <div className="bg-slate-900/80 rounded-xl py-2"><div className="font-game text-xl text-pink-300">{Math.round(results.biggestHit)}</div><div className="text-[10px] text-slate-400 font-bold">BIGGEST HIT</div></div>
-              <div className="bg-slate-900/80 rounded-xl py-2"><div className="font-game text-xl text-sky-300">{results.falls}</div><div className="text-[10px] text-slate-400 font-bold">TIMES YOU FELL</div></div>
+              <div className="bg-slate-900/80 rounded-xl py-2"><div className="font-game text-xl text-sky-300">{results.hits || 0}</div><div className="text-[10px] text-slate-400 font-bold">HITS LANDED</div></div>
             </div>
             <StoryResult story={results.story} />
             <ClipShelf clips={bdClips} />
@@ -16222,8 +16250,9 @@ function App() {
                   <span className={`font-game text-sm ${matchTime <= 30 ? 'text-orange-300 animate-pulse' : 'text-white'}`}>
                     ⏱ {Math.floor(matchTime / 60)}:{String(matchTime % 60).padStart(2, '0')}
                   </span>
-                  <span className="text-xs font-black text-emerald-400">{myGangSize}🐼</span>
-                  <span className="text-xs font-black text-amber-400">{myKos}<span className="text-slate-500">/</span><span className="text-rose-400">{myDeaths}</span></span>
+                  <span className="text-xs font-black text-emerald-400" title="Gang size">{myGangSize}🐼</span>
+                  <span className="text-xs font-black text-amber-400" title="Ring-outs">💥{myKos}</span>
+                  <span className="text-xs font-black text-rose-400" title="Times you fell">💀{myDeaths}</span>
                 </div>
                 <div className="flex items-center gap-1.5">
                   <button
@@ -16270,8 +16299,8 @@ function App() {
                     <span className="text-lg font-black text-emerald-400">{myGangSize}🐼</span>
                   </div>
                   <div className="leading-none">
-                    <span className="text-slate-400 block text-[10px] font-bold">K / D</span>
-                    <span className="text-lg font-black text-amber-400">{myKos}<span className="text-slate-400">/</span><span className="text-rose-400">{myDeaths}</span></span>
+                    <span className="text-slate-400 block text-[10px] font-bold">💥 KO · 💀 FELL</span>
+                    <span className="text-lg font-black text-amber-400">{myKos}<span className="text-slate-400"> · </span><span className="text-rose-400">{myDeaths}</span></span>
                   </div>
                   <button
                     onClick={() => {
@@ -16354,7 +16383,7 @@ function App() {
             <div className={`glass border border-slate-800 rounded-2xl shadow-xl ${IS_TOUCH ? 'p-1.5 w-[130px]' : 'p-3 w-[240px]'}`}>
               <div className={`font-black uppercase tracking-wider text-slate-400 mb-1 flex justify-between ${IS_TOUCH ? 'text-[9px]' : 'text-[11px]'}`}>
                 <span>🏆 TOP</span>
-                {!IS_TOUCH && <span>GANG · K/D</span>}
+                <span>{IS_TOUCH ? '💥 · 💀' : '🐼 · 💥 KO · 💀'}</span>
               </div>
               <div className={IS_TOUCH ? 'space-y-0.5' : 'space-y-1'}>
                 {leaderboard.slice(0, IS_TOUCH ? 3 : 6).map((item, idx) => (
@@ -16364,8 +16393,8 @@ function App() {
                   >
                     <span className="truncate">{idx + 1}. {item.name}</span>
                     <span className="font-mono font-bold shrink-0">
-                      {!IS_TOUCH && <span className="text-emerald-300">{item.gangSize}🐼 / </span>}
-                      <span className="text-amber-400">{item.kos}<span className="text-slate-500">/</span><span className="text-rose-400">{item.deaths}</span></span>
+                      {!IS_TOUCH && <span className="text-emerald-300">{item.gangSize}🐼 · </span>}
+                      <span className="text-amber-400">{item.kos}<span className="text-slate-500"> · </span><span className="text-rose-400">{item.deaths}</span></span>
                     </span>
                   </div>
                 ))}
@@ -16518,7 +16547,7 @@ function App() {
             <div className="absolute right-0 bottom-0 z-20 safe-bottom safe-x pointer-events-auto flex items-end gap-2">
               {[
                 { key: 'jump', keyLabel: 'SPACE', title: '🦘 JUMP', desc: 'Double jump · dodge & recover', bg: 'bg-sky-500', border: 'border-sky-300', text: 'text-slate-950', cd: 0, max: 1 },
-                { key: 'punch', keyLabel: 'F', title: wKind ? `${wIcon} ${wLabel} x${wUses}` : (cooldowns.grab ? '🤼 GRAB' : '👊 PUNCH'), desc: wKind ? 'Use your arena weapon now!' : (cooldowns.grab ? 'READY! Seize & hurl a rival' : '3-hit combo · 3rd = GRAB'), bg: wKind ? 'bg-cyan-300' : (cooldowns.grab ? 'bg-violet-400 animate-pulse' : 'bg-rose-500'), border: wKind ? 'border-white' : (cooldowns.grab ? 'border-violet-200' : 'border-rose-200'), text: 'text-slate-950', cd: 0, max: 1 },
+                { key: 'punch', keyLabel: 'F', title: wKind ? `${wIcon} ${wLabel} x${wUses}` : (cooldowns.grab ? '🤼 GRAB' : '👊 PUNCH'), desc: wKind ? 'Use your arena weapon now!' : (cooldowns.grab ? 'READY! Seize & hurl a rival' : 'Jab · cross · launch → GRAB'), bg: wKind ? 'bg-cyan-300' : (cooldowns.grab ? 'bg-violet-400 animate-pulse' : 'bg-rose-500'), border: wKind ? 'border-white' : (cooldowns.grab ? 'border-violet-200' : 'border-rose-200'), text: 'text-slate-950', cd: 0, max: 1 },
                 { key: 'smash', keyLabel: 'E', title: wKind ? `${wIcon} ${wLabel} x${wUses}` : '💥 SMASH', desc: wKind ? 'Swing weapon or fire rocket!' : 'Ring blast · air = slam', bg: wKind ? 'bg-cyan-300' : 'bg-amber-400', border: wKind ? 'border-white' : 'border-yellow-200', text: 'text-slate-950', cd: wKind ? 0 : cooldowns.smash, max: CD_MAX.smash },
                 { key: 'dash', keyLabel: 'SHIFT', title: '🐂 DASH', desc: 'Burst forward & plow rivals', bg: 'bg-orange-400', border: 'border-orange-200', text: 'text-slate-950', cd: cooldowns.dash, max: CD_MAX.dash },
                 { key: 'cannon', keyLabel: 'C', title: '🐼 THROW', desc: 'Hurl a gang panda at rivals', bg: 'bg-yellow-300', border: 'border-yellow-100', text: 'text-slate-950', cd: cooldowns.cannon, max: CD_MAX.cannon },
