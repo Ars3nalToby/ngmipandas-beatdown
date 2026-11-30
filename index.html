@@ -566,6 +566,14 @@ const sfx = (() => {
       case 'shield':
         tone('triangle', 520, 1040, 0.25, 0.14 * vol);
         break;
+      case 'armorHit': // a round slapping into a ceramic plate: short dull thunk + bright tick
+        tone('square', 210 * p, 120 * p, 0.07, 0.09 * vol);
+        tone('triangle', 1900 * p, 1300 * p, 0.05, 0.05 * vol);
+        break;
+      case 'armorBreak': // the plate gives out
+        tone('sawtooth', 620 * p, 140 * p, 0.32, 0.1 * vol);
+        tone('triangle', 2400 * p, 900 * p, 0.18, 0.06 * vol);
+        break;
       case 'dance':
         tone('triangle', 660 * p, 0, 0.12, 0.16 * vol);
         tone('sine', 165 * p, 0, 0.12, 0.2 * vol);
@@ -3623,6 +3631,8 @@ function buildPandaFresh(config, isMinion, gangColor, word) {
 // NGMI PANDAS: SHOOTOUT — first-person free-for-all in a cartoon town
 // ============================================================================
 const SHOOT_SECONDS = 180;
+const ARMOR_SOAK = 0.6; // share of each hit the vest takes (armor lost 1:1 with what it soaks)
+const ARMOR_START = 50; // zombie mode: everyone spawns with half a vest; +25 at each wave regroup
 const KILL_TARGET = 25;
 // Shootout venues (FFA + Zombies; Siege always plays Fort HODL). `town` is the original map; the id goes into the MQTT
 // topic for non-town venues so friends in one room always load the same map.
@@ -3675,14 +3685,15 @@ const SHOOT_PICKUPS = {
   medkit: { icon: '➕', label: 'MEDKIT · H / tap ➕ to throw it to a teammate', color: '#ef4444' },
   nade: { icon: '💣', label: '+2 GRENADES · F / tap 💣 to throw', color: '#84cc16' },
   burger: { icon: '🍔', label: '+50 HP', color: '#facc15' },
-  knife: { icon: '🔪', label: 'COMBAT KNIFE · fast · press 6 / ⇄ to wield', color: '#cbd5e1' },
-  machete: { icon: '🗡️', label: 'MACHETE · wide chop · press 6 / ⇄ to wield', color: '#a3e635' },
-  katana: { icon: '⚔️', label: 'MOON KATANA · cuts 3 at once · press 6 / ⇄', color: '#67e8f9' },
-  bat: { icon: '⚾', label: 'NAIL BAT · huge knockback · press 6 / ⇄', color: '#d6a76a' },
-  crowbar: { icon: '🪝', label: 'CROWBAR · press 6 / ⇄ to wield', color: '#f87171' },
-  shovel: { icon: '⛏️', label: 'GRAVEDIGGER SHOVEL · sweeps 3 · press 6 / ⇄', color: '#fbbf24' },
-  axe: { icon: '🪓', label: 'FIRE AXE · 100 dmg · chops them apart · press 6 / ⇄', color: '#fb923c' },
-  sledge: { icon: '🔨', label: 'SLEDGEHAMMER · smashes 4 · press 6 / ⇄', color: '#e879f9' }
+  vest: { icon: '🛡️', label: 'KEVLAR VEST · armor 100 · soaks 60 % of every hit', color: '#60a5fa' },
+  knife: { icon: '🔪', label: 'COMBAT KNIFE · fast · press 6 / tap its name to wield', color: '#cbd5e1' },
+  machete: { icon: '🗡️', label: 'MACHETE · wide chop · press 6 / tap its name to wield', color: '#a3e635' },
+  katana: { icon: '⚔️', label: 'MOON KATANA · cuts 3 at once · press 6 / tap its name', color: '#67e8f9' },
+  bat: { icon: '⚾', label: 'NAIL BAT · huge knockback · press 6 / tap its name', color: '#d6a76a' },
+  crowbar: { icon: '🪝', label: 'CROWBAR · press 6 / tap its name to wield', color: '#f87171' },
+  shovel: { icon: '⛏️', label: 'GRAVEDIGGER SHOVEL · sweeps 3 · press 6 / tap its name', color: '#fbbf24' },
+  axe: { icon: '🪓', label: 'FIRE AXE · 100 dmg · chops them apart · press 6 / tap its name', color: '#fb923c' },
+  sledge: { icon: '🔨', label: 'SLEDGEHAMMER · smashes 4 · press 6 / tap its name', color: '#e879f9' }
 };
 
 // ============================================================================
@@ -6376,7 +6387,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       let hash = 0;
       for (let k = 0; k < id.length; k++) hash = (hash * 31 + id.charCodeAt(k)) >>> 0;
       const color = siege && opts.team ? SIEGE_TEAMS[opts.team].color : opts.isMe ? LOCAL_GANG_COLOR : GANG_COLORS[(opts.isBot ? colorIdx++ : hash) % GANG_COLORS.length];
-      const f = { team: opts.team || null, id, name: nm, cls: klass, color, isMe: !!opts.isMe, isBot: !!opts.isBot, remote: !!opts.remote, pos: new THREE.Vector3(), vel: new THREE.Vector3(), face: 0, hp: 100, dead: false, kills: 0, deaths: 0, streak: 0, respawnT: 0, thinkT: 0, fireCd: 0, burst: 0, react: 0, strafe: 1, goal: null, stuckT: 0, lastHitBy: null, onGround: true };
+      const f = { team: opts.team || null, id, name: nm, cls: klass, color, isMe: !!opts.isMe, isBot: !!opts.isBot, remote: !!opts.remote, pos: new THREE.Vector3(), vel: new THREE.Vector3(), face: 0, hp: 100, armor: zombie ? ARMOR_START : 0, dead: false, kills: 0, deaths: 0, streak: 0, respawnT: 0, thinkT: 0, fireCd: 0, burst: 0, react: 0, strafe: 1, goal: null, stuckT: 0, lastHitBy: null, onGround: true };
       if (!f.isMe) {
         const mesh = buildNgmiPandaMesh(klass, false, color);
         mesh.scale.setScalar(1);
@@ -6498,6 +6509,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       if (zombie && map.venue && map.venue !== 'town') me.yaw += Math.PI; // new venues have a landmark at the centre (fountain, forklift): face out into the open instead
       me.pitch = 0;
       me.hp = 100;
+      me.armor = zombie ? ARMOR_START : 0;
       me.dead = false;
       me.downed = false;
       me.revive = 0;
@@ -6615,10 +6627,22 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         return;
       }
       if (zombie && f.isBot) dmg *= 0.7; // tougher squad: they soak hits so they can carry their weight
+      // 🛡️ ARMOR (Counter-Strike style Kevlar): the vest soaks 60 % of every hit until it's used up,
+      // so a survivor is worn down in two layers (armor, then HP) instead of being shredded in seconds
+      let soaked = 0;
+      if (f.armor > 0) {
+        soaked = Math.min(f.armor, dmg * ARMOR_SOAK);
+        f.armor -= soaked;
+        dmg -= soaked;
+        if (f.armor < 0.5) {
+          f.armor = 0;
+          if (f.isMe) { announceNow('🛡️ ARMOR BROKEN · find a vest', '#60a5fa'); sfx.play('armorBreak', 0.8); buzz([30, 20, 30]); }
+        } else if (f.isMe) sfx.play('armorHit', 0.6, 0.9 + Math.random() * 0.2);
+      }
       f.hp -= dmg;
       if (f.isMe) {
-        hurtFx(dmg);
-        sfx.play('hurt', 0.7);
+        hurtFx(dmg + soaked * 0.25); // a plate hit still jolts you a little
+        if (dmg > 2 || !soaked) sfx.play('hurt', 0.7);
         const src = fighters.find(x => x.id === fromId) || (zombie ? zById.get(fromId) : null);
         if (src) me.hurtFrom = Math.atan2(src.pos.x - me.pos.x, src.pos.z - me.pos.z);
         buzz(22);
@@ -7467,6 +7491,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           b.pos.set(x, 0, z);
           b.vel.set(0, 0, 0);
           b.hp = 100;
+          b.armor = zombie ? ARMOR_START : 0;
           b.dead = false;
           b.protT = 2.5;
           b.target = null;
@@ -8774,6 +8799,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           b.pos.set(x, 0, z);
           b.vel.set(0, 0, 0);
           b.hp = 100;
+          b.armor = zombie ? ARMOR_START : 0;
           b.dead = false;
           b.downed = false;
           b.protT = 2.5;
@@ -9275,6 +9301,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         if (me.dead) spawnMe();
         else if (me.downed) reviveFighter(me, 'wave');
         else me.hp = Math.min(100, me.hp + 40);
+        if (!me.dead) me.armor = Math.min(100, (me.armor || 0) + 25);
         if (n >= 2) {
           me.grenades = Math.min(4, (me.grenades || 0) + 1);
           if (n % 2 === 1) me.medkits = Math.min(2, (me.medkits || 0) + 1);
@@ -9284,10 +9311,11 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           if (f.dead) f.respawnT = 0;
           else if (f.downed) reviveFighter(f, 'wave');
           else f.hp = Math.min(100, f.hp + 40);
+          f.armor = Math.min(100, (f.armor || 0) + 25);
           f.nades = Math.min(3, (f.nades || 0) + 1);
           f.medkits = Math.min(1, (f.medkits || 0) + 1);
         });
-        if (n >= 2) pushFeed('💚 Squad regrouped · +1 💣 · fallen teammates are back', '#4ade80');
+        if (n >= 2) pushFeed('💚 Squad regrouped · +25 🛡️ armor · +1 💣 · fallen teammates are back', '#4ade80');
         if (n >= 2 && n % 2 === 0) {
           match.evIdx = n;
           spawnAirdrop();
@@ -10135,7 +10163,8 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     };
 
     // ---------- pickups ----------
-    const pickups = map.pickupSpots.map(([px, pz, kind, py = 0]) => {
+    const pickSpots = [...map.pickupSpots, ...map.pickupSpots.filter(sp => sp[2] === 'burger' && !sp[3]).map(([bx, bz]) => [bx + 2.6, bz, 'vest'])];
+    const pickups = pickSpots.map(([px, pz, kind, py = 0]) => {
       const [x, z] = py > 0 ? [px, pz] : freeSpot(px, pz);
       const def = SHOOT_PICKUPS[kind];
       const grp = new THREE.Group();
@@ -10387,7 +10416,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     };
     const applyRemote = (f, d) => {
       f.tx = d.x; f.ty = d.y; f.tz = d.z; f.tface = d.f;
-      f.hp = d.hp; f.dead = !!d.dd; f.kills = d.k || 0; f.deaths = d.dt || 0;
+      f.hp = netNum(d.hp, -50, 100, 100); f.armor = netNum(d.ar, 0, 100, 0); f.dead = !!d.dd; f.kills = d.k || 0; f.deaths = d.dt || 0;
       f.dancing = !!d.dn;
       f.remoteProt = !!d.sp;
       if (zombie) {
@@ -11014,6 +11043,10 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
             if (p.kind === 'burger') {
               if (me.hp >= 100) return;
               me.hp = Math.min(100, me.hp + 50);
+            } else if (p.kind === 'vest') {
+              if (me.armor >= 100) return;
+              me.armor = 100;
+              sfx.play('shield', 0.9);
             } else if (p.kind === 'medkit') {
               if (me.medkits >= 2) return;
               me.medkits += 1;
@@ -11038,7 +11071,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
               }
               pickMsg = got;
             }
-            p.t = 15;
+            p.t = p.kind === 'vest' ? 30 : 15;
             p.grp.visible = false;
             send({ t: 'p', id: myId, i: pi });
             announceNow(pickMsg || `${pd.icon} ${pd.label}`, pd.color);
@@ -11427,7 +11460,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       if (now - lastNet > 66) {
         lastNet = now;
         const r2 = v => Math.round(v * 100) / 100;
-        const pkt = { t: 's', id: myId, n: name, c: cls.id, x: r2(me.pos.x), y: r2(me.pos.y), z: r2(me.pos.z), f: r2(me.yaw + Math.PI), hp: Math.round(me.hp), dd: me.dead ? 1 : 0, k: me.kills, dt: me.deaths, tr: net.pendingTr, w: me.weapons[me.slot].key, dn: me.dancing ? 1 : 0, ex: net.pendingEx, tm: me.team, sp: me.protT > 0 ? 1 : 0, cos: prof.cosmetic };
+        const pkt = { t: 's', id: myId, n: name, c: cls.id, x: r2(me.pos.x), y: r2(me.pos.y), z: r2(me.pos.z), f: r2(me.yaw + Math.PI), hp: Math.round(me.hp), ar: Math.round(me.armor || 0), dd: me.dead ? 1 : 0, k: me.kills, dt: me.deaths, tr: net.pendingTr, w: me.weapons[me.slot].key, dn: me.dancing ? 1 : 0, ex: net.pendingEx, tm: me.team, sp: me.protT > 0 ? 1 : 0, cos: prof.cosmetic };
         if (zombie) {
           pkt.dw = me.downed ? 1 : 0;
           pkt.rv = Math.round((me.revive || 0) * 100);
@@ -11436,7 +11469,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         }
         if (net.isHost) {
           pkt.left = Math.round(match.left * 10) / 10;
-          pkt.b = fighters.filter(f => f.isBot).map(b => ({ i: b.id, n: b.name, c: b.cls.id, x: r2(b.pos.x), y: r2(b.pos.y), z: r2(b.pos.z), f: r2(b.face), hp: Math.round(b.hp), dd: b.dead ? 1 : 0, k: b.kills, dt: b.deaths, dn: b.danceT > 0 ? 1 : 0, w: b.golden ? 'golden' : b.wkey || 'ak', sp: b.protT > 0 ? 1 : 0, tm: b.team, dw: b.downed ? 1 : 0, rv: Math.round((b.revive || 0) * 100), cl: [b.callSeq || 0, b.callIdx == null ? -1 : b.callIdx] }));
+          pkt.b = fighters.filter(f => f.isBot).map(b => ({ i: b.id, n: b.name, c: b.cls.id, x: r2(b.pos.x), y: r2(b.pos.y), z: r2(b.pos.z), f: r2(b.face), hp: Math.round(b.hp), ar: Math.round(b.armor || 0), dd: b.dead ? 1 : 0, k: b.kills, dt: b.deaths, dn: b.danceT > 0 ? 1 : 0, w: b.golden ? 'golden' : b.wkey || 'ak', sp: b.protT > 0 ? 1 : 0, tm: b.team, dw: b.downed ? 1 : 0, rv: Math.round((b.revive || 0) * 100), cl: [b.callSeq || 0, b.callIdx == null ? -1 : b.callIdx] }));
           if (siege) pkt.obj = [obj.stage, Math.round(obj.prog), obj.contested ? 1 : 0, obj.capturing ? 1 : 0];
           if (zombie) {
             net.zTick = (net.zTick || 0) + 1;
@@ -11502,6 +11535,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           if (!me.dead && match.countdown <= 0) {
             if (zd.wave >= 1) showTip('move', IS_TOUCH ? '🕹️ Left thumb moves · right thumb looks · your gun locks on and fires by itself' : 'WASD moves · mouse aims · click shoots · R reloads');
             if (nz < 14) showTip('head', '🎯 Headshots do 2× damage');
+            if (me.armor > 0 && me.armor < ARMOR_START) showTip('armor', '🛡️ Your vest soaks 60% of every hit. Blue 🛡️ pickups refill it · the squad gets +25 every wave');
             if (nz < 3.2) showTip('shove', IS_TOUCH ? '✋ Tap SHOVE to knock zombies back' : '🖱️ Right-click SHOVES zombies back');
             if (me.nearDowned) showTip('revive', '🆘 Hold FIRE next to a downed teammate to revive them');
             if (zd.phase === 'wave') {
@@ -11515,7 +11549,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           const boss = zombies.find(o => o.def.boss);
           const left = Math.max(0, zd.toSpawn - zd.spawned) + (zd.horde < 3 ? zd.hordeLeft : 0) + zombies.length;
           zHud = { wave: zd.wave, phase: zd.phase, t: Math.max(0, Math.ceil(zd.t)), left, horde: zd.horde, bossWave: zd.bossWave, final: isFinalWave(zd.wave), mode: zmode, boss: boss ? { hp: Math.max(0, boss.hp), max: boss.maxHp, enraged: !!boss.enraged } : null };
-          squad = fighters.map(f => ({ id: f.id, name: f.name, color: f.color, hp: Math.max(0, Math.round(f.hp)), downed: !!f.downed, dead: f.dead, isMe: f.isMe, bot: f.isBot, kills: f.kills || 0, meds: f.medkits || 0, near: !f.isMe && !f.dead ? Math.round(Math.hypot(f.pos.x - me.pos.x, f.pos.z - me.pos.z)) : 0 }));
+          squad = fighters.map(f => ({ id: f.id, name: f.name, color: f.color, hp: Math.max(0, Math.round(f.hp)), ar: Math.round(f.armor || 0), downed: !!f.downed, dead: f.dead, isMe: f.isMe, bot: f.isBot, kills: f.kills || 0, meds: f.medkits || 0, near: !f.isMe && !f.dead ? Math.round(Math.hypot(f.pos.x - me.pos.x, f.pos.z - me.pos.z)) : 0 }));
           if ((zd.horde === 1 || zd.horde === 2) && !me.dead) zmarks.push({ k: '⚠️', c: '#ef4444', ...proj(zd.hordeAt[0], 3, zd.hordeAt[1]) });
           if (boss && !me.dead) zmarks.push({ k: '👹', c: '#a855f7', ...proj(boss.pos.x, boss.pos.y + boss.def.s * 2, boss.pos.z) });
           if (!me.dead) zombies.forEach(o => { if (o.def.scream && !o.dead && !(o.rise > 0)) zmarks.push({ k: '📣', c: '#f472b6', name: 'SCREAMER', ...proj(o.pos.x, o.pos.y + o.s * 2, o.pos.z) }); });
@@ -11550,6 +11584,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         const board = [...fighters].map(f => ({ id: f.id, name: f.name, color: f.color, isMe: f.isMe, kills: f.kills, deaths: f.deaths, bot: f.isBot })).sort((a, b) => b.kills - a.kills || a.deaths - b.deaths);
         setHud({
           hp: Math.max(0, Math.round(me.hp)),
+          armor: Math.round(me.armor || 0),
           mag: w.mag,
           acc: (me.shots || 0) >= 5 ? Math.round(100 * (me.hits || 0) / me.shots) : null,
           wmelee: !!def.melee,
@@ -11834,8 +11869,18 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       <div className={`absolute left-0 safe-x z-20 pointer-events-none ${IS_TOUCH ? (isPortrait ? 'top-[calc(env(safe-area-inset-top)+68px)]' : 'top-[calc(env(safe-area-inset-top)+72px)]') : 'bottom-0 safe-bottom'}`}>
         <div className={`flex items-center gap-2 bg-white/90 rounded-lg px-2 shadow ${IS_TOUCH ? 'py-1' : 'px-2.5 py-1.5'}`}>
           <span className={`font-game text-slate-900 text-right ${IS_TOUCH ? (isPortrait ? 'text-lg w-9' : 'text-xl w-10') : 'text-2xl md:text-4xl w-14 md:w-20'}`}>{hud.hp}</span>
-          <div className={`bg-slate-300 rounded overflow-hidden ${IS_TOUCH ? (isPortrait ? 'w-20 h-3' : 'w-24 h-3.5') : 'w-28 md:w-56 h-4 md:h-5'}`}><div className="h-full" style={{ width: `${hud.hp}%`, background: hud.hp > 50 ? '#4f7a4c' : hud.hp > 25 ? '#e4bd2c' : '#d33a2c' }} /> {/* inline colours: the FLIPSIDE theme turned the green fill ink-black, which read as an EMPTY bar */}</div>
+          <div className="flex flex-col gap-0.5">
+            <div className={`bg-slate-300 rounded overflow-hidden ${IS_TOUCH ? (isPortrait ? 'w-20 h-3' : 'w-24 h-3.5') : 'w-28 md:w-56 h-4 md:h-5'}`}><div className="h-full" style={{ width: `${hud.hp}%`, background: hud.hp > 50 ? '#4f7a4c' : hud.hp > 25 ? '#e4bd2c' : '#d33a2c' }} /> {/* inline colours: the FLIPSIDE theme turned the green fill ink-black, which read as an EMPTY bar */}</div>
+            {/* phones: armor rides inside the HP pill (the squad panel sits right under it) */}
+            {IS_TOUCH && <div className={`rounded overflow-hidden ${isPortrait ? 'w-20 h-1.5' : 'w-24 h-2'}`} style={{ background: 'rgba(120,108,96,0.35)' }}><div className="h-full" style={{ width: `${hud.armor}%`, background: '#3f5fa8' }} /></div>}
+          </div>
+          {IS_TOUCH && <span className="font-game text-sm leading-none" style={{ color: hud.armor > 0 ? '#233a70' : '#9a8f82' }}>🛡️{hud.armor}</span>}
         </div>
+        {/* 🛡️ armor (desktop): soaks 60 % of every hit until it's gone (inline colours so the theme can't recolour it) */}
+        {!IS_TOUCH && <div className="flex items-center gap-2 rounded-lg mt-1 shadow px-2.5 py-1" style={{ background: hud.armor > 0 ? 'rgba(242,235,223,0.9)' : 'rgba(28,27,33,0.65)' }}>
+          <span className={`font-game text-right ${IS_TOUCH ? (isPortrait ? 'text-sm w-9' : 'text-base w-10') : 'text-lg md:text-2xl w-14 md:w-20'}`} style={{ color: hud.armor > 0 ? '#233a70' : '#9a8f82' }}>🛡️{hud.armor}</span>
+          <div className={`rounded overflow-hidden ${IS_TOUCH ? (isPortrait ? 'w-20 h-2' : 'w-24 h-2.5') : 'w-28 md:w-56 h-3'}`} style={{ background: 'rgba(120,108,96,0.45)' }}><div className="h-full" style={{ width: `${hud.armor}%`, background: '#3f5fa8' }} /></div>
+        </div>}
         {IS_TOUCH && isPortrait && !results && (
           <div className="flex items-center gap-1.5 mt-1.5 pointer-events-auto">
             <button onPointerDown={e => { e.stopPropagation(); c.dance = true; }} className="touch-btn w-8 h-8 rounded-lg bg-slate-900/80 border border-white/30 text-sm cursor-pointer">💃</button>
@@ -11900,9 +11945,12 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
                 <span className="text-[11px] font-black text-lime-300 shrink-0">🧟{m.kills}</span>
               </div>
               {!m.dead && !m.downed && (
-                <div className="h-1 mt-0.5 bg-slate-700 rounded overflow-hidden">
-                  <div className={`h-full ${m.hp > 50 ? 'bg-emerald-400' : m.hp > 25 ? 'bg-amber-400' : 'bg-rose-500'}`} style={{ width: `${m.hp}%` }} />
-                </div>
+                <>
+                  <div className="h-1 mt-0.5 bg-slate-700 rounded overflow-hidden">
+                    <div className={`h-full ${m.hp > 50 ? 'bg-emerald-400' : m.hp > 25 ? 'bg-amber-400' : 'bg-rose-500'}`} style={{ width: `${m.hp}%` }} />
+                  </div>
+                  {m.ar > 0 && <div className="h-[3px] mt-px rounded overflow-hidden" style={{ background: 'rgba(63,95,168,0.25)' }}><div className="h-full" style={{ width: `${m.ar}%`, background: '#60a5fa' }} /></div>}
+                </>
               )}
             </div>
           )) : hud.squad.map(m => (
@@ -11922,6 +11970,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
                     <div className={`h-full ${m.hp > 50 ? 'bg-emerald-400' : m.hp > 25 ? 'bg-amber-400' : 'bg-rose-500'}`} style={{ width: `${m.hp}%` }} />
                   </div>
                   <span className={`text-[12px] md:text-sm font-black w-8 text-right ${m.hp > 50 ? 'text-emerald-300' : m.hp > 25 ? 'text-amber-300' : 'text-rose-400'}`}>{m.hp}</span>
+                  {m.ar > 0 && <span className="text-[11px] md:text-xs font-black" style={{ color: '#93c5fd' }}>🛡️{m.ar}</span>}
                   {m.meds > 0 && <span className="text-[11px] md:text-xs font-black text-rose-300">➕{m.meds}</span>}
                 </div>
               )}
