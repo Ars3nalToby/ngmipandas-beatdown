@@ -5521,12 +5521,14 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
   const sensRef = useRef(loadProfile().sens || 1);
   const touchSensRef = useRef(loadProfile().touchSens || 1);
   const autoFireRef = useRef(loadProfile().autoFire !== false);
+  const aimAssistRef = useRef(loadProfile().aimAssist !== false); // phone aim assist (friction + magnetism), on by default
   const voiceRef = useRef(loadProfile().squadVoice !== false);
   const miniRef = useRef(null);
   const [voiceUi, setVoiceUi] = useState(voiceRef.current);
   const [touchMenu, setTouchMenu] = useState(false);
   const [touchSensUi, setTouchSensUi] = useState(touchSensRef.current);
   const [autoFireUi, setAutoFireUi] = useState(autoFireRef.current);
+  const [aimAssistUi, setAimAssistUi] = useState(aimAssistRef.current);
   const [adsUi, setAdsUi] = useState(false);
   const [isPortrait, setIsPortrait] = useState(() => window.innerWidth < 600 || window.innerHeight > window.innerWidth);
   const [rotHint, setRotHint] = useState(() => IS_TOUCH && window.innerHeight > window.innerWidth);
@@ -6025,6 +6027,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       return hit || null;
     };
     const losDir = new THREE.Vector3();
+    const assistEye = new THREE.Vector3(), assistTgt = new THREE.Vector3();
     const hasLOS = (a, b) => {
       losDir.subVectors(b, a);
       const len = losDir.length();
@@ -10765,11 +10768,55 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
 
       // ----- me -----
       if (c.lookDX || c.lookDY) {
-        const sens = 0.0055 * (IS_TOUCH ? touchSensRef.current : sensRef.current) / (1 + (SHOOT_WEAPONS[me.weapons[me.slot].key].zoom - 1) * me.adsT);
+        const sens = 0.0055 * (IS_TOUCH ? touchSensRef.current : sensRef.current) / (1 + (SHOOT_WEAPONS[me.weapons[me.slot].key].zoom - 1) * me.adsT) * (me.assistFric || 1);
         me.yaw -= c.lookDX * sens;
         me.pitch = Math.max(-1.45, Math.min(1.45, me.pitch - c.lookDY * sens));
         c.lookDX = 0;
         c.lookDY = 0;
+      }
+      // ----- PHONE AIM ASSIST (touch only; same strength in every mode, owner's call 2026-12-01) -----
+      // Two thumbs can't do PC-precision aiming, so the game does the precision and the thumb picks the target:
+      //  friction  = the look drag slows to 42 % while the crosshair is on a target (no overshooting);
+      //  magnetism = the view eases onto the nearest target near the crosshair and follows it as it moves.
+      // The thumb always wins: drag away and the assist lets go once the target leaves its cone.
+      me.assistFric = 1;
+      me.assistLock = false;
+      if (IS_TOUCH && aimAssistRef.current && !me.dead && !frozen && !me.dancing) {
+        const ex = me.pos.x, ey = me.pos.y + (me.downed ? 0.85 : 2.25), ez = me.pos.z;
+        const adef = SHOOT_WEAPONS[me.weapons[me.slot].key];
+        const maxR = adef.melee ? adef.reach + 2.5 : adef.flame ? (adef.range || 12) + 2 : adef.zoom >= 2 ? 140 : 75;
+        let bn = 1e9, bYaw = 0, bPitch = 0, bx = 0, by = 0, bz = 0, bd = 0;
+        const consider = (tx, ty, tz, rad) => {
+          const dx = tx - ex, dy = ty - ey, dz = tz - ez, h = Math.hypot(dx, dz), dist = Math.hypot(h, dy);
+          if (dist > maxR || dist < 0.6) return;
+          let eyaw = Math.atan2(-dx, -dz) - me.yaw;
+          eyaw = Math.atan2(Math.sin(eyaw), Math.cos(eyaw));
+          const ep = Math.atan2(dy, h) - me.pitch;
+          // cone ~4° far away, up to ~14° up close (a big target close up is easy to "be on")
+          const cone = Math.max(0.07, Math.min(0.24, Math.atan2(rad * 2.4, dist))) * (adef.zoom >= 2 && me.adsT > 0.5 ? 0.6 : 1);
+          const nrm = Math.hypot(eyaw, ep) / cone;
+          if (nrm >= 1 || nrm >= bn) return;
+          bn = nrm; bYaw = eyaw; bPitch = ep; bx = tx; by = ty; bz = tz; bd = dist;
+        };
+        if (zombie) {
+          for (const zz of zombies) {
+            if (zz.dead || zz.hp <= 0 || zz.rise > 0) continue;
+            const zs = zz.s, hb = zz.def.hb || ZHB, sf = Math.sin(zz.face), cf = Math.cos(zz.face);
+            consider(zz.pos.x + sf * hb[5] * zs, zz.pos.y + zs * hb[2], zz.pos.z + cf * hb[5] * zs, zs * hb[3] * zz.def.w);
+          }
+        } else {
+          for (const f of fighters) {
+            if (f === me || f.dead || (teamPlay && f.team === me.team)) continue;
+            consider(f.pos.x, f.pos.y + 1.0, f.pos.z, 0.88);
+          }
+        }
+        if (bn < 1 && hasLOS(assistEye.set(ex, ey, ez), assistTgt.set(bx, by, bz))) {
+          me.assistFric = 0.42;
+          const pull = Math.min(1, (c.firing ? 10 : 5) * dt);
+          me.yaw += bYaw * pull;
+          me.pitch = Math.max(-1.45, Math.min(1.45, me.pitch + bPitch * pull * 0.85));
+          me.assistLock = bn < 0.6 && (!adef.melee || bd <= adef.reach + 0.6); // close enough that auto-fire can start (a hand weapon only within reach)
+        }
       }
       if (me.dead) {
         me.respawnT -= dt;
@@ -10815,6 +10862,15 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         const accel = me.onGround ? 12 : 3;
         me.vel.x += (wx * speed - me.vel.x) * Math.min(1, dt * accel);
         me.vel.z += (wz * speed - me.vel.z) * Math.min(1, dt * accel);
+        // phones have no JUMP button: walking into a low obstacle (kerb, crate, low wall) hops it automatically
+        if (IS_TOUCH && !c.jump && me.onGround && !frozen && !me.downed && wl > 0.4) {
+          const px = me.pos.x + (wx / wl) * 0.95, pz = me.pos.z + (wz / wl) * 0.95;
+          for (const cc of nearColliders(px - 0.2, px + 0.2, pz - 0.2, pz + 0.2)) {
+            if (cc.off || px < cc.minX || px > cc.maxX || pz < cc.minZ || pz > cc.maxZ) continue;
+            const rise = cc.top - me.pos.y;
+            if (cc.bottom <= me.pos.y + 0.35 && rise > 0.35 && rise < 1.6) { c.jump = true; break; }
+          }
+        }
         if (c.jump && me.onGround && !frozen) me.vel.y = 10.5;
         me.vel.y -= grav * dt;
         // ladders: walk into one to climb onto the roof
@@ -10875,6 +10931,13 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         if (c.reload) startReload();
         const w = me.weapons[me.slot];
         const def = SHOOT_WEAPONS[w.key];
+        if (IS_TOUCH) {
+          // no R button on phones: top the mag up by itself in a quiet moment (half empty, not shooting, no target)
+          me.quietT = c.firing || me.assistLock || me.autoAim ? 0 : (me.quietT || 0) + dt;
+          if (me.quietT > 1.3 && !def.melee && w.mag < weaponMag(w) * 0.5 && me.reloadT <= 0) startReload();
+          // ADS only exists for scoped guns on phones
+          if (c.ads && def.zoom < 2) { c.ads = false; setAdsUi(false); }
+        }
         if (me.shotCd > 0) me.shotCd -= dt;
         if (me.shoveCd > 0) me.shoveCd -= dt;
         if (me.bloom > 0) me.bloom = Math.max(0, me.bloom - dt * (0.05 + me.bloom * 4));
@@ -10925,7 +10988,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           c.onme = false;
           callout(me, 'onme');
         }
-        const autoShoot = IS_TOUCH && autoFireRef.current && me.autoAim && !me.dancing && !me.dead && me.reloadT <= 0 && !reviveMate;
+        const autoShoot = IS_TOUCH && autoFireRef.current && (me.autoAim || me.assistLock) && !me.dancing && !me.dead && me.reloadT <= 0 && !reviveMate;
         if ((c.firing || autoShoot) && !frozen && !me.revTo) {
           if (def.auto || IS_TOUCH) fireMe();
           else if (!me.semiHeld) { fireMe(); me.semiHeld = true; }
@@ -11437,7 +11500,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           sfx.setLoad(musicBusy);
           // layered coaching (each tip shows once, when it matters)
           if (!me.dead && match.countdown <= 0) {
-            if (zd.wave >= 1) showTip('move', IS_TOUCH ? '🕹️ Left thumb moves · drag the right side to look · FIRE shoots' : 'WASD moves · mouse aims · click shoots · R reloads');
+            if (zd.wave >= 1) showTip('move', IS_TOUCH ? '🕹️ Left thumb moves · right thumb looks · your gun locks on and fires by itself' : 'WASD moves · mouse aims · click shoots · R reloads');
             if (nz < 14) showTip('head', '🎯 Headshots do 2× damage');
             if (nz < 3.2) showTip('shove', IS_TOUCH ? '✋ Tap SHOVE to knock zombies back' : '🖱️ Right-click SHOVES zombies back');
             if (me.nearDowned) showTip('revive', '🆘 Hold FIRE next to a downed teammate to revive them');
@@ -11525,6 +11588,9 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
             return { k: o.key, x: Math.max(4, Math.min(96, x)), y: Math.max(10, Math.min(90, y)), d: Math.round(Math.hypot(o.x - me.pos.x, o.z - me.pos.z)) };
           })(),
           scope: w.key === 'sniper' && me.adsT > 0.8 && !me.dead,
+          zoomGun: SHOOT_WEAPONS[w.key].zoom >= 2,
+          lock: IS_TOUCH && !!me.assistLock && !me.dead,
+          medUse: zombie && me.medkits > 0 && !me.dead && (me.hp < 100 || me.downed || fighters.some(f => f !== me && !f.dead && (f.downed || f.hp < 75))),
           swapGun: me.swapKind && SHOOT_WEAPONS[me.swapKind] && !me.dead && !me.downed ? `${SHOOT_WEAPONS[me.swapKind].icon} ${SHOOT_WEAPONS[me.swapKind].short}` : '',
           swapOut: me.swapKind && gunToTrade() >= 0 ? SHOOT_WEAPONS[me.weapons[gunToTrade()].key].short : '',
           weapons: me.weapons.map((wp, i) => ({ key: wp.key, short: wp.dual ? 'DUAL RPG' : SHOOT_WEAPONS[wp.key].short, icon: wp.dual ? '🚀🚀' : SHOOT_WEAPONS[wp.key].icon, active: i === me.slot })),
@@ -12092,8 +12158,12 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           </div>
         </div>
       )}
-      {IS_TOUCH && autoFireUi && hud.aim && !hud.dead && !results && (
-        <div className="absolute left-1/2 top-[44%] -translate-x-1/2 pointer-events-none z-20 text-[9px] font-black px-2 py-0.5 rounded-full bg-rose-500/85 text-white">AUTO-FIRE</div>
+      {IS_TOUCH && (hud.lock || (autoFireUi && hud.aim)) && !hud.dead && !results && (
+        <>
+          {/* lock ring around the crosshair: you can SEE the assist holding the target */}
+          {hud.lock && <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-12 h-12 rounded-full border-[3px] pointer-events-none z-20" style={{ borderColor: '#d33a2c', boxShadow: '0 0 0 2px rgba(28,27,33,0.6)' }} />}
+          <div className="absolute left-1/2 top-[44%] -translate-x-1/2 pointer-events-none z-20 text-[9px] font-black px-2 py-0.5 rounded-full text-white" style={{ background: 'rgba(211,58,44,0.9)' }}>{hud.lock ? (autoFireUi ? '🔒 LOCKED · FIRING' : '🔒 LOCKED') : 'AUTO-FIRE'}</div>
+        </>
       )}
       {IS_TOUCH && touchMenu && !results && (
         <div className="absolute inset-0 z-40 bg-slate-950/75 flex items-center justify-center pointer-events-auto p-3" onPointerDown={e => { if (e.target === e.currentTarget) setTouchMenu(false); }}>
@@ -12125,6 +12195,20 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
               <span className="text-left"><span className="block text-sm font-black text-white">🎯 Auto-fire</span><span className="block text-[11px] text-slate-400">Shoots when your crosshair is on an enemy</span></span>
               <span className={`w-12 h-7 rounded-full relative transition ${autoFireUi ? 'bg-emerald-400' : 'bg-slate-600'}`}><span className={`absolute top-1 w-5 h-5 rounded-full bg-white transition-all ${autoFireUi ? 'left-6' : 'left-1'}`} /></span>
             </button>
+            {IS_TOUCH && (
+              <button
+                onClick={() => {
+                  const v = !aimAssistRef.current;
+                  aimAssistRef.current = v;
+                  setAimAssistUi(v);
+                  saveProfile({ ...loadProfile(), aimAssist: v });
+                }}
+                className="w-full mt-3 [@media(max-height:460px)]:mt-1.5 flex items-center justify-between px-3 py-3 [@media(max-height:460px)]:py-2 rounded-xl bg-slate-900/80 border border-slate-700 cursor-pointer"
+              >
+                <span className="text-left"><span className="block text-sm font-black text-white">🧲 Aim assist</span><span className="block text-[11px] text-slate-400">Crosshair slows on targets and follows them</span></span>
+                <span className={`w-12 h-7 rounded-full relative transition ${aimAssistUi ? 'bg-emerald-400' : 'bg-slate-600'}`}><span className={`absolute top-1 w-5 h-5 rounded-full bg-white transition-all ${aimAssistUi ? 'left-6' : 'left-1'}`} /></span>
+              </button>
+            )}
             {variant === 'zombie' && (
               <button
                 onClick={() => { const v = !voiceRef.current; voiceRef.current = v; setVoiceUi(v); saveProfile({ ...loadProfile(), squadVoice: v }); if (!v && window.speechSynthesis) window.speechSynthesis.cancel(); }}
@@ -12202,20 +12286,24 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
                 onPointerUp={e => { if (c.firePtr === e.pointerId) { c.firing = false; c.firePtr = null; } }}
                 onPointerCancel={() => { c.firing = false; c.firePtr = null; }}
               >{hud.reviveHint || hud.reviving ? <span className="leading-tight block">HOLD<br />REVIVE</span> : 'FIRE'}</button>
-              {[
-                // [key, label, position, action, size px, extra classes]
-                ['ads', 'ADS', 'right-[114px] bottom-[8px]', () => { c.ads = !c.ads; setAdsUi(c.ads); }, 56, adsUi ? 'bg-cyan-400 text-slate-950 border-white ring-2 ring-cyan-200 text-xs' : 'bg-slate-900/75 border-white/70 text-xs'],
-                ['jump', 'JUMP', 'right-[114px] bottom-[70px]', () => { c.jump = true; }, 56, 'bg-slate-900/75 border-white/70 text-xs'],
-                ['swap', '⇄', 'right-[12px] bottom-[112px]', () => { c.cycle = 1; }, 48, 'bg-slate-900/75 border-white/70 text-lg'],
-                ['reload', 'R', 'right-[64px] bottom-[112px]', () => { c.reload = true; }, 46, 'bg-slate-900/75 border-white/70 text-base'],
-                ['nade', hud.nades > 0 ? `💣${hud.nades}` : `💣${hud.nadeCd || 1}s`, 'right-[176px] bottom-[8px]', () => { c.nade = true; }, 56, `${hud.nades ? 'bg-lime-400/90 text-slate-900 border-lime-100 text-sm' : 'bg-slate-900/80 text-slate-300 border-white/45 text-[11px]'}`],
-                ...(hud.ushove ? [['shove', '✋', 'right-[176px] bottom-[70px]', () => { c.shove = true; }, 56, 'bg-amber-400/90 border-amber-100 text-slate-900 text-2xl']] : []),
-                ...(hud.zombie ? [['med', `➕${hud.meds}`, 'right-[176px] bottom-[132px]', () => { c.med = true; }, 56, `${hud.meds ? 'bg-rose-400/90 text-slate-900 border-rose-100' : 'bg-slate-900/75 text-slate-400 border-white/40'} text-sm`]] : []),
-                ...(hud.strike ? [['strike', '☄️', 'right-[12px] bottom-[166px]', () => { c.strike = true; }, 52, 'bg-rose-600/90 border-amber-300 text-xl animate-pulse']] : []),
-                ...(variant === 'zombie' && hud.uoffice ? [['office', hud.office === 0 ? '📞' : `📞${hud.office}`, 'right-[68px] bottom-[166px]', () => { c.office = true; }, 52, hud.office === 0 ? 'bg-amber-500/95 text-slate-950 border-amber-100 text-xl' : 'bg-slate-900/75 border-white/45 text-[11px] opacity-80']] : [])
-              ].map(([k, label, pos, fn, size, cls]) => (
-                <button key={k} style={{ width: size, height: size }} className={`touch-btn pointer-events-auto absolute ${pos} rounded-full border-2 font-black text-white flex items-center justify-center leading-none ${cls}`} onPointerDown={e => { e.stopPropagation(); fn(); }}>{label}</button>
-              ))}
+              {(() => {
+                // Phone layout (2026-12-01): only FIRE and 💣 are always there. Aim assist + auto-fire do the aiming,
+                // reload is automatic, low obstacles are hopped automatically and guns switch by tapping their pill
+                // (top right), so JUMP, R and ⇄ are gone. Everything else shows up only when it's useful,
+                // and takes the next free slot around FIRE in this order.
+                const SLOTS = ['right-[114px] bottom-[8px]', 'right-[110px] bottom-[72px]', 'right-[14px] bottom-[112px]', 'right-[176px] bottom-[8px]', 'right-[64px] bottom-[150px]', 'right-[172px] bottom-[72px]'];
+                const list = [
+                  ['nade', hud.nades > 0 ? `💣${hud.nades}` : `💣${hud.nadeCd || 1}s`, () => { c.nade = true; }, 60, `${hud.nades ? 'bg-lime-400/90 text-slate-900 border-lime-100 text-base' : 'bg-slate-900/80 text-slate-300 border-white/45 text-[11px]'}`],
+                  ...(hud.zoomGun ? [['ads', adsUi ? '🔍✕' : '🔍', () => { c.ads = !c.ads; setAdsUi(c.ads); }, 58, adsUi ? 'bg-cyan-400 text-slate-950 border-white ring-2 ring-cyan-200 text-base' : 'bg-slate-900/75 border-white/70 text-xl']] : []),
+                  ...(hud.medUse ? [['med', `➕${hud.meds}`, () => { c.med = true; }, 56, 'bg-rose-400/90 text-slate-900 border-rose-100 text-sm animate-pulse']] : []),
+                  ...(hud.ushove ? [['shove', '✋', () => { c.shove = true; }, 54, 'bg-amber-400/90 border-amber-100 text-slate-900 text-2xl']] : []),
+                  ...(variant === 'zombie' && hud.uoffice ? [['office', hud.office === 0 ? '📞' : `📞${hud.office}`, () => { c.office = true; }, 52, hud.office === 0 ? 'bg-amber-500/95 text-slate-950 border-amber-100 text-xl' : 'bg-slate-900/75 border-white/45 text-[11px] opacity-80']] : []),
+                  ...(hud.strike ? [['strike', '☄️', () => { c.strike = true; }, 52, 'bg-rose-600/90 border-amber-300 text-xl animate-pulse']] : [])
+                ];
+                return list.slice(0, SLOTS.length).map(([k, label, fn, size, cls], i) => (
+                  <button key={k} style={{ width: size, height: size }} className={`touch-btn pointer-events-auto absolute ${SLOTS[i]} rounded-full border-2 font-black text-white flex items-center justify-center leading-none ${cls}`} onPointerDown={e => { e.stopPropagation(); fn(); }}>{label}</button>
+                ));
+              })()}
             </div>
           </div>
         </>
@@ -12298,7 +12386,7 @@ const COSMETICS = [
   { id: 'diamond', name: 'Diamond Aura', icon: '💎', lvl: 10 }
 ];
 const xpForLevel = l => 400 + l * 250;
-const defaultProfile = () => ({ xp: 0, level: 1, kills: 0, deaths: 0, wins: 0, matches: 0, bestStreak: 0, headshots: 0, cosmetic: 'none', sens: 1, botLevel: 'normal', voice: true, autoFire: true, touchSens: 1, clips: true, story: 0 });
+const defaultProfile = () => ({ xp: 0, level: 1, kills: 0, deaths: 0, wins: 0, matches: 0, bestStreak: 0, headshots: 0, cosmetic: 'none', sens: 1, botLevel: 'normal', voice: true, autoFire: true, aimAssist: true, touchSens: 1, clips: true, story: 0 });
 function loadProfile() {
   try {
     const p = JSON.parse(localStorage.getItem(PROFILE_KEY));
