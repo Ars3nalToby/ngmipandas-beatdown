@@ -186,7 +186,7 @@ try {
   Object.keys(localStorage).forEach(k => { if (k.indexOf('ngmi_') === 0 && k !== 'ngmi_fps' && k !== 'ngmi_a2hs_off') localStorage.removeItem(k); });
 } catch (e) {}
 try { indexedDB.deleteDatabase('ngmi_clips'); } catch (e) {}
-    const { useState, useEffect, useRef } = React;
+    const { useState, useEffect, useRef, useCallback } = React;
 
 
 // ============================================================================
@@ -5568,6 +5568,16 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
   const [hud, setHud] = useState({ zombie: null, squad: [], downed: null, reviving: null, zmarks: [], prot: false, hurt: null, siege: false, team: null, obj: null, marker: null, weapons: [], moon: 0, bull: 0, started: false, hp: 100, mag: 45, reserve: Infinity, wname: 'AK-47', wkey: 'ak', reloading: 0, kills: 0, deaths: 0, left: SHOOT_SECONDS, feed: [], dead: null, board: [], aim: null, scope: false, locked: false, peers: 1, net: 'CONNECTING', nades: variant === 'zombie' ? 3 : 2, nadeCd: 0, nadePct: 1, meds: 0 });
   const [announce, setAnnounce] = useState(null);
   const [waveRep, setWaveRep] = useState(null); // zombie: between-wave report card
+  // desktop: the squad list sits right above the HP/armor block, measured live so the two can never overlap
+  const [hpBoxH, setHpBoxH] = useState(0);
+  const hpRoRef = useRef(null);
+  const hpBoxRef = useCallback(el => {
+    if (hpRoRef.current) { hpRoRef.current.disconnect(); hpRoRef.current = null; }
+    if (!el) return;
+    const upd = () => { const h = Math.ceil(el.offsetHeight); setHpBoxH(o => (o === h ? o : h)); };
+    upd();
+    if (window.ResizeObserver) { hpRoRef.current = new ResizeObserver(upd); hpRoRef.current.observe(el); }
+  }, []);
   const [results, setResults] = useState(null);
   const clipRef = useRef(null);
   const allClips = useClips();
@@ -11866,7 +11876,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       </div>
 
       {/* left: HP (+ compact portrait utility buttons) */}
-      <div className={`absolute left-0 safe-x z-20 pointer-events-none ${IS_TOUCH ? (isPortrait ? 'top-[calc(env(safe-area-inset-top)+68px)]' : 'top-[calc(env(safe-area-inset-top)+72px)]') : 'bottom-0 safe-bottom'}`}>
+      <div className={`absolute left-0 safe-x z-20 pointer-events-none ${IS_TOUCH ? (isPortrait ? 'top-[calc(env(safe-area-inset-top)+68px)]' : 'top-[calc(env(safe-area-inset-top)+72px)]') : 'bottom-0 safe-bottom'}`} ref={hpBoxRef}>
         <div className={`flex items-center gap-2 bg-white/90 rounded-lg px-2 shadow ${IS_TOUCH ? 'py-1' : 'px-2.5 py-1.5'}`}>
           <span className={`font-game text-slate-900 text-right ${IS_TOUCH ? (isPortrait ? 'text-lg w-9' : 'text-xl w-10') : 'text-2xl md:text-4xl w-14 md:w-20'}`}>{hud.hp}</span>
           <div className="flex flex-col gap-0.5">
@@ -11929,7 +11939,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
 
       {/* zombie co-op: squad status, markers, downed + revive */}
       {hud.zombie && hud.squad.length > 0 && (
-        <div className={`absolute left-0 safe-x z-20 pointer-events-none flex flex-col gap-0.5 md:gap-1 ${IS_TOUCH ? (isPortrait ? 'top-[calc(env(safe-area-inset-top)+144px)]' : 'top-[calc(env(safe-area-inset-top)+112px)]') : ''}`} style={IS_TOUCH ? undefined : { bottom: 'calc(env(safe-area-inset-bottom) + 70px)' }}>
+        <div className={`absolute left-0 safe-x z-20 pointer-events-none flex flex-col gap-0.5 md:gap-1 ${IS_TOUCH ? (isPortrait ? 'top-[calc(env(safe-area-inset-top)+144px)]' : 'top-[calc(env(safe-area-inset-top)+112px)]') : ''}`} style={IS_TOUCH ? undefined : { bottom: hpBoxH ? `${hpBoxH + 8}px` : 'calc(env(safe-area-inset-bottom) + 140px)' }}>
           <div className={`flex items-center justify-between rounded-md px-2 py-0.5 md:py-1 bg-lime-900/80 ${IS_TOUCH ? (isPortrait ? 'w-[154px]' : 'w-[164px]') : 'w-[176px] md:w-[270px]'}`}>
             <span className={`${IS_TOUCH ? 'text-[11px]' : 'text-[13px] md:text-base'} font-black text-lime-200`}>🧟 SQUAD</span>
             <span className={`font-game text-lime-300 ${IS_TOUCH ? 'text-sm' : 'text-lg md:text-2xl'}`}>{hud.squad.reduce((a, m) => a + m.kills, 0)}</span>
