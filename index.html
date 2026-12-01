@@ -2455,11 +2455,11 @@ function ClipCard({ c, onDelete, w = '' }) {
       <video src={c.url} className="w-full aspect-video bg-black" controls playsInline preload="metadata" />
       <div className="p-2 bg-slate-950">
         <div className="flex items-center justify-between gap-2">
-          <div className="text-[11px] font-black text-white truncate">{c.game ? `${c.game} · ` : ''}{c.label} · {c.secs}s</div>
+          <div className="text-sm font-black text-white truncate">{c.game ? `${c.game} · ` : ''}{c.label} · {c.secs}s</div>
           {onDelete && <button onClick={onDelete} className="text-[11px] text-slate-400 px-1 cursor-pointer" title="Delete">🗑️</button>}
         </div>
         <div className={`grid ${canDesktopShare ? 'grid-cols-2' : 'grid-cols-1'} gap-1.5 mt-1.5`}>
-          <button onClick={save} className="py-2.5 rounded-lg bg-emerald-400 text-slate-950 text-[12px] font-black cursor-pointer">
+          <button onClick={save} className="py-2.5 rounded-lg bg-emerald-400 text-slate-950 text-sm font-black cursor-pointer">
             {CAN_SAVE_TO_PHOTOS ? '📸 SAVE TO PHOTOS / SHARE' : '⬇️ DOWNLOAD'}
           </button>
           {canDesktopShare && <button onClick={doShare} className="py-2.5 rounded-lg bg-slate-800 text-white text-[11px] font-black cursor-pointer">📤 SHARE</button>}
@@ -2472,15 +2472,15 @@ function ClipCard({ c, onDelete, w = '' }) {
 function ClipShelf({ clips }) {
   if (!CLIP_OK) return null;
   if (!clips.length) {
-    return <div className="mt-3 text-[11px] text-slate-400 rounded-xl border border-dashed border-slate-700 px-3 py-2 text-left">🎬 No clip this match. Get a double kill (or tap 🎬) and the last 30–60 s are saved to 🎬 My Clips.</div>;
+    return <div className="mt-4 text-sm md:text-base text-slate-300 rounded-xl border border-dashed border-slate-700 px-4 py-3 text-left">🎬 No clip this match. Get a double kill (or tap 🎬) and the last 30–60 s are saved to 🎬 My Clips.</div>;
   }
   return (
     <div className="mt-3 text-left">
-      <div className="text-[10px] font-black tracking-widest text-emerald-300 mb-2">🎬 HIGHLIGHTS FROM THIS MATCH · {clips.length}</div>
+      <div className="text-sm md:text-base font-black tracking-widest text-emerald-300 mb-2">🎬 HIGHLIGHTS FROM THIS MATCH · {clips.length}</div>
       <div className="flex gap-2 overflow-x-auto pb-1 snap-x">
-        {clips.map(c => <ClipCard key={c.id} c={c} w="snap-start shrink-0 w-[230px]" />)}
+        {clips.map(c => <ClipCard key={c.id} c={c} w="snap-start shrink-0 w-[260px] md:w-[300px]" />)}
       </div>
-      <div className="text-[10px] text-slate-500 mt-1 leading-snug">Kept for this session in 🎬 My Clips — download or save to Photos to keep.</div>
+      <div className="text-xs md:text-sm text-slate-400 mt-1 leading-snug">Kept for this session in 🎬 My Clips — download or save to Photos to keep.</div>
     </div>
   );
 }
@@ -3769,6 +3769,10 @@ const ZOMBIE_KINDS = {
 };
 const ZKIND_IDS = ['walker', 'runner', 'brute', 'bloater', 'boss', 'crawler', 'spitter', 'screamer', 'bomber', 'diamond', 'charger', 'jumper']; // index goes on the wire: only ever append
 const ZOMBIE_RAID_WAVES = 10;
+// 2026-12-02 owner: "at least 3-4 hordes per round and keep getting better" — 3 hordes on waves 1-3, 4 from wave 4;
+// every horde in a wave is 15 % bigger than the one before it
+const hordesFor = w => (w >= 4 ? 4 : 3);
+const hordeSize = (first, n) => Math.round(first * (1 + 0.15 * n));
 let zombieKit = null;
 // Radio story beats for the zombie raid (one per wave, shown once). Canon: the rug pull didn't just drain the liquidity, the Moon turned the rugged pandas into the undead, and PaperHands became the Rug Lord.
 const ZSTORY = [
@@ -4517,6 +4521,10 @@ function buildShootoutMap(scene, cinematic, zmap = false, venue = 'town') {
     if (!o.noCollide) {
       colliders.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2, bottom: y0, top: y0 + h });
       solids.push(m);
+    } else if (w < 24 && d < 24 && h > 0.2 && y0 < 30) {
+      // decoration you can walk through (roof AC units, vents, parapet coping, awnings): kept as boxes so things
+      // placed in the world (the MG nest) don't end up half inside them
+      (colliders.deco || (colliders.deco = [])).push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2, bottom: y0, top: y0 + h });
     }
     return m;
   };
@@ -5475,6 +5483,10 @@ function buildSiegeMap(scene, cinematic) {
     if (!o.noCollide) {
       colliders.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2, bottom: y0, top: y0 + h });
       solids.push(m);
+    } else if (w < 24 && d < 24 && h > 0.2 && y0 < 30) {
+      // decoration you can walk through (roof AC units, vents, parapet coping, awnings): kept as boxes so things
+      // placed in the world (the MG nest) don't end up half inside them
+      (colliders.deco || (colliders.deco = [])).push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2, bottom: y0, top: y0 + h });
     }
     return m;
   };
@@ -7276,6 +7288,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       b.glow.visible = true;
       return b;
     };
+    const corpseO = new THREE.Vector3();
     const blastV = new THREE.Vector3(), blastO = new THREE.Vector3(), blastDown = new THREE.Vector3(0, -1, 0), blastUp = new THREE.Vector3(0, 1, 0), blastTmp = new THREE.Vector3();
     const explodeAt = (point, owner, visualOnly, start, scale = 1) => {
       const R = 7 * scale, core = 1.6 * scale;
@@ -7337,6 +7350,28 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       const downD = rayGridHit(blastTmp, blastDown, 3.6);
       const scorchY = downD >= 0 ? blastTmp.y - downD + 0.02 : (point.y < 3 ? 0.02 : -1);
       if (scorchY >= 0) inkSplat(new THREE.Vector3(point.x, scorchY, point.z), blastUp, 3.2 * scale);
+      // 2026-12-02 owner: "it's an RPG, we need the explosive and inertia that sends the zombies flying".
+      // Every screen (guests run this visual-only) records the throw for each zombie in range, so whichever packet
+      // kills it — local or the host's — the body is launched through the air tumbling. Living ones do a backflip.
+      if (zombie) {
+        const tNow = performance.now();
+        zombies.forEach(zz => {
+          if (zz.dead || zz.def.boss) return;
+          const d = Math.max(0, Math.hypot(zz.pos.x - point.x, zz.pos.y + zz.s * 0.66 - point.y, zz.pos.z - point.z) - zz.s * 0.3);
+          if (d > R * 1.15) return;
+          const k = 1 - Math.min(1, d / (R * 1.15));
+          let hdx = zz.pos.x - point.x, hdz = zz.pos.z - point.z, hd = Math.hypot(hdx, hdz);
+          if (hd < 0.3) { const a = Math.random() * Math.PI * 2; hdx = Math.cos(a); hdz = Math.sin(a); hd = 1; }
+          const heavy = zz.kind === 'brute' || zz.kind === 'charger' || zz.def.armored ? 0.6 : 1;
+          // tuned in a test: a core RPG hit throws a body ~7 m up and ~15-20 m out, the edge of the blast ~3 m / 6 m
+          const sc = Math.min(1.25, Math.sqrt(scale));
+          const hs = (4 + 9 * k) * heavy * sc;
+          zz.blastV = [(hdx / hd) * hs, (8 + 11 * k) * (heavy < 1 ? 0.8 : 1) * sc, (hdz / hd) * hs];
+          zz.blastAt = tNow;
+          zz.blastK = k;
+          if (k > 0.25) { zz.tumbleT = 0.75; zz.tumbleS = (Math.random() < 0.5 ? -1 : 1) * (8.4 + 4 * k); zz.tumbleA = 0; }
+        });
+      }
       if (visualOnly) return;
       net.pendingEx.push([r1(point.x), r1(point.y), r1(point.z), Math.round(scale * 10)]);
       if (start) queueTracer(start, point);
@@ -7382,13 +7417,14 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           if (walled(zz.pos.x, zz.pos.y + zz.s * 0.9, zz.pos.z, d)) dmg *= 0.2;
           if (dmg < 1) return;
           const hdx = zz.pos.x - point.x, hdz = zz.pos.z - point.z, hd = Math.hypot(hdx, hdz) || 1;
-          // 2026-12-01 owner: "send the zombies flying" (was 14 / 5+8)
-          const kb = 24 * (1 - d / R);
-          if (net.isHost && !zz.def.boss) zz.vel.y = Math.max(zz.vel.y, 8 + 13 * (1 - d / R));
-          zz.blastV = [(hdx / hd) * kb * 0.9, 8 + 13 * (1 - d / R), (hdz / hd) * kb * 0.9]; // corpse flight if this kills it
-          zz.blastAt = performance.now();
+          // 2026-12-02: much harder throw (was 24 / 8+13); the corpse flight itself is set above for every screen
+          const kb = 26 * (1 - d / R) + 5;
+          if (net.isHost && !zz.def.boss) zz.vel.y = Math.max(zz.vel.y, 6 + 8 * (1 - d / R));
           const wasAlive = zz.hp > 0;
-          hurtZombie(zz, Math.round(dmg), false, owner, false, [(hdx / hd) * kb, (hdz / hd) * kb], dmg > 95);
+          // gibs were eating the show (anything > 95 dmg exploded into bits, so the RPG's core never threw a body):
+          // now only a near-direct hit can gib, 1 in 4 — everything else is launched whole and tumbles
+          const gibIt = d < core * 0.45 && Math.random() < 0.25;
+          hurtZombie(zz, Math.round(dmg), false, owner, false, [(hdx / hd) * kb, (hdz / hd) * kb, 0, 1], gibIt);
           zHitAny = true;
           if (wasAlive && zz.hp <= 0) zKillAny = true;
           if (owner && owner.isMe) dmgNumber(new THREE.Vector3(zz.pos.x, zz.pos.y + zz.s * 1.8, zz.pos.z), Math.round(dmg), false, true);
@@ -7491,50 +7527,107 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     // the 'tu' field of the player/bot packet (x, y, z, yaw, firing). One per fighter; bots set one up when the squad digs in.
     const TURRET_CD = 75, TURRET_LIFE = 45, TURRET_BELT = 220, TURRET_RANGE = 55, TURRET_DMG = 30;
     const turMat = {
-      gun: new THREE.MeshStandardMaterial({ color: 0x2b2f33, roughness: 0.45, metalness: 0.7 }),
+      gun: new THREE.MeshStandardMaterial({ color: 0x2b2f33, roughness: 0.4, metalness: 0.75 }),
+      dark: new THREE.MeshStandardMaterial({ color: 0x15181b, roughness: 0.55, metalness: 0.6 }),
       leg: new THREE.MeshStandardMaterial({ color: 0x3f4a3a, roughness: 0.7, metalness: 0.3 }),
       box: new THREE.MeshStandardMaterial({ color: 0x4d5a3a, roughness: 0.8 }),
+      plate: new THREE.MeshStandardMaterial({ color: 0x55613f, roughness: 0.6, metalness: 0.35 }),
+      sand: new THREE.MeshStandardMaterial({ color: 0x9a845c, roughness: 0.95 }),
+      sand2: new THREE.MeshStandardMaterial({ color: 0x7f6c4a, roughness: 0.95 }),
       brass: new THREE.MeshStandardMaterial({ color: 0xc9a227, roughness: 0.35, metalness: 0.8 }),
-      flash: new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false })
+      flash: new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })
     };
+    Object.values(turMat).forEach(m => { m.userData.shared = true; }); // never disposed when a nest is packed up
+    // shared geometry for the nest (built once; every nest reuses it, and disposeObj/merging leave it alone)
+    const turGeo = {};
+    const tg = (k, mk) => turGeo[k] || ((turGeo[k] = mk()).userData.shared = true, turGeo[k]);
+    // 2026-12-02 owner: "make it more beautiful, it's so shit". M2 .50 cal on an M3 tripod behind a sandbag
+    // half-ring, with a gun shield, finned barrel jacket, flash hider, ammo can + brass belt feeding in.
     const buildTurret = () => {
       const g = new THREE.Group();
-      const cyl = (r0, r1, h, m, x, y, z, rx = 0, rz = 0, par = g) => {
-        const o = new THREE.Mesh(new THREE.CylinderGeometry(r0, r1, h, 8), m);
+      const cyl = (r0, r1, h, m, x, y, z, rx = 0, rz = 0, par = g, seg = 10) => {
+        const o = new THREE.Mesh(tg(`c${r0}|${r1}|${h}|${seg}`, () => new THREE.CylinderGeometry(r0, r1, h, seg)), m);
         o.position.set(x, y, z);
         o.rotation.set(rx, 0, rz);
         par.add(o);
         return o;
       };
-      const bx = (w, h, d, m, x, y, z, par) => {
-        const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+      const bx = (w, h, d, m, x, y, z, par = g, ry = 0) => {
+        const o = new THREE.Mesh(tg(`b${w}|${h}|${d}`, () => new THREE.BoxGeometry(w, h, d)), m);
         o.position.set(x, y, z);
+        o.rotation.y = ry;
         par.add(o);
         return o;
       };
-      // tripod (M3 style): two splayed front legs + one long rear leg, centre post
+      // sandbag wall in a tight arc in front: three staggered courses of plump bags laid lengthways along the arc,
+      // low enough (~0.55 m) for the gun to fire over
+      const bag = tg('bag', () => { const q = new THREE.CapsuleGeometry(0.1, 0.24, 3, 8); q.rotateZ(Math.PI / 2); q.scale(1, 0.72, 1.05); return q; });
+      for (let row = 0; row < 3; row++) {
+        const n = 9 - row, span = 1.2 - row * 0.12, rad = 1.06 - row * 0.05;
+        for (let i = 0; i < n; i++) {
+          const a = -span + ((i + (row % 2 ? 0.5 : 0)) / (9 - 1)) * span * 2;
+          if (Math.abs(a) > span + 0.01) continue;
+          const o = new THREE.Mesh(bag, (i + row) % 3 ? turMat.sand : turMat.sand2);
+          o.position.set(Math.sin(a) * rad, 0.08 + row * 0.15, Math.cos(a) * rad);
+          o.rotation.set((Math.random() - 0.5) * 0.08, a + (Math.random() - 0.5) * 0.1, (Math.random() - 0.5) * 0.1);
+          g.add(o);
+        }
+      }
+      // M3 tripod: two splayed front legs + long rear trail leg, each with a foot pad; centre post + traverse ring
       cyl(0.035, 0.035, 1.05, turMat.leg, 0.36, 0.42, 0.28, 0.5, -0.62);
       cyl(0.035, 0.035, 1.05, turMat.leg, -0.36, 0.42, 0.28, 0.5, 0.62);
       cyl(0.035, 0.035, 1.25, turMat.leg, 0, 0.45, -0.52, -0.95, 0);
+      [[0.62, 0.48], [-0.62, 0.48], [0, -1.02]].forEach(([x, z]) => cyl(0.09, 0.1, 0.04, turMat.dark, x, 0.02, z));
       cyl(0.05, 0.06, 0.5, turMat.leg, 0, 0.78, 0);
+      cyl(0.13, 0.13, 0.05, turMat.dark, 0, 0.98, 0, 0, 0, g, 16); // traverse ring
       // swivelling gun
       const head = new THREE.Group();
       head.position.set(0, 1.05, 0);
       g.add(head);
       bx(0.2, 0.22, 0.72, turMat.gun, 0, 0, -0.05, head); // receiver
-      cyl(0.065, 0.065, 0.42, turMat.gun, 0, 0.01, 0.5, Math.PI / 2, 0, head); // perforated barrel jacket
-      cyl(0.03, 0.03, 0.9, turMat.gun, 0, 0.01, 0.9, Math.PI / 2, 0, head); // long barrel
-      cyl(0.045, 0.045, 0.1, turMat.gun, 0, 0.01, 1.36, Math.PI / 2, 0, head); // muzzle
-      bx(0.04, 0.12, 0.04, turMat.gun, 0, 0.14, 0.1, head); // front sight
-      [-0.09, 0.09].forEach(x => cyl(0.022, 0.022, 0.16, turMat.gun, x, -0.02, -0.5, Math.PI / 2, 0, head)); // spade grips
-      bx(0.26, 0.24, 0.36, turMat.box, -0.27, -0.12, 0.02, head); // ammo can
-      for (let i = 0; i < 6; i++) cyl(0.016, 0.016, 0.1, turMat.brass, -0.14 + i * 0.012, 0.02 - i * 0.03, 0.06, 0, Math.PI / 2, head); // belt
-      const flash = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), turMat.flash);
-      flash.position.set(0, 0.01, 1.5);
+      bx(0.22, 0.05, 0.5, turMat.dark, 0, 0.13, -0.08, head); // feed cover
+      bx(0.12, 0.1, 0.12, turMat.dark, 0, -0.15, 0.02, head); // cradle
+      cyl(0.07, 0.07, 0.46, turMat.gun, 0, 0.01, 0.52, Math.PI / 2, 0, head); // barrel jacket
+      for (let i = 0; i < 6; i++) cyl(0.085, 0.085, 0.025, turMat.dark, 0, 0.01, 0.34 + i * 0.07, Math.PI / 2, 0, head); // cooling fins
+      cyl(0.032, 0.032, 0.86, turMat.gun, 0, 0.01, 1.0, Math.PI / 2, 0, head); // long barrel
+      cyl(0.05, 0.065, 0.16, turMat.dark, 0, 0.01, 1.48, Math.PI / 2, 0, head); // flash hider
+      bx(0.06, 0.04, 0.12, turMat.dark, 0, 0.05, 0.78, head); // carry handle
+      bx(0.04, 0.12, 0.04, turMat.gun, 0, 0.14, 0.12, head); // front sight
+      bx(0.07, 0.09, 0.03, turMat.gun, 0, 0.16, -0.32, head); // rear sight leaf
+      [-0.09, 0.09].forEach(x => cyl(0.024, 0.024, 0.17, turMat.dark, x, -0.02, -0.5, Math.PI / 2, 0, head)); // spade grips
+      bx(0.12, 0.03, 0.03, turMat.dark, 0, -0.02, -0.46, head); // butterfly trigger
+      // gun shield: a centre plate with a sight notch and two angled wings
+      bx(0.17, 0.32, 0.035, turMat.plate, 0.13, 0.1, 0.3, head); // centre plates either side of the barrel
+      bx(0.17, 0.32, 0.035, turMat.plate, -0.13, 0.1, 0.3, head);
+      bx(0.09, 0.1, 0.035, turMat.plate, 0, -0.04, 0.3, head); // below the barrel
+      bx(0.2, 0.3, 0.035, turMat.plate, 0.29, 0.09, 0.25, head, -0.5); // angled wings
+      bx(0.2, 0.3, 0.035, turMat.plate, -0.29, 0.09, 0.25, head, 0.5);
+      bx(0.44, 0.03, 0.05, turMat.dark, 0, 0.27, 0.3, head); // shield rim
+      // ammo can on the left, brass belt curving into the feed tray
+      bx(0.16, 0.22, 0.3, turMat.box, -0.24, -0.1, 0.0, head);
+      bx(0.17, 0.025, 0.31, turMat.dark, -0.24, 0.02, 0.0, head); // lid seam
+      bx(0.02, 0.06, 0.1, turMat.dark, -0.33, -0.02, 0.0, head); // handle
+      for (let i = 0; i < 7; i++) {
+        const k = i / 6;
+        const c = cyl(0.017, 0.012, 0.11, turMat.brass, -0.17 + k * 0.1, 0.03 + Math.sin(k * Math.PI) * 0.06, 0.0, 0, Math.PI / 2, head, 6);
+        c.rotation.y = 0.15;
+      }
+      // muzzle flash: two crossed additive cards + a short cone, shown for a frame per shot
+      const flash = new THREE.Group();
+      flash.position.set(0, 0.01, 1.68);
+      const card = tg('flashCard', () => new THREE.PlaneGeometry(0.55, 0.55));
+      const f1 = new THREE.Mesh(card, turMat.flash);
+      const f2 = new THREE.Mesh(card, turMat.flash);
+      f1.rotation.y = Math.PI / 2;
+      f2.rotation.set(Math.PI / 2, 0, Math.PI / 4);
+      const fc = new THREE.Mesh(tg('flashCone', () => new THREE.ConeGeometry(0.12, 0.5, 8)), turMat.flash);
+      fc.rotation.x = Math.PI / 2;
+      fc.position.z = 0.15;
+      flash.add(f1, f2, fc);
       flash.visible = false;
       head.add(flash);
       g.userData = { head, flash };
-      mergeStaticParts(g); // ~25 parts -> a handful of draw calls (head + flash stay separate so they can move)
+      mergeStaticParts(g); // ~70 parts -> a handful of draw calls (head + flash stay separate so they can move)
       if (FLIP_ART) addInk(g, 0.018);
       return g;
     };
@@ -7552,26 +7645,47 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       mesh.position.set(x, y, z);
       mesh.rotation.y = yaw;
       scene.add(mesh);
-      const t = { owner: f, mesh, x, y, z, yaw, aim: 0, sim, belt: TURRET_BELT, life: TURRET_LIFE, fireT: 0, flashT: 0, firing: false, tgt: null, thinkT: 0 };
+      const t = { owner: f, mesh, x, y, z, yaw, aim: 0, sim, belt: TURRET_BELT, life: TURRET_LIFE, fireT: 0, flashT: 0, firing: false, tgt: null, thinkT: 0, popT: 0 };
+      mesh.scale.setScalar(0.01);
       turrets.push(t);
+      if (mesh.position.distanceTo(camera.position) < 45) puff(new THREE.Vector3(x, y + 0.2, z), '#9c8760', 5, 4);
       play3d('reload', new THREE.Vector3(x, y, z), 0.8, 0.7, 40);
       return t;
     };
-    // a free spot ~1.5 m in front at the owner's feet (on a roof/bridge too)
+    // 2026-12-02 owner: "it got sunk into the building again". Two causes: the check only looked at a 0.5 m patch
+    // (the barrel swings 1.7 m all round and the sandbags reach 1.2 m, so near a wall they went through it), and roof
+    // clutter (AC units, vents, parapet coping) has no collision box, so the nest was dropped inside it.
+    // Now: a clear circle for the gun's swing, a clear ring for the sandbags/tripod, decoration boxes count too,
+    // and on a roof/bridge all three tripod feet + the sandbags must be on the same surface.
     const turretRayO = new THREE.Vector3(), turretDown = new THREE.Vector3(0, -1, 0);
+    const turretFits = (x, z, y, yaw) => {
+      const near = (c, r) => Math.hypot(Math.max(c.minX - x, 0, x - c.maxX), Math.max(c.minZ - z, 0, z - c.maxZ)) < r;
+      const hits = c => !c.off && ((c.top > y + 0.85 && c.bottom < y + 1.5 && near(c, 1.75)) || (c.top > y + 0.12 && c.bottom < y + 0.85 && near(c, 1.25)));
+      if (nearColliders(x - 1.8, x + 1.8, z - 1.8, z + 1.8).some(hits)) return false;
+      if ((colliders.deco || []).some(c => c.maxX > x - 1.8 && c.minX < x + 1.8 && c.maxZ > z - 1.8 && c.minZ < z + 1.8 && hits(c))) return false;
+      if (y > 1.2) {
+        const fx = Math.sin(yaw), fz = Math.cos(yaw);
+        const feet = [[0, 0], [0.62, 0.48], [-0.62, 0.48], [0, -1.02], [0.75, 0.75], [-0.75, 0.75], [0, 1.02]];
+        // tripod feet + front sandbags, rotated into the nest's facing
+        if (!feet.every(([lx, lz]) => standAt(x + lx * Math.cos(yaw) + lz * fx, z - lx * Math.sin(yaw) + lz * fz, y))) return false;
+      }
+      return true;
+    };
     const turretSpot = (f, yaw) => {
-      const fx = Math.sin(yaw), fz = Math.cos(yaw);
-      for (const dd of [1.5, 1.1, 2.0]) {
-        const x = f.pos.x + fx * dd, z = f.pos.z + fz * dd, y = f.pos.y;
-        const blocked = nearColliders(x - 0.6, x + 0.6, z - 0.6, z + 0.6).some(c => !c.off && c.top > y + 0.3 && c.bottom < y + 1.6 && x > c.minX - 0.5 && x < c.maxX + 0.5 && z > c.minZ - 0.5 && z < c.maxZ + 0.5);
-        const floor = y < 1.2 || standAt(x, z, y) || standAt(x, z, y + 0.5) || standAt(x, z, y - 0.5);
-        if (!blocked && floor) {
-          // sit on the surface you can SEE (roof tar, deck planks), not the collision slab under it (it used to sink)
-          turretRayO.set(x, y + 1.6, z);
-          const hd = rayGridHit(turretRayO, turretDown, 3.4);
-          // (deploying mid-jump or from the top of a ladder used to leave it floating or half inside the roof)
-          const sy = hd >= 0 ? turretRayO.y - hd : y < 2.5 ? 0 : y;
-          return [x, sy + 0.02, z];
+      // ground under the owner (deploying mid-jump or from the top of a ladder must not leave it floating)
+      turretRayO.set(f.pos.x, f.pos.y + 0.6, f.pos.z);
+      const hd0 = rayGridHit(turretRayO, turretDown, 4);
+      const base = hd0 >= 0 ? turretRayO.y - hd0 : f.pos.y < 2.5 ? 0 : f.pos.y;
+      for (const da of [0, 0.4, -0.4, 0.8, -0.8, 1.3, -1.3, 2, -2, Math.PI]) {
+        const a = yaw + da;
+        for (const dd of [1.9, 2.4, 1.6, 3]) {
+          const x = f.pos.x + Math.sin(a) * dd, z = f.pos.z + Math.cos(a) * dd;
+          turretRayO.set(x, base + 1.2, z);
+          const hd = rayGridHit(turretRayO, turretDown, 3);
+          const sy = hd >= 0 ? turretRayO.y - hd : base < 1.2 ? 0 : -99;
+          if (sy < -50 || Math.abs(sy - base) > 0.4) continue; // a drop or a step: not the floor you stand on
+          if (!turretFits(x, z, sy, a)) continue;
+          return [x, sy + 0.01, z, a];
         }
       }
       return null;
@@ -7580,8 +7694,8 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       if ((me.turCd || 0) > 0) { announceNow(`MG NEST RECHARGING · ${Math.ceil(me.turCd)}s`, '#94a3b8'); return; }
       const yaw = Math.atan2(-Math.sin(me.yaw), -Math.cos(me.yaw));
       const sp = turretSpot(me, yaw);
-      if (!sp) { announceNow('NO ROOM FOR THE MG HERE', '#94a3b8'); return; }
-      placeTurret(me, sp[0], sp[1], sp[2], yaw, true);
+      if (!sp) { announceNow('NO ROOM FOR THE MG HERE · step away from walls', '#94a3b8'); return; }
+      placeTurret(me, sp[0], sp[1], sp[2], sp[3], true);
       me.turCd = TURRET_CD;
       announceNow('MG NEST UP · .50 CAL ONLINE', '#facc15');
       sfx.play('powerup');
@@ -7659,11 +7773,17 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           }
           if (performance.now() - (t.seen || 0) > 2500) { removeTurret(t); continue; }
         }
+        if (t.popT < 0.35) {
+          // drops in with a little overshoot instead of appearing
+          t.popT += dt;
+          const q = Math.min(1, t.popT / 0.35), back = 1 + 2.2 * Math.pow(q - 1, 3) + 1.2 * Math.pow(q - 1, 2);
+          t.mesh.scale.setScalar(Math.max(0.01, back));
+        }
         head.rotation.y = t.aim;
         head.rotation.x = t.firing ? (Math.random() - 0.5) * 0.03 : 0;
         t.flashT -= dt;
         flash.visible = t.flashT > 0;
-        if (flash.visible) flash.scale.setScalar(0.8 + Math.random() * 0.6);
+        if (flash.visible) { flash.scale.setScalar(0.8 + Math.random() * 0.6); flash.rotation.z = Math.random() * 6.28; }
       }
     };
     const turretNet = f => {
@@ -7692,7 +7812,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       const yaw = z ? Math.atan2(z.pos.x - b.pos.x, z.pos.z - b.pos.z) : b.face || 0;
       const sp = turretSpot(b, yaw);
       if (!sp) return;
-      placeTurret(b, sp[0], sp[1], sp[2], yaw, true);
+      placeTurret(b, sp[0], sp[1], sp[2], sp[3], true);
       b.turCd = TURRET_CD + 20;
       pushFeed(`${b.name} set up an MG nest`, '#facc15');
     };
@@ -8175,7 +8295,8 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         pos: new THREE.Vector3(x, 0, z), vel: new THREE.Vector3(), face: Math.random() * 6.28,
         hp: hp || def.hp, maxHp: hp || def.hp, dead: false, atkCd: 0.6, thinkT: 0, target: null,
         spd: def.spd[0] + Math.random() * (def.spd[1] - def.spd[0]), walk: Math.random() * 6, stuckT: 0, avoid: 0,
-        act: 0, actT: 0, swing: 0, rush: false, rise: 0, slamCd: 6, rockCd: 4, spitCd: 2 + Math.random() * 2, screamCd: 1.2 + Math.random() * 0.8, fomoT: 0, onGround: true, burnT: 0, predT: 0, flinch: 0, wp: null
+        act: 0, actT: 0, swing: 0, rush: false, rise: 0, slamCd: 6, rockCd: 4, spitCd: 2 + Math.random() * 2, screamCd: 1.2 + Math.random() * 0.8, fomoT: 0, onGround: true, burnT: 0, predT: 0, flinch: 0, wp: null,
+        flank: Math.random() * 2 - 1, jukeP: Math.random() * 6.28 // smarter approach: each one fans out to its own side, and jukes when aimed at
       };
       zz.mesh = takeZMesh(kind);
       zz.mesh.scale.setScalar(zz.s);
@@ -8186,6 +8307,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       return zz;
     };
     const unlistZombie = zz => {
+      if (zz.target && !zz.huntOff) { zz.huntOff = true; zz.target.zHunt = Math.max(0, (zz.target.zHunt || 0) - 1); }
       const i = zombies.indexOf(zz);
       if (i >= 0) zombies.splice(i, 1);
       zById.delete(zz.id);
@@ -8512,12 +8634,18 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       }
       if (head) m.userData.head.scale.setScalar(0.001);
       // killed by a blast in the last 0.4 s: the body is thrown through the air, tumbling, before it lands
-      const fly = zz.blastV && performance.now() - (zz.blastAt || 0) < 400 && !zz.def.boss ? zz.blastV.slice() : null;
-      corpses.push({ m, kind: zz.kind, t: 0, dir: zz.def.crawl ? 0 : Math.random() < 0.6 ? -1 : 1, rx0: m.rotation.x, fly, spin: fly ? (Math.random() - 0.5) * 14 : 0, gy: zz.pos.y });
+      const fly = zz.blastV && performance.now() - (zz.blastAt || 0) < 700 && !zz.def.boss ? zz.blastV.slice() : null;
+      const sp = fly ? (Math.random() < 0.5 ? -1 : 1) * (9 + 9 * (zz.blastK || 0.5) + Math.random() * 5) : 0;
+      if (fly) m.position.y = Math.max(m.position.y, zz.pos.y + 0.2);
+      corpses.push({ m, kind: zz.kind, t: 0, dir: zz.def.crawl ? 0 : Math.random() < 0.6 ? -1 : 1, rx0: m.rotation.x, fly, spin: sp, spinY: fly ? (Math.random() - 0.5) * 10 : 0, spinZ: fly ? (Math.random() - 0.5) * 8 : 0, bounces: 0, gy: zz.pos.y });
       // the busier the fight, the fewer bodies we keep on the floor
       const cap = zombies.length > ZMAX * 0.6 ? (IS_TOUCH ? 5 : 8) : IS_TOUCH ? 10 : 16;
+      // bodies still flying from a blast are the show: drop the oldest LANDED body first, and only cut a flying one
+      // once there are more than cap + 8 (a big RPG hit on a pack used to delete most of its bodies mid-air)
       while (corpses.length > cap) {
-        const c0 = corpses.shift();
+        let i0 = corpses.findIndex(c => !c.fly);
+        if (i0 < 0) { if (corpses.length <= cap + 8) break; i0 = 0; }
+        const c0 = corpses.splice(i0, 1)[0];
         poolZMesh(c0.kind, c0.m);
       }
     };
@@ -8700,7 +8828,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     const hurtZombie = (zz, dmg, head, src, burn, knock, gib) => {
       if (!zz || zz.dead || zz.hp <= 0 || match.over || match.countdown > 0) return;
       // DIAMOND HANDS: crystal plates shrug off body shots; heads, fire and blasts (gib) still hurt
-      if (zz.def.armored && !head && !burn && !gib) {
+      if (zz.def.armored && !head && !burn && !gib && !(knock && knock[3])) {
         dmg *= zz.def.armored;
         if (src && src.isMe) {
           const nowT = performance.now();
@@ -8850,14 +8978,30 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       zz.thinkT -= dt;
       if (zz.thinkT <= 0) {
         zz.thinkT = 0.3 + Math.random() * 0.3;
-        let best = null, bd = 1e9;
+        let best = null, bd = 1e9, bScore = 1e9;
+        // 2026-12-02 owner: "zombies need to be more intelligent". Like L4D's director they hunt the straggler:
+        // a survivor far from the rest of the squad, or one who's hurt, is worth chasing further; and once a lot of
+        // the horde is already on one survivor, the next zombies go after someone else (the whole squad gets pressure).
         for (const f of fighters) {
           if (f.dead) continue;
-          const d = Math.hypot(f.pos.x - zz.pos.x, f.pos.z - zz.pos.z) + (f.downed ? 5 : 0) + (f.protT > 0 ? 12 : 0);
-          if (d < bd) { bd = d; best = f; }
+          const d = Math.hypot(f.pos.x - zz.pos.x, f.pos.z - zz.pos.z);
+          let iso = 1e9;
+          for (const o of fighters) if (o !== f && !o.dead && !o.downed) iso = Math.min(iso, Math.hypot(o.pos.x - f.pos.x, o.pos.z - f.pos.z));
+          const crowdOn = Math.max(0, (f.zHunt || 0) - (zz.target === f ? 1 : 0) - 7);
+          let sc = d + (f.downed ? 5 : 0) + (f.protT > 0 ? 12 : 0) + crowdOn * 0.7;
+          if (!def.boss) {
+            if (iso < 1e8 && iso > 12) sc -= Math.min(12, (iso - 12) * 0.6);
+            sc -= (1 - Math.max(0, f.hp) / 100) * 5;
+          }
+          if (sc < bScore) { bScore = sc; bd = d; best = f; }
+        }
+        if (zz.target !== best) {
+          if (zz.target) zz.target.zHunt = Math.max(0, (zz.target.zHunt || 0) - 1);
+          if (best) best.zHunt = (best.zHunt || 0) + 1;
         }
         if (best !== zz.target) zz.bestD = 1e9;
         zz.target = best;
+        if (best) bd = Math.hypot(best.pos.x - zz.pos.x, best.pos.z - zz.pos.z);
         if (best) {
           // watchdog: a zombie that hasn't closed in for a long time is lost; bring it back into the fight
           if (bd < zz.bestD - 1.5) { zz.bestD = bd; zz.noProg = 0; }
@@ -8895,6 +9039,24 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           const wpIn = regionOf({ x: zz.wp[0], y: 0, z: zz.wp[1] });
           if (def.boss && wpIn !== 0) { gx = 0; gz = 0; }
           else { gx = zz.wp[0] - zz.pos.x; gz = zz.wp[1] - zz.pos.z; faceX = gx; faceZ = gz; }
+        }
+        // SURROUND: walking straight at you, they fan out to their own side and close in from an angle instead of
+        // queueing in a line (the offset shrinks as they get close, so they still arrive on you)
+        if (!zz.wp && sameReg && !def.boss && !def.charge && !(zz.leapT > 0) && !(zz.lungeT > 0) && d > 4 && d < 26 && Math.abs(dy) < 1.5) {
+          const off = zz.flank * Math.min(7, (d - 3.5) * 0.5);
+          gx += (-tz / d) * off;
+          gz += (tx / d) * off;
+          // JUKE: a walker/runner you're aiming at, 7-32 m out, side-steps in a zig-zag (headshots get earned)
+          if ((zz.kind === 'walker' || zz.kind === 'runner' || zz.kind === 'jumper') && d > 7 && d < 32) {
+            let ax, az;
+            if (t.isMe) { ax = -Math.sin(me.yaw); az = -Math.cos(me.yaw); } else { ax = Math.sin(t.face || 0); az = Math.cos(t.face || 0); }
+            const aimed = (-tx * ax - tz * az) / d; // cos of the angle between their aim and the line to this zombie
+            if (aimed > 0.985) {
+              const zig = Math.sin(performance.now() * 0.006 + zz.jukeP) * (zz.kind === 'runner' ? 9 : 5);
+              gx += (-tz / d) * zig;
+              gz += (tx / d) * zig;
+            }
+          }
         }
         const gl = Math.hypot(gx, gz);
         if (gl > 0.01) { dx = gx / gl; dz = gz / gl; }
@@ -9920,6 +10082,17 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           if (!found) b.avoid = -side;
         } else b.avoid = 0;
       }
+      // EDGE GUARD (2026-12-02): on a roof or bridge, never step off the edge unless the goal really is lower down
+      // (kiting, spacing and the aim-cone push used to walk bots straight off roofs, then they had to climb back)
+      if ((dx || dz) && b.onGround && b.pos.y > 1.5 && !b.downed && !(b.goal && b.goal.y < b.pos.y - 1.2)) {
+        const ll0 = Math.hypot(dx, dz) || 1, ex = dx / ll0, ez = dz / ll0;
+        const onTop = (x, z) => standAt(x, z, b.pos.y) || standAt(x, z, b.pos.y - 0.3);
+        if (!onTop(b.pos.x + ex * 0.9, b.pos.z + ez * 0.9)) {
+          if (onTop(b.pos.x + Math.sign(ex) * 0.9, b.pos.z) && Math.abs(ex) > 0.2) { dx = Math.sign(ex) * ll0 * 0.7; dz = 0; }
+          else if (onTop(b.pos.x, b.pos.z + Math.sign(ez) * 0.9) && Math.abs(ez) > 0.2) { dz = Math.sign(ez) * ll0 * 0.7; dx = 0; }
+          else { dx = 0; dz = 0; b.vel.x *= 0.5; b.vel.z *= 0.5; }
+        }
+      }
       const l = Math.hypot(dx, dz);
       if (l > 1) { dx /= l; dz /= l; }
       // calm walk when nothing is happening, full sprint when it matters (revive, medkit run, catching up)
@@ -9953,6 +10126,59 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       if (l > 0.3 && moved < speed * dt * 0.3) b.stuckT += dt;
       else b.stuckT = Math.max(0, b.stuckT - dt);
       if (b.stuckT > 0.6 && b.onGround && !b.downed) b.vel.y = 10;
+      // 2026-12-02 owner: "I don't want to see my teammates stuck somewhere doing nothing".
+      // Hopping at a wall that's too tall: give up that way, try the other side and re-path.
+      if (b.stuckT > 1.6 && !b.downed) { b.avoid = -(b.avoid || 1); b.goal = null; b.wp = null; b.stuckT = 0.4; b.hops = (b.hops || 0) + 1; }
+      // Progress watchdog: a bot must keep closing in on whoever it should be with (the mate it's reviving, else the
+      // leader). No ground gained for 5 s (3 s if someone is down), or hopping in place → it regroups next to the
+      // leader, out of your line of sight (like L4D's teammates catching up). Host only (bots are the host's).
+      const anc = !frozen && !b.downed && net.isHost ? (b.mate && b.mate.downed ? b.mate : b.leader && !b.leader.dead ? b.leader : null) : null;
+      if (anc) {
+        const dA = Math.hypot(anc.pos.x - b.pos.x, anc.pos.z - b.pos.z), dyA = Math.abs(anc.pos.y - b.pos.y);
+        if (b.ancWho !== anc) { b.ancWho = anc; b.ancBest = dA; b.npT = 0; b.hops = 0; }
+        if ((dA < 9 && dyA < 2.5) || b.gunGoal || b.vestGoal || b.medRole === 'fetch') { b.ancBest = dA; b.npT = 0; b.hops = 0; }
+        else if (dA < b.ancBest - 1.2) { b.ancBest = dA; b.npT = Math.max(0, b.npT - 1); }
+        else b.npT = (b.npT || 0) + dt;
+        const lim = anc.downed || (anc.isMe && me.hp < 40) ? 3 : 5;
+        if ((b.npT > lim || (b.hops || 0) >= 3) && regroupBot(b, b.leader && !b.leader.dead ? b.leader : anc)) {
+          b.npT = 0;
+          b.hops = 0;
+          b.ancBest = 1e9;
+        }
+      }
+    };
+    // put a lost/stuck bot back beside the leader: a real standing spot (roof-aware), with line of sight to the leader,
+    // preferably behind your camera so you don't see it pop in
+    const regroupBot = (b, L) => {
+      if (!L) return false;
+      const fx = -Math.sin(me.yaw), fz = -Math.cos(me.yaw);
+      let best = null, bestSc = -1e9;
+      const base = Math.atan2(-fx, -fz); // behind the human's view
+      for (let k = 0; k < 16; k++) {
+        const a = base + (k % 2 ? 1 : -1) * Math.floor((k + 1) / 2) * 0.42;
+        for (const rr of [3.2, 4.6, 2.2]) {
+          const x = L.pos.x + Math.sin(a) * rr, z = L.pos.z + Math.cos(a) * rr, y = L.pos.y;
+          if (y > 1.5) { if (!standAt(x, z, y)) continue; }
+          else if (nearColliders(x - 0.9, x + 0.9, z - 0.9, z + 0.9).some(c => !c.off && c.top > y + 0.3 && c.bottom < y + 2 && x > c.minX - 0.75 && x < c.maxX + 0.75 && z > c.minZ - 0.75 && z < c.maxZ + 0.75)) continue;
+          if (!hasLOS(new THREE.Vector3(x, y + 1.5, z), eyeOf(L))) continue;
+          const vx = x - me.pos.x, vz = z - me.pos.z, vl = Math.hypot(vx, vz) || 1;
+          const inView = (vx * fx + vz * fz) / vl; // 1 = dead centre of your screen
+          const sc = -inView * 2 - Math.abs(rr - 3.2) * 0.3 - zombies.reduce((n, zq) => n + (Math.hypot(zq.pos.x - x, zq.pos.z - z) < 4 ? 1 : 0), 0);
+          if (sc > bestSc) { bestSc = sc; best = [x, y, z]; }
+        }
+        if (best && bestSc > 0.6) break;
+      }
+      if (!best) return false;
+      b.pos.set(best[0], best[1] + 0.05, best[2]);
+      b.vel.set(0, 0, 0);
+      b.goal = null;
+      b.wp = null;
+      b.stuckT = 0;
+      b.avoid = 0;
+      if (b.gunGoal) { b.gunGoal.claim = null; b.gunGoal = null; }
+      if (b.vestGoal) { b.vestGoal.claim = null; b.vestGoal = null; }
+      puff(new THREE.Vector3(best[0], best[1] + 0.3, best[2]), '#8a8073', 4, 3);
+      return true;
     };
 
     // ---- director (host) ----
@@ -10064,7 +10290,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       zd.chargers = 0;
       zd.jumpers = 0;
       zd.hordeN = 0;
-      zd.hordes = w >= 3 ? 3 : w >= 2 ? 2 : 1; // 2026-12-01 owner: more hordes (2 from wave 2, 3 from wave 3)
+      zd.hordes = hordesFor(w); // 2026-12-02 owner: 3-4 hordes every wave (3 on waves 1-3, 4 from wave 4), each one bigger than the last
       setPhase('wave', 1.2);
       if (zd.bossWave) {
         // 2026-12-01 owner: TWO Rug Lords, from two different sides (each ~62 % of the old single boss HP)
@@ -10302,7 +10528,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     // The host runs it; guests get T / chopper state / LZ through packZd. How many zombies are alive at once follows the
     // frame rate (zCap), so a weak phone gets a steady stream instead of a slideshow.
     const EXTRACT_T = 420, CHOPPER_WAIT = 75, LZ_R = 7.5;
-    const ext = { T: EXTRACT_T, chop: 0, lz: [0, 0], waitT: CHOPPER_WAIT, nextHorde: 38, stageT: 60, holdT: 0, boss: false, said: {}, lastStage: 0 };
+    const ext = { T: EXTRACT_T, chop: 0, lz: [0, 0], waitT: CHOPPER_WAIT, nextHorde: 24, hordes: 0, stageT: 60, holdT: 0, boss: false, said: {}, lastStage: 0 };
     const zCap = () => (fxSlow ? Math.round(ZMAX * 0.8) : ZMAX + (IS_TOUCH ? 4 : 10));
     const EXTRACT_RADIO = [
       [418, 'EVAC-1: Survivors, this is EVAC-1. We are SEVEN minutes out. Hold that fortress.'],
@@ -10351,9 +10577,10 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       // hordes
       ext.nextHorde -= dt;
       if (zd.horde !== 1 && zd.horde !== 2 && ext.nextHorde <= 0) {
-        ext.nextHorde = Math.max(26, 44 - zd.wave * 3);
+        ext.nextHorde = Math.max(16, 32 - zd.wave * 3); // 2026-12-02 owner: more hordes (was 44 → 26 s)
         zd.hordeAt = zSpawnPoint(32);
-        zd.hordeLeft = Math.round((12 + zd.wave * 4) * crowd());
+        ext.hordes = (ext.hordes || 0) + 1;
+        zd.hordeLeft = Math.round((12 + zd.wave * 4 + ext.hordes * 2) * crowd());
         zd.horde = 1;
         zd.hordeT = 3.5;
         onHorde(1);
@@ -10567,8 +10794,10 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       const bFrac = bMax ? bHp / bMax : 0;
       // two hordes per wave (from wave 2): the first at ~35 % of the spawns, the second from a different side near the end
       const hN = zd.hordeN || 0;
-      const HT = zd.hordes >= 3 ? [0.3, 0.6, 0.88] : zd.hordes === 2 ? [0.35, 0.85] : [0.5];
-      const HB = zd.hordes >= 3 ? [0.72, 0.45, 0.2] : [0.65, 0.3];
+      // horde triggers spread evenly through the wave (by spawns), or by combined boss HP on boss waves
+      const nH = zd.hordes || 1;
+      const HT = Array.from({ length: nH }, (_, i) => (nH === 1 ? 0.5 : 0.16 + (0.74 * i) / (nH - 1)));
+      const HB = Array.from({ length: nH }, (_, i) => 0.85 - (0.7 * i) / Math.max(1, nH - 1));
       const hordeDue = zd.bossWave
         ? (zd.bossDown || bFrac < (HB[hN] == null ? -1 : HB[hN]))
         : zd.spawned >= zd.toSpawn * (HT[hN] == null ? 2 : HT[hN]);
@@ -10578,7 +10807,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         if (hN > 0) for (let k = 0; k < 6 && Math.hypot(at[0] - prev[0], at[1] - prev[1]) < 35; k++) at = zSpawnPoint(32);
         zd.hordeAt = at;
         zd.hordeN = hN + 1;
-        if (hN > 0) zd.hordeLeft = Math.round(zd.hordeLeft0 * 0.8);
+        if (hN > 0) zd.hordeLeft = hordeSize(zd.hordeLeft0, hN);
         else zd.hordeLeft0 = zd.hordeLeft;
         zd.horde = 1;
         zd.hordeT = 3.5;
@@ -10592,9 +10821,9 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         }
       } else if (zd.horde === 2) {
         zd.hordeT -= dt;
-        if (zd.hordeT <= 0 && zombies.length < ZMAX + (IS_TOUCH ? 4 : 10)) {
-          zd.hordeT = 0.3;
-          for (let k = 0; k < 3 && zd.hordeLeft > 0; k++) {
+        if (zd.hordeT <= 0 && zombies.length < ZMAX + (IS_TOUCH ? 6 : 12)) {
+          zd.hordeT = Math.max(0.18, 0.3 - (zd.hordeN || 1) * 0.03);
+          for (let k = 0; k < (zd.hordeN >= 3 ? 4 : 3) && zd.hordeLeft > 0; k++) {
             const zz = spawnZ(pickKind(true), zd.hordeAt[0], zd.hordeAt[1]);
             zz.rush = true;
             zz.rise = 0;
@@ -11092,6 +11321,16 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           const lean = (zz.kind === 'runner' || zz.rush ? 0.32 : 0.14) * gait - zz.flinch * 1.3;
           m.rotation.set(lean, zz.face, Math.sin(zz.walk * 0.5) * 0.06 * gait);
           m.position.set(zz.pos.x, zz.pos.y + riseOff + Math.abs(Math.sin(zz.walk)) * 0.06 * s0 * gait, zz.pos.z);
+          if (zz.tumbleT > 0 && !def.boss) {
+            // survived a blast: one full backflip/frontflip in the air (always lands exactly upright)
+            zz.tumbleT = Math.max(0, zz.tumbleT - dt);
+            const pr = 1 - zz.tumbleT / 0.75, e = 1 - Math.pow(1 - pr, 2);
+            m.rotation.x += Math.sign(zz.tumbleS) * Math.PI * 2 * e;
+            m.rotation.z += Math.sin(pr * Math.PI) * 0.5 * Math.sign(zz.tumbleS);
+            m.position.y += Math.sin(pr * Math.PI) * s0 * 1.1;
+            ud.arms[0].rotation.x = -2.2 + Math.sin(pr * 18) * 0.6;
+            ud.arms[1].rotation.x = -2.0 - Math.sin(pr * 18) * 0.6;
+          }
         }
         if (zz.rise > 0 && Math.random() < dt * 14) puff(new THREE.Vector3(zz.pos.x + rnd() * 1.2, 0.2, zz.pos.z + rnd() * 1.2), '#5b4a3a', 2, 3);
         if (zz.burnT > 0 && Math.random() < dt * 20) spawnFx({ pos: new THREE.Vector3(zz.pos.x + rnd() * s0 * 0.6, zz.pos.y + Math.random() * s0 * 1.5, zz.pos.z + rnd() * s0 * 0.6), size: 0.25 * s0, grow: 1.2, life: 0.4, color: Math.random() < 0.5 ? 0xff7a1a : 0xffc04a, add: true, opacity: 0.9, vy: 3, drag: 1 });
@@ -11114,22 +11353,54 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         c.t += dt;
         const ud = c.m.userData;
         if (c.fly) {
-          // ballistic flight + tumble, then it lands and lies like any other body
+          // ballistic flight + tumble on all three axes, limbs flailing; it bounces off walls and once off the
+          // ground, then lies like any other body (2026-12-02 owner: "sent flying away and then spinning")
           const f = c.fly;
           f[1] -= 26 * dt;
+          const hs = Math.hypot(f[0], f[2]);
+          if (hs > 0.5) {
+            blastTmp.set(f[0] / hs, 0, f[2] / hs);
+            corpseO.set(c.m.position.x, c.m.position.y + 0.9, c.m.position.z);
+            if (rayGridHit(corpseO, blastTmp, hs * dt + 0.5) >= 0) {
+              f[0] *= -0.35;
+              f[2] *= -0.35;
+              c.spin *= -0.7;
+              if (hs > 9 && corpseO.distanceTo(camera.position) < 40) play3d('shove', corpseO, 0.55, 0.7, 40, true);
+            }
+          }
           c.m.position.x += f[0] * dt;
           c.m.position.z += f[2] * dt;
           c.m.position.y += f[1] * dt;
           c.m.rotation.x += c.spin * dt;
-          c.m.rotation.z += c.spin * 0.5 * dt;
+          c.m.rotation.y += c.spinY * dt;
+          c.m.rotation.z += c.spinZ * dt;
+          const ft = c.flyT || 0;
+          ud.arms.forEach((a, j) => { a.rotation.x = Math.sin(ft * 22 + j * 2) * 1.4 - 1.2; });
+          if (ud.legs) ud.legs.forEach((l, j) => { l.rotation.x = Math.sin(ft * 19 + j * 2.6) * 0.9; });
           if (c.m.position.y <= c.gy && f[1] < 0) {
             c.m.position.y = c.gy;
-            c.fly = null;
-            c.t = 0.2;
-            c.rx0 = c.m.rotation.x % (Math.PI * 2);
-            c.m.rotation.z = 0;
+            if (c.bounces < 1 && f[1] < -9) {
+              // one thudding bounce: the body skips along the ground, still spinning
+              c.bounces += 1;
+              f[1] = -f[1] * 0.32;
+              f[0] *= 0.55;
+              f[2] *= 0.55;
+              c.spin *= 0.5;
+              c.spinY *= 0.5;
+              c.spinZ *= 0.4;
+              if (c.m.position.distanceTo(camera.position) < 30) puff(new THREE.Vector3(c.m.position.x, c.gy + 0.2, c.m.position.z), '#5b4a3a', 3, 3);
+            } else {
+              c.fly = null;
+              c.t = 0.2;
+              c.rx0 = c.m.rotation.x % (Math.PI * 2);
+              c.m.rotation.z = 0;
+              c.m.rotation.y = c.m.rotation.y % (Math.PI * 2);
+              if (ud.legs) ud.legs.forEach(l => { l.rotation.x = 0; });
+            }
           }
-          c.t = Math.min(c.t, 0.2);
+          c.flyT = (c.flyT || 0) + dt;
+          if (c.flyT > 4) c.fly = null; // never fly forever (fell off the map edge, etc.)
+          c.t = 0.2;
           continue;
         }
         if (c.dir) c.m.rotation.x = c.rx0 + (c.dir * 1.45 - c.rx0) * Math.min(1, c.t / 0.45);
@@ -12687,7 +12958,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           if (!coach.text && coach.q.length) { coach.text = coach.q.shift(); coach.until = now + 6500; }
           const bossList = zombies.filter(o => o.def.boss);
           const boss = bossList[0];
-          const left = Math.max(0, zd.toSpawn - zd.spawned) + (zd.horde < 3 ? zd.hordeLeft : 0) + zombies.length + (net.isHost ? Math.max(0, (zd.hordes || 1) - (zd.hordeN || 0) - (zd.horde < 3 && !(zd.hordeN || 0) ? 1 : 0)) * Math.round((zd.hordeLeft0 || zd.hordeLeft || 0) * 0.8) : 0);
+          const left = Math.max(0, zd.toSpawn - zd.spawned) + (zd.horde < 3 ? zd.hordeLeft : 0) + zombies.length + (net.isHost ? Math.max(0, (zd.hordes || 1) - (zd.hordeN || 0) - (zd.horde < 3 && !(zd.hordeN || 0) ? 1 : 0)) * hordeSize(zd.hordeLeft0 || zd.hordeLeft || 0, (zd.hordeN || 0) + 1) : 0);
           zHud = { wave: zd.wave, phase: zd.phase, t: Math.max(0, Math.ceil(zd.t)), left, horde: zd.horde, bossWave: zd.bossWave, final: isFinalWave(zd.wave), mode: zmode, ext: EXTRACT ? { T: Math.ceil(ext.T), chop: ext.chop, wait: Math.ceil(ext.waitT), lzD: ext.chop >= 1 ? Math.round(Math.hypot(ext.lz[0] - me.pos.x, ext.lz[1] - me.pos.z)) : 0, kills: zd.teamKills || 0, stage: zd.wave } : null, boss: boss ? { hp: Math.round(bossList.reduce((a, o) => a + Math.max(0, o.hp), 0)), max: bossList.reduce((a, o) => a + o.maxHp, 0), enraged: bossList.some(o => o.enraged), n: bossList.length } : null };
           squad = fighters.map(f => ({ id: f.id, name: f.name, color: f.color, hp: Math.max(0, Math.round(f.hp)), ar: Math.round(f.armor || 0), downed: !!f.downed, dead: f.dead, isMe: f.isMe, bot: f.isBot, kills: f.kills || 0, meds: f.medkits || 0, near: !f.isMe && !f.dead ? Math.round(Math.hypot(f.pos.x - me.pos.x, f.pos.z - me.pos.z)) : 0 }));
           if ((zd.horde === 1 || zd.horde === 2) && !me.dead) zmarks.push({ k: '⚠️', c: '#ef4444', ...proj(zd.hordeAt[0], 3, zd.hordeAt[1]) });
@@ -13550,13 +13821,13 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
 
       {results && (
         <div className="absolute inset-0 z-40 flex items-center justify-center bg-slate-950/75 p-4">
-          <div data-scroll="1" className="w-full max-w-md max-h-[92%] overflow-y-auto glass border border-slate-700 rounded-3xl p-5 text-center">
+          <div data-scroll="1" className="w-full max-w-2xl max-h-[94%] overflow-y-auto glass border border-slate-700 rounded-3xl p-5 md:p-7 text-center">
             {results.zombie ? (
               <>
-                <div className="font-game text-4xl" style={{ color: results.zombie.won ? '#facc15' : results.zombie.mode === 'incoming' ? '#a3e635' : '#f87171' }}>
+                <div className="font-game text-3xl sm:text-4xl lg:text-5xl leading-tight" style={{ color: results.zombie.won ? '#facc15' : results.zombie.mode === 'incoming' ? '#a3e635' : '#f87171' }}>
                   {results.zombie.mode === 'extract' ? (results.zombie.won ? '🚁 EXTRACTED' : '💀 LEFT BEHIND') : results.zombie.won ? '🏆 RUG LORD DOWN' : results.zombie.mode === 'incoming' ? `🧟 ${results.zombie.survived} WAVE${results.zombie.survived === 1 ? '' : 'S'}` : '💀 OVERRUN'}
                 </div>
-                <div className="text-slate-300 text-sm">
+                <div className="text-slate-200 text-base md:text-xl font-semibold mt-1">
                   {results.zombie.mode === 'extract'
                     ? `${results.zombie.won ? 'EVAC-1 got your squad out' : 'The fortress fell before the chopper got you'} · ${results.zombie.survived} zombies killed · best ${results.zombie.best}${results.zombie.newBest ? ' · NEW BEST!' : ''}`
                     : results.zombie.mode === 'incoming'
@@ -13567,40 +13838,40 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
               </>
             ) : results.winner ? (
               <>
-                <div className="font-game text-4xl" style={{ color: results.winner === results.myTeam ? '#facc15' : '#f87171' }}>{results.winner === results.myTeam ? '🏆 VICTORY' : 'DEFEAT'}</div>
-                <div className="text-sm font-black" style={{ color: SIEGE_TEAMS[results.winner].color }}>{SIEGE_TEAMS[results.winner].icon} {SIEGE_TEAMS[results.winner].name} WIN</div>
+                <div className="font-game text-3xl sm:text-4xl lg:text-5xl leading-tight" style={{ color: results.winner === results.myTeam ? '#facc15' : '#f87171' }}>{results.winner === results.myTeam ? '🏆 VICTORY' : 'DEFEAT'}</div>
+                <div className="text-base md:text-xl font-black mt-1" style={{ color: SIEGE_TEAMS[results.winner].color }}>{SIEGE_TEAMS[results.winner].icon} {SIEGE_TEAMS[results.winner].name} WIN</div>
               </>
             ) : (
               <>
-                <div className="font-game text-4xl" style={{ color: results.rank === 1 ? '#facc15' : '#ffffff' }}>{results.rank === 1 ? '🏆 VICTORY' : `#${results.rank} PLACE`}</div>
-                <div className="text-slate-400 text-sm">Ranked by eliminations</div>
+                <div className="font-game text-3xl sm:text-4xl lg:text-5xl leading-tight" style={{ color: results.rank === 1 ? '#facc15' : '#ffffff' }}>{results.rank === 1 ? '🏆 VICTORY' : `#${results.rank} PLACE`}</div>
+                <div className="text-slate-200 text-base md:text-xl font-semibold mt-1">Ranked by eliminations</div>
               </>
             )}
-            <div className="mt-3 space-y-1 text-left">
+            <div className="mt-5 space-y-2 text-left">
               {/* scoreboard: explicit inline colours (the FLIPSIDE theme recolours bg-emerald / text-amber classes to mustard, which hid the numbers on your own row) */}
-              <div className="flex items-center gap-2 px-3 text-[11px] font-black tracking-widest" style={{ color: '#9a8f82' }}>
-                <span className="w-5" />
-                <span className="w-3" />
+              <div className="flex items-center gap-3 px-4 text-sm md:text-base font-black tracking-widest" style={{ color: '#9a8f82' }}>
+                <span className="w-7" />
+                <span className="w-4" />
                 <span className="flex-1">PLAYER</span>
-                <span className="w-16 text-right">{results.zombie ? '🧟 KILLS' : '🎯 KILLS'}</span>
-                <span className="w-16 text-right">💀 DEATHS</span>
+                <span className="w-24 md:w-28 text-right">{results.zombie ? '🧟 KILLS' : '🎯 KILLS'}</span>
+                <span className="w-24 md:w-28 text-right">💀 DEATHS</span>
               </div>
               {results.board.slice(0, 8).map((r, i) => (
-                <div key={r.id} className="flex items-center gap-2 px-3 py-1.5 rounded-xl" style={r.isMe ? { background: '#233a70', border: '2px solid #e4bd2c', color: '#ffffff' } : { background: 'rgba(15,23,42,0.7)', color: '#ffffff' }}>
-                  <span className="font-game w-5" style={{ color: r.isMe ? '#e4bd2c' : '#94a3b8' }}>{i + 1}</span>
-                  <span className="w-3 h-3 rounded-full shrink-0" style={{ background: r.color }} />
-                  <span className="flex-1 font-bold truncate">{r.name}{r.isMe ? ' (you)' : ''}</span>
-                  <span className="font-game text-lg w-16 text-right" style={{ color: '#facc15' }}>{r.kills}</span>
-                  <span className="font-game text-lg w-16 text-right" style={{ color: '#fca5a5' }}>{r.deaths}</span>
+                <div key={r.id} className="flex items-center gap-3 px-4 py-2.5 md:py-3 rounded-xl" style={r.isMe ? { background: '#233a70', border: '2px solid #e4bd2c', color: '#ffffff' } : { background: 'rgba(15,23,42,0.7)', color: '#ffffff' }}>
+                  <span className="font-game text-xl md:text-2xl w-7" style={{ color: r.isMe ? '#e4bd2c' : '#94a3b8' }}>{i + 1}</span>
+                  <span className="w-4 h-4 rounded-full shrink-0" style={{ background: r.color }} />
+                  <span className="flex-1 font-bold text-lg md:text-xl truncate">{r.name}{r.isMe ? ' (you)' : ''}</span>
+                  <span className="font-game text-2xl md:text-3xl w-24 md:w-28 text-right" style={{ color: '#facc15' }}>{r.kills}</span>
+                  <span className="font-game text-2xl md:text-3xl w-24 md:w-28 text-right" style={{ color: '#fca5a5' }}>{r.deaths}</span>
                 </div>
               ))}
             </div>
             <StoryResult story={results.story} />
             <ClipShelf clips={clips} />
             <XpPanel xp={results.xp} />
-            <div className="flex gap-3 mt-4">
-              <button onClick={onAgain} className="play-btn flex-1 py-3 rounded-2xl font-game text-lg text-slate-950 cursor-pointer">PLAY AGAIN</button>
-              <button onClick={onExit} className="px-5 py-3 rounded-2xl bg-slate-800 font-bold cursor-pointer">LOBBY</button>
+            <div className="flex gap-3 mt-5">
+              <button onClick={onAgain} className="play-btn flex-1 py-4 rounded-2xl font-game text-2xl md:text-3xl text-slate-950 cursor-pointer">PLAY AGAIN</button>
+              <button onClick={onExit} className="px-7 py-4 rounded-2xl bg-slate-800 font-black text-lg md:text-xl cursor-pointer">LOBBY</button>
             </div>
           </div>
         </div>
@@ -13737,24 +14008,24 @@ function XpPanel({ xp }) {
   if (!xp) return null;
   const need = xpForLevel(xp.profile.level);
   return (
-    <div className="mt-4 rounded-2xl bg-slate-900/80 border border-slate-700 p-3 text-left" style={{ animation: 'fadeUp 0.5s ease-out 0.3s both' }}>
+    <div className="mt-5 rounded-2xl bg-slate-900/80 border border-slate-700 p-4 md:p-5 text-left" style={{ animation: 'fadeUp 0.5s ease-out 0.3s both' }}>
       <div className="flex items-center justify-between">
-        <span className="font-game text-emerald-300 text-lg">+{xp.gained} XP</span>
-        <span className="font-game text-white">LV {xp.after}</span>
+        <span className="font-game text-emerald-300 text-2xl md:text-3xl">+{xp.gained} XP</span>
+        <span className="font-game text-white text-xl md:text-2xl">LV {xp.after}</span>
       </div>
-      <div className="h-2 mt-1.5 rounded bg-slate-700 overflow-hidden">
+      <div className="h-3 mt-2 rounded bg-slate-700 overflow-hidden">
         <div className="h-full bg-gradient-to-r from-emerald-400 to-cyan-400" style={{ width: `${Math.min(100, (xp.profile.xp / need) * 100)}%`, transition: 'width 1s ease-out' }} />
       </div>
-      <div className="text-[10px] text-slate-400 mt-1">{xp.profile.xp} / {need} XP to level {xp.after + 1}</div>
-      <div className="mt-1.5 grid grid-cols-2 gap-x-3 text-[11px] text-slate-300">
+      <div className="text-sm md:text-base text-slate-300 mt-1.5">{xp.profile.xp} / {need} XP to level {xp.after + 1}</div>
+      <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-sm md:text-base text-slate-200">
         {xp.parts.map(([label, v]) => (
           <div key={label} className="flex justify-between"><span>{label}</span><span className="font-black text-emerald-300">+{v}</span></div>
         ))}
       </div>
-      {xp.after > xp.before && <div className="mt-2 font-game text-amber-300 animate-pulse">⬆️ LEVEL UP! {xp.before} → {xp.after}</div>}
+      {xp.after > xp.before && <div className="mt-3 font-game text-xl md:text-2xl text-amber-300 animate-pulse">⬆️ LEVEL UP! {xp.before} → {xp.after}</div>}
       {xp.unlocked.length > 0 && (
-        <div className="mt-1.5 flex flex-wrap gap-1.5">
-          {xp.unlocked.map(c => <span key={c.id} className="px-2 py-1 rounded-lg bg-amber-300 text-slate-900 text-xs font-black">{c.icon} {c.name} unlocked</span>)}
+        <div className="mt-2 flex flex-wrap gap-2">
+          {xp.unlocked.map(c => <span key={c.id} className="px-3 py-1.5 rounded-lg bg-amber-300 text-slate-900 text-sm md:text-base font-black">{c.icon} {c.name} unlocked</span>)}
         </div>
       )}
     </div>
