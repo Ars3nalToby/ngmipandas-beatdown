@@ -7410,7 +7410,9 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           zz.blastV = [(hdx / hd) * hs, (8 + 11 * k) * (heavy < 1 ? 0.8 : 1) * sc, (hdz / hd) * hs];
           zz.blastAt = tNow;
           zz.blastK = k;
-          if (k > 0.25) { zz.tumbleT = 0.75; zz.tumbleS = (Math.random() < 0.5 ? -1 : 1) * (8.4 + 4 * k); zz.tumbleA = 0; }
+          // laptop (2026-12-02 owner: "not 100 % of them need to be spinning, make it make sense"): only ~30 % of the ones
+          // close to the blast flip; the rest just get shoved and stagger
+          if (DESK ? k > 0.55 && Math.random() < 0.3 : k > 0.25) { zz.tumbleT = 0.75; zz.tumbleS = (Math.random() < 0.5 ? -1 : 1) * (8.4 + 4 * k); zz.tumbleA = 0; }
         });
       }
       if (visualOnly) return;
@@ -8677,9 +8679,30 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       if (head) m.userData.head.scale.setScalar(0.001);
       // killed by a blast in the last 0.4 s: the body is thrown through the air, tumbling, before it lands
       const fly = zz.blastV && performance.now() - (zz.blastAt || 0) < 700 && !zz.def.boss ? zz.blastV.slice() : null;
-      const sp = fly ? (Math.random() < 0.5 ? -1 : 1) * (9 + 9 * (zz.blastK || 0.5) + Math.random() * 5) : 0;
+      let sp = fly ? (Math.random() < 0.5 ? -1 : 1) * (9 + 9 * (zz.blastK || 0.5) + Math.random() * 5) : 0;
+      let spY = fly ? (Math.random() - 0.5) * 10 : 0, spZ = fly ? (Math.random() - 0.5) * 8 : 0, style = fly ? 'tumble' : '';
+      if (fly && DESK) {
+        // laptop: how a body flies depends on how close it was. Most are blown BACKWARDS like a ragdoll: the body turns to
+        // face the blast and rotates once about its hips, about half a turn, landing on its back. Only the close
+        // ones (~35 % of those) cartwheel, and even they spin slower and only about one axis
+        const k = zz.blastK || 0.5, hv = Math.hypot(fly[0], fly[2]) || 1;
+        m.rotation.y = Math.atan2(-fly[0] / hv, -fly[2] / hv); // face the blast, so "falling backwards" = along the flight
+        m.rotation.z = 0;
+        if (k > 0.6 && Math.random() < 0.35) {
+          style = 'tumble';
+          sp = -(Math.PI * 2 * (1 + 0.4 * k)) / Math.max(0.4, (2 * fly[1]) / 26); // one to ~1.4 turns over the whole flight
+          spY = (Math.random() - 0.5) * 3;
+          spZ = 0;
+        } else {
+          style = 'rag';
+          const T = (2 * fly[1]) / 26; // roughly how long it is in the air
+          sp = -(Math.PI * (0.45 + 0.25 * k)) / Math.max(0.35, T); // about half a turn over the whole flight
+          spY = 0;
+          spZ = (Math.random() - 0.5) * 0.6;
+        }
+      }
       if (fly) m.position.y = Math.max(m.position.y, zz.pos.y + 0.2);
-      corpses.push({ m, kind: zz.kind, t: 0, dir: zz.def.crawl ? 0 : Math.random() < 0.6 ? -1 : 1, rx0: m.rotation.x, fly, spin: sp, spinY: fly ? (Math.random() - 0.5) * 10 : 0, spinZ: fly ? (Math.random() - 0.5) * 8 : 0, bounces: 0, gy: zz.pos.y });
+      corpses.push({ m, kind: zz.kind, t: 0, dir: zz.def.crawl ? 0 : Math.random() < 0.6 ? -1 : 1, rx0: m.rotation.x, fly, spin: sp, spinY: spY, spinZ: spZ, style, bounces: 0, gy: zz.pos.y });
       // the busier the fight, the fewer bodies we keep on the floor
       const cap = zombies.length > ZMAX * 0.6 ? (IS_TOUCH ? 5 : 8) : IS_TOUCH ? 10 : 16;
       // bodies still flying from a blast are the show: drop the oldest LANDED body first, and only cut a flying one
@@ -11524,8 +11547,14 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           c.m.rotation.y += c.spinY * dt;
           c.m.rotation.z += c.spinZ * dt;
           const ft = c.flyT || 0;
-          ud.arms.forEach((a, j) => { a.rotation.x = Math.sin(ft * 22 + j * 2) * 1.4 - 1.2; });
-          if (ud.legs) ud.legs.forEach((l, j) => { l.rotation.x = Math.sin(ft * 19 + j * 2.6) * 0.9; });
+          if (c.style === 'rag') {
+            // limp: arms trail up over the head, legs dangle (no windmilling)
+            ud.arms.forEach((a, j) => { a.rotation.x += ((j ? -2.5 : -2.2) - a.rotation.x) * Math.min(1, dt * 6); });
+            if (ud.legs) ud.legs.forEach((l, j) => { l.rotation.x += ((j ? 0.5 : 0.2) - l.rotation.x) * Math.min(1, dt * 5); });
+          } else {
+            ud.arms.forEach((a, j) => { a.rotation.x = Math.sin(ft * (DESK ? 12 : 22) + j * 2) * 1.4 - 1.2; });
+            if (ud.legs) ud.legs.forEach((l, j) => { l.rotation.x = Math.sin(ft * (DESK ? 10 : 19) + j * 2.6) * 0.9; });
+          }
           if (c.m.position.y <= c.gy && f[1] < 0) {
             c.m.position.y = c.gy;
             if (c.bounces < 1 && f[1] < -9) {
@@ -11534,14 +11563,21 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
               f[1] = -f[1] * 0.32;
               f[0] *= 0.55;
               f[2] *= 0.55;
-              c.spin *= 0.5;
-              c.spinY *= 0.5;
-              c.spinZ *= 0.4;
+              // laptop: the ground stops the spin; it skids, it doesn't keep rolling
+              c.spin *= DESK ? 0 : 0.5;
+              c.spinY *= DESK ? 0 : 0.5;
+              c.spinZ *= DESK ? 0 : 0.4;
               if (c.m.position.distanceTo(camera.position) < 30) puff(new THREE.Vector3(c.m.position.x, c.gy + 0.2, c.m.position.z), '#5b4a3a', 3, 3);
             } else {
               c.fly = null;
               c.t = 0.2;
               c.rx0 = c.m.rotation.x % (Math.PI * 2);
+              if (DESK) {
+                // settle the short way round onto the back or the front (whichever it's closest to) — no unwinding spin
+                const rx = Math.atan2(Math.sin(c.m.rotation.x), Math.cos(c.m.rotation.x));
+                c.rx0 = rx;
+                c.dir = rx >= 0 ? 1 : -1;
+              }
               c.m.rotation.z = 0;
               c.m.rotation.y = c.m.rotation.y % (Math.PI * 2);
               if (ud.legs) ud.legs.forEach(l => { l.rotation.x = 0; });
