@@ -723,6 +723,12 @@ const sfx = (() => {
         tone('sawtooth', 1450 * p, 520 * p, 0.7, 0.07 * vol, null, now + 0.55, 2200);
         hiss(1.1, 0.18 * vol, 'bandpass', 2400 * p, 900, null, now + 0.05);
         break;
+      case 'rotor':
+        // one blade pass of a helicopter rotor: a low, chesty thump with a little blade slap
+        tone('sine', 62 * p, 38, 0.16, 0.5 * vol, null, now);
+        hiss(0.09, 0.22 * vol, 'lowpass', 420, 140, null, now);
+        hiss(0.04, 0.06 * vol, 'bandpass', 1300, 600, null, now + 0.01);
+        break;
       case 'hordeRumble':
         for (let i = 0; i < 3; i++) tone('sawtooth', (80 + Math.random() * 50) * p, 55, 0.9, 0.05 * vol, null, now + i * 0.13, 380);
         hiss(1.1, 0.22 * vol, 'lowpass', 520, 180);
@@ -3751,9 +3757,15 @@ const ZOMBIE_KINDS = {
   // 2026-12-01: sprints at you with dynamite strapped to its chest and blows up in your face. Pop it from range — the blast hurts the horde too
   bomber: { name: 'LEVERAGE BOMBER', hp: 60, spd: [7.4, 8.4], dmg: 0, reach: 2.4, cd: 1, s: 1.4, w: 0.9, color: '#fb923c', shirt: 0x9a3412, bomb: true },
   // 2026-12-01: crystal-armoured — body shots do 35 %, headshots, fire and explosions hurt normally
-  diamond: { name: 'DIAMOND HANDS', hp: 260, spd: [4.6, 5.4], dmg: 14, reach: 2.4, cd: 1.1, s: 1.75, w: 1.25, color: '#67e8f9', shirt: 0x164e63, armored: 0.35 }
+  diamond: { name: 'DIAMOND HANDS', hp: 260, spd: [4.6, 5.4], dmg: 14, reach: 2.4, cd: 1.1, s: 1.75, w: 1.25, color: '#67e8f9', shirt: 0x164e63, armored: 0.35 },
+  // 2026-12-01 owner: "stronger or special zombies"
+  // MARGIN CALLER: a hulking charger. Roars, then rams in a straight line at ~21 m/s and sends whoever it hits flying.
+  // Sidestep the charge; it stuns itself if it hits a wall.
+  charger: { name: 'MARGIN CALLER', hp: 780, spd: [5.2, 6.0], dmg: 16, reach: 2.6, cd: 1.1, s: 1.9, w: 1.45, color: '#f97316', shirt: 0x7c2d12, charge: true },
+  // PUMP JUMPER: leaps 6-22 m in one bound — straight onto your roof or bridge. Rooftops aren't safe any more.
+  jumper: { name: 'PUMP JUMPER', hp: 150, spd: [7.0, 8.0], dmg: 11, reach: 2.2, cd: 0.8, s: 1.35, w: 0.85, color: '#a855f7', shirt: 0x3b0764, leap: true }
 };
-const ZKIND_IDS = ['walker', 'runner', 'brute', 'bloater', 'boss', 'crawler', 'spitter', 'screamer', 'bomber', 'diamond']; // index goes on the wire: only ever append
+const ZKIND_IDS = ['walker', 'runner', 'brute', 'bloater', 'boss', 'crawler', 'spitter', 'screamer', 'bomber', 'diamond', 'charger', 'jumper']; // index goes on the wire: only ever append
 const ZOMBIE_RAID_WAVES = 10;
 let zombieKit = null;
 // Radio story beats for the zombie raid (one per wave, shown once). Canon: the rug pull didn't just drain the liquidity, the Moon turned the rugged pandas into the undead, and PaperHands became the Rug Lord.
@@ -3817,6 +3829,7 @@ function buildZombieMesh(kind) {
       tntM: std(0xd33a2c, { emissive: 0x7f1d1d, emissiveIntensity: 0.8 }),
       fuseM: bm(0xfde047),
       crystalM: std(0x67e8f9, { emissive: 0x0e7490, emissiveIntensity: 0.9, metalness: 0.2, roughness: 0.2 }),
+      jumpM: std(0xc084fc, { emissive: 0x7e22ce, emissiveIntensity: 1.0, metalness: 0.3, roughness: 0.3 }),
       stick: sh(new THREE.CylinderGeometry(0.05, 0.05, 0.36, 6)),
       gem: sh(new THREE.OctahedronGeometry(0.13, 0)),
       gold: std(0xd4a640, { metalness: 1, roughness: 0.25, emissive: 0x4a2f00, emissiveIntensity: 0.5, side: THREE.DoubleSide }),
@@ -3865,7 +3878,7 @@ function buildZombieMesh(kind) {
   const sk = Math.random() < 0.5 ? -1 : 1;
   add(K.wound, K.flesh, sk * 0.17, 0.3, 0.2, 2.0, 1.4, 0.8, head);
   add(K.wound, K.bone, sk * 0.17, 0.33, 0.25, 1.4, 0.9, 0.5, head);
-  const eyeM = def.boss || def.scream || def.bomb ? K.bossEye : def.spit || def.armored ? K.spitEye : K.eyeM;
+  const eyeM = def.boss || def.scream || def.bomb || def.charge ? K.bossEye : def.leap ? K.jumpM : def.spit || def.armored ? K.spitEye : K.eyeM;
   add(K.socket, K.dark, -0.14, 0.07, 0.34, 1.15, 1.25, 0.6, head); // sunken sockets
   add(K.socket, K.dark, 0.14, 0.07, 0.34, 1.15, 1.25, 0.6, head);
   add(K.eye, eyeM, -0.14, 0.05, 0.4, 1.1, 1.1, 1, head);
@@ -3938,6 +3951,16 @@ function buildZombieMesh(kind) {
       add(K.stick, K.tntM, Math.sin(a) * 0.34 * def.w, 0.92, Math.cos(a) * 0.3 * def.w + 0.08, 1, 1, 1);
     }
     add(K.eye, K.fuseM, 0.1, 1.16, 0.36 * def.w + 0.08, 1.6, 1.6, 1.6);
+  }
+  if (def.charge) {
+    // one huge armoured fist + shoulder spikes (glowing red so you can spot the charge coming)
+    const ramM = K.tntM;
+    add(K.gem, ramM, 0, -0.42, 1.0, 3.2, 3.2, 3.2, arms[0]);
+    [[0.34, 1.2, 0.0], [-0.34, 1.2, 0.0], [0, 1.25, -0.25]].forEach(([x, y, z]) => add(K.spike, K.bossEye, x * def.w, y, z * def.w, 1.4, 1.6, 1.4));
+  }
+  if (def.leap) {
+    // spring-loaded legs: glowing coils on both shins
+    legs.forEach(g => { add(K.gem, K.jumpM, 0, -0.35, 0, 1.3, 2.2, 1.3, g); add(K.gem, K.jumpM, 0, -0.6, 0.05, 1.1, 1.6, 1.1, g); });
   }
   if (def.armored) {
     // crystal plates over the shoulders, chest and fists — the head is the weak spot
@@ -6313,20 +6336,54 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     const inkTex = makeInkTexture();
     const inkMat = new THREE.MeshBasicMaterial({ map: inkTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 });
     const inkGeo = new THREE.PlaneGeometry(1, 1);
-    const inks = [];
+    // 2026-12-01 owner: "blood stains don't have to stay long… make it clean". Decals are instanced ring buffers that
+    // shrink away after `life` seconds (one draw call per kind; was one mesh per ink splat, up to 160).
+    const decalDummy = new THREE.Object3D();
+    const makeDecals = (mat, N, life) => {
+      const inst = new THREE.InstancedMesh(inkGeo, mat, N);
+      inst.count = 0;
+      inst.frustumCulled = false;
+      inst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      scene.add(inst);
+      const born = new Float32Array(N).fill(-1e9), mats = Array.from({ length: N }, () => new THREE.Matrix4());
+      let next = 0;
+      const tmpM = new THREE.Matrix4(), tmpS = new THREE.Matrix4();
+      return {
+        inst,
+        add(m4) {
+          mats[next].copy(m4);
+          born[next] = performance.now();
+          inst.setMatrixAt(next, m4);
+          next = (next + 1) % N;
+          inst.count = Math.min(N, inst.count + 1);
+          inst.instanceMatrix.needsUpdate = true;
+        },
+        tick() {
+          const now = performance.now();
+          let dirty = false;
+          for (let i = 0; i < inst.count; i++) {
+            const age = (now - born[i]) / 1000;
+            if (age < life || born[i] < -1e8) continue;
+            const k = Math.max(0, 1 - (age - life) / 1.2); // shrink to nothing over 1.2 s
+            if (k <= 0) { born[i] = -1e9; tmpS.makeScale(0, 0, 0); inst.setMatrixAt(i, tmpS); dirty = true; continue; }
+            tmpS.makeScale(k, k, 1);
+            tmpM.multiplyMatrices(mats[i], tmpS);
+            inst.setMatrixAt(i, tmpM);
+            dirty = true;
+          }
+          if (dirty) inst.instanceMatrix.needsUpdate = true;
+        }
+      };
+    };
+    const inkDecals = makeDecals(inkMat, IS_TOUCH ? 60 : 110, 5);
     const inkSplat = (point, normal, size = 0.7) => {
-      let m;
-      if (inks.length >= 160) m = inks.shift();
-      else {
-        m = new THREE.Mesh(inkGeo, inkMat);
-        scene.add(m);
-      }
-      m.position.copy(point).addScaledVector(normal, 0.02);
-      m.lookAt(point.clone().add(normal));
-      m.rotation.z = Math.random() * Math.PI * 2;
-      const s = size * (0.7 + Math.random() * 0.6);
-      m.scale.set(s, s, 1);
-      inks.push(m);
+      decalDummy.position.copy(point).addScaledVector(normal, 0.02);
+      decalDummy.lookAt(point.x + normal.x, point.y + normal.y, point.z + normal.z);
+      decalDummy.rotateZ(Math.random() * Math.PI * 2);
+      const sz = size * (0.7 + Math.random() * 0.6);
+      decalDummy.scale.set(sz, sz, 1);
+      decalDummy.updateMatrix();
+      inkDecals.add(decalDummy.matrix);
     };
     // bullet holes: a small pooled decal, not a paint splat
     const holeTex = (() => {
@@ -6698,8 +6755,8 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       return freeSpot(best[0], best[1]);
     };
 
-    const NADE_MAX = zombie ? 3 : 2;
-    const NADE_CD = 10; // recharging grenade pool: grenades are always available (pickups still top up to 4)
+    const NADE_MAX = zombie ? 5 : 2; // 2026-12-01 owner: "the explosive is quite limited" (zombie was 3)
+    const NADE_CD = zombie ? 6 : 10; // recharging grenade pool: grenades are always available (pickups still top up to 4)
     const me = createFighter(myId, name || 'Panda', cls, { isMe: true, team: myTeam });
     me.yaw = 0;
     squadLead = me;
@@ -6740,7 +6797,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     // ---------- network ----------
     const net = { isHost: true, hostId: myId, seen: {}, peers: {}, status: 'CONNECTING', client: null, pendingTr: [], pendingEx: [], pendingZfx: [] };
     const vTag = !siege && cleanVenue(venue) !== 'town' ? `${cleanVenue(venue)}/` : ''; // different venue = different room channel
-    const topic = zombie ? `ngmipandas/shootout/v1/zombie/${vTag}${cleanRoom(room)}` : `ngmipandas/shootout/v1/${vTag}${cleanRoom(room)}`;
+    const topic = zombie ? `ngmipandas/shootout/v1/zombie/${zmode === "extract" ? "extract/" : ""}${vTag}${cleanRoom(room)}` : `ngmipandas/shootout/v1/${vTag}${cleanRoom(room)}`;
     const send = obj => {
       const c = net.client;
       if (c && c.connected) {
@@ -6777,7 +6834,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     };
     const handleDeath = ev => {
       const selfKill = !ev.kid || ev.kid === ev.vid;
-      if (zombie) pushFeed(`💀 ${ev.vn} didn't make it · back next wave`, '#f87171');
+      if (zombie) pushFeed(`💀 ${ev.vn} didn't make it · ${zmode === 'extract' ? 'back in 15 s' : 'back next wave'}`, '#f87171');
       else pushFeed(selfKill ? `💥 ${ev.vn} self-destructed` : `${ev.kn} ${ev.hs ? '🎯' : '🔫'} ${ev.vn}`, ev.kid === myId && !selfKill ? '#4ade80' : ev.vid === myId ? '#f87171' : '#ffffff');
       const vf = fighters.find(x => x.id === ev.vid);
       if (vf && vf.mesh) {
@@ -6820,7 +6877,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       f.hp = 0;
       f.deaths += 1;
       f.streak = 0;
-      f.respawnT = zombie ? 9999 : 3.5; // zombie mode: you come back when the next wave starts
+      f.respawnT = zombie ? (zmode === 'extract' ? 15 : 9999) : 3.5; // zombie mode: you come back when the next wave starts (15 s in LAST CHOPPER OUT: there are no waves)
       const ev = { vid: f.id, vn: f.name, kid: killerId, kn: killerName, hs: hs ? 1 : 0 };
       handleDeath(ev);
       send({ t: 'x', id: myId, ...ev });
@@ -7323,10 +7380,13 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           if (walled(zz.pos.x, zz.pos.y + zz.s * 0.9, zz.pos.z, d)) dmg *= 0.2;
           if (dmg < 1) return;
           const hdx = zz.pos.x - point.x, hdz = zz.pos.z - point.z, hd = Math.hypot(hdx, hdz) || 1;
-          const kb = 14 * (1 - d / R);
-          if (net.isHost && !zz.def.boss) zz.vel.y = Math.max(zz.vel.y, 5 + 8 * (1 - d / R));
+          // 2026-12-01 owner: "send the zombies flying" (was 14 / 5+8)
+          const kb = 24 * (1 - d / R);
+          if (net.isHost && !zz.def.boss) zz.vel.y = Math.max(zz.vel.y, 8 + 13 * (1 - d / R));
+          zz.blastV = [(hdx / hd) * kb * 0.9, 8 + 13 * (1 - d / R), (hdz / hd) * kb * 0.9]; // corpse flight if this kills it
+          zz.blastAt = performance.now();
           const wasAlive = zz.hp > 0;
-          hurtZombie(zz, Math.round(dmg), false, owner, false, [(hdx / hd) * kb, (hdz / hd) * kb], dmg > 45);
+          hurtZombie(zz, Math.round(dmg), false, owner, false, [(hdx / hd) * kb, (hdz / hd) * kb], dmg > 95);
           zHitAny = true;
           if (wasAlive && zz.hp <= 0) zKillAny = true;
           if (owner && owner.isMe) dmgNumber(new THREE.Vector3(zz.pos.x, zz.pos.y + zz.s * 1.8, zz.pos.z), Math.round(dmg), false, true);
@@ -7496,13 +7556,21 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       return t;
     };
     // a free spot ~1.5 m in front at the owner's feet (on a roof/bridge too)
+    const turretRayO = new THREE.Vector3(), turretDown = new THREE.Vector3(0, -1, 0);
     const turretSpot = (f, yaw) => {
       const fx = Math.sin(yaw), fz = Math.cos(yaw);
       for (const dd of [1.5, 1.1, 2.0]) {
         const x = f.pos.x + fx * dd, z = f.pos.z + fz * dd, y = f.pos.y;
         const blocked = nearColliders(x - 0.6, x + 0.6, z - 0.6, z + 0.6).some(c => !c.off && c.top > y + 0.3 && c.bottom < y + 1.6 && x > c.minX - 0.5 && x < c.maxX + 0.5 && z > c.minZ - 0.5 && z < c.maxZ + 0.5);
-        const floor = y < 0.3 || standAt(x, z, y);
-        if (!blocked && floor) return [x, y, z];
+        const floor = y < 1.2 || standAt(x, z, y) || standAt(x, z, y + 0.5) || standAt(x, z, y - 0.5);
+        if (!blocked && floor) {
+          // sit on the surface you can SEE (roof tar, deck planks), not the collision slab under it (it used to sink)
+          turretRayO.set(x, y + 1.6, z);
+          const hd = rayGridHit(turretRayO, turretDown, 3.4);
+          // (deploying mid-jump or from the top of a ladder used to leave it floating or half inside the roof)
+          const sy = hd >= 0 ? turretRayO.y - hd : y < 2.5 ? 0 : y;
+          return [x, sy + 0.02, z];
+        }
       }
       return null;
     };
@@ -8123,7 +8191,8 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     const crowd = () => 0.8 + 0.2 * Math.max(1, fighters.length);
     const armoryMul = () => 1.15 + 0.07 * Math.max(0, (zd.wave || 1) - 1);
     const isBossWave = w => w > 0 && w % 5 === 0;
-    const isFinalWave = w => zmode !== 'incoming' && w >= ZOMBIE_RAID_WAVES;
+    const isFinalWave = w => zmode === 'raid' && w >= ZOMBIE_RAID_WAVES;
+    const EXTRACT = zmode === 'extract'; // LAST CHOPPER OUT: non-stop zombies until the helicopter comes
     // ---- coach tips: the game reveals itself in layers, each tip once, right when it becomes useful ----
     const TIPS_KEY = 'ngmi_tips_v1';
     let tipsSeen = {};
@@ -8148,11 +8217,14 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       const w = zd.wave, r = Math.random();
       if (horde) {
         if (w >= 4 && (zd.bombers || 0) < 2 + Math.floor(w / 4) && r < 0.06) { zd.bombers = (zd.bombers || 0) + 1; return 'bomber'; }
+        if (w >= 4 && r > 0.93) return 'jumper';
         return r < 0.5 ? 'runner' : r < 0.62 && w >= 3 ? 'crawler' : 'walker';
       }
       let t = 0;
       if (w >= 3 && (zd.bombers || 0) < 1 + Math.floor(w / 3) && r < (t += 0.05 + w * 0.006)) { zd.bombers = (zd.bombers || 0) + 1; return 'bomber'; }
       if (w >= 4 && (zd.diamonds || 0) < 1 + Math.floor(w / 3) && r < (t += 0.05 + w * 0.005)) { zd.diamonds = (zd.diamonds || 0) + 1; return 'diamond'; }
+      if (w >= 5 && (zd.chargers || 0) < Math.floor(w / 4) && r < (t += 0.035 + w * 0.004)) { zd.chargers = (zd.chargers || 0) + 1; return 'charger'; }
+      if (w >= 3 && (zd.jumpers || 0) < 2 + Math.floor(w / 2) && r < (t += 0.06 + w * 0.006)) { zd.jumpers = (zd.jumpers || 0) + 1; return 'jumper'; }
       if (w >= 2 && r < (t += 0.04 + w * 0.01)) return 'bloater';
       if (w >= 4 && zd.spitters < 1 + Math.floor(w / 3) && r < (t += 0.05 + w * 0.006)) { zd.spitters += 1; return 'spitter'; }
       if (w >= 3 && zd.screamers < (w >= 7 ? 2 : 1) && r < (t += 0.045)) { zd.screamers += 1; return 'screamer'; }
@@ -8384,12 +8456,8 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     const splatMat = new THREE.MeshBasicMaterial({ map: splatTex, color: 0x4d7c0f, transparent: true, opacity: 0.85, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 });
     // every splat on the floor is one instance of a single mesh → one draw call for all of them
     const SPLAT_MAX = IS_TOUCH ? 40 : 64;
-    const splatInst = new THREE.InstancedMesh(inkGeo, splatMat, SPLAT_MAX);
-    splatInst.count = 0;
-    splatInst.frustumCulled = false;
-    splatInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    scene.add(splatInst);
-    let splatNext = 0;
+    const splatDecals = makeDecals(splatMat, SPLAT_MAX, 6); // blood/goo fades after 6 s
+    const splatInst = splatDecals.inst;
     const splatM = new THREE.Matrix4(), splatQ = new THREE.Quaternion(), splatE = new THREE.Euler(), splatS = new THREE.Vector3(), splatP = new THREE.Vector3();
     const splat = (p, size) => {
       const sc = size * (0.7 + Math.random() * 0.6);
@@ -8398,10 +8466,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       splatP.set(p.x, p.y + 0.03, p.z);
       splatS.set(sc, sc, 1);
       splatM.compose(splatP, splatQ, splatS);
-      splatInst.setMatrixAt(splatNext, splatM);
-      splatNext = (splatNext + 1) % SPLAT_MAX;
-      splatInst.count = Math.min(SPLAT_MAX, splatInst.count + 1);
-      splatInst.instanceMatrix.needsUpdate = true;
+      splatDecals.add(splatM);
     };
     const gibGeo = new THREE.BoxGeometry(0.3, 0.3, 0.3);
     const gibFx = zz => {
@@ -8444,7 +8509,9 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         return;
       }
       if (head) m.userData.head.scale.setScalar(0.001);
-      corpses.push({ m, kind: zz.kind, t: 0, dir: zz.def.crawl ? 0 : Math.random() < 0.6 ? -1 : 1, rx0: m.rotation.x });
+      // killed by a blast in the last 0.4 s: the body is thrown through the air, tumbling, before it lands
+      const fly = zz.blastV && performance.now() - (zz.blastAt || 0) < 400 && !zz.def.boss ? zz.blastV.slice() : null;
+      corpses.push({ m, kind: zz.kind, t: 0, dir: zz.def.crawl ? 0 : Math.random() < 0.6 ? -1 : 1, rx0: m.rotation.x, fly, spin: fly ? (Math.random() - 0.5) * 14 : 0, gy: zz.pos.y });
       // the busier the fight, the fewer bodies we keep on the floor
       const cap = zombies.length > ZMAX * 0.6 ? (IS_TOUCH ? 5 : 8) : IS_TOUCH ? 10 : 16;
       while (corpses.length > cap) {
@@ -8593,7 +8660,13 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     const zfxPlay = e => {
       if (!Array.isArray(e)) return;
       const n = i => netNum(e[i], -400, 400, 0);
-      if (e[0] === 4) startDelta(n(1), n(2), n(3), n(4));
+      if (e[0] === 4) return; // Delta Force was removed (2026-12-01)
+      if (e[0] === 7) {
+        announceNow('👹 THE RUG LORD HAS FOUND THE FORTRESS', '#c084fc');
+        sfx.play('roar');
+        sfx.play('braam', 1);
+        return;
+      }
       else if (e[0] === 5) {
         announceNow('📞 SQUAD CALLS IN DYNAMITE', '#fbbf24');
         sfx.play('radio', 0.6);
@@ -8654,7 +8727,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       const k = fighters.find(f => f.id === kid);
       if (!k) return;
       if (k.isMe || k.isBot) k.kills += 1; // remote players report their own totals
-      if (def.boss || def.pop || def.spit || def.scream || def.bomb || def.armored || def === ZOMBIE_KINDS.brute) pushFeed(`${k.name} ${def.boss ? '👑' : '💀'} ${def.name}`, k.isMe ? '#4ade80' : '#d9f99d');
+      if (def.boss || def.pop || def.spit || def.scream || def.bomb || def.armored || def.charge || def.leap || def === ZOMBIE_KINDS.brute) pushFeed(`${k.name} ${def.boss ? '👑' : '💀'} ${def.name}`, k.isMe ? '#4ade80' : '#d9f99d');
       if (!k.isMe) return;
       me.headshots = (me.headshots || 0) + (head ? 1 : 0);
       showHit(head, true);
@@ -8856,6 +8929,36 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
             zz.vel.y = 6.5;
           }
         }
+        // MARGIN CALLER: wind up (roar, 0.7 s), then ram in a straight line; whoever it hits goes flying
+        if (def.charge && !frozen) {
+          zz.chargeCd = (zz.chargeCd ?? 2.5) - dt;
+          if (zz.chargeWind > 0) {
+            zz.chargeWind -= dt;
+            spd = 0;
+            if (zz.chargeWind <= 0) { zz.chargeT = 1.5; zz.chargeHit = new Set(); }
+          } else if (!(zz.chargeT > 0) && zz.chargeCd <= 0 && d > 7 && d < 26 && zz.onGround && Math.abs(dy) < 1.5 && zz.stunT <= 0 && hasLOS(new THREE.Vector3(zz.pos.x, zz.pos.y + 1.2, zz.pos.z), chestOf(t))) {
+            zz.chargeWind = 0.7;
+            zz.chargeDir = [tx / d, tz / d];
+            zz.chargeCd = 6 + Math.random() * 3;
+            zz.face = Math.atan2(tx, tz);
+            play3d('roar', zz.pos, 0.9, 1.25, 70);
+          }
+        }
+        // PUMP JUMPER: one huge bound onto you (rooftops and bridges included)
+        if (def.leap && !frozen && !(zz.leapT > 0)) {
+          zz.leapCd = (zz.leapCd ?? 1.5) - dt;
+          if (zz.leapCd <= 0 && zz.onGround && d > 6 && d < 22 && dy > -1 && hasLOS(new THREE.Vector3(zz.pos.x, zz.pos.y + 1.4, zz.pos.z), chestOf(t))) {
+            const g = 26, vy = Math.sqrt(2 * g * (Math.max(0, dy) + 3.2));
+            const up = vy / g, down = Math.sqrt(Math.max(0.01, 2 * (vy * vy / (2 * g) - dy) / g));
+            const T = up + down, land = Math.max(1, d - 1.6);
+            zz.leapV = [(tx / d) * land / T, (tz / d) * land / T];
+            zz.vel.y = vy;
+            zz.leapT = T;
+            zz.leapCd = 4.5 + Math.random() * 2.5;
+            zz.face = Math.atan2(tx, tz);
+            play3d('zswipe', zz.pos, 0.8, 0.7, 50);
+          }
+        }
         if (d < def.reach * 0.6 && sameReg) { dx = 0; dz = 0; }
         // spitters keep their distance and lob acid
         if (def.spit && !frozen && zz.actT <= 0) {
@@ -8933,8 +9036,39 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           sz += (oz / l) * (rr - l);
         }
       }
-      zz.vel.x += (dx * spd + sx * 4 - zz.vel.x) * Math.min(1, dt * 6);
-      zz.vel.z += (dz * spd + sz * 4 - zz.vel.z) * Math.min(1, dt * 6);
+      if (zz.chargeT > 0 && !frozen) {
+        // the charge: locked direction, 21 m/s, knocks survivors aside, ends early on a wall
+        zz.chargeT -= dt;
+        zz.vel.x = zz.chargeDir[0] * 21;
+        zz.vel.z = zz.chargeDir[1] * 21;
+        zz.face = Math.atan2(zz.chargeDir[0], zz.chargeDir[1]);
+        for (const f of fighters) {
+          if (f.dead || zz.chargeHit.has(f) || Math.abs(f.pos.y - zz.pos.y) > 2) continue;
+          if (Math.hypot(f.pos.x - zz.pos.x, f.pos.z - zz.pos.z) < 1.9) {
+            zz.chargeHit.add(f);
+            damage(f, zz, Math.round(22 * zd.dmgMul), false);
+            if (f.isMe || f.isBot) {
+              f.vel.x += zz.chargeDir[0] * 17;
+              f.vel.z += zz.chargeDir[1] * 17;
+              f.vel.y = Math.max(f.vel.y, 9);
+            }
+            play3d('mhit', f.pos, 1, 0.6, 60);
+          }
+        }
+        if (zBlocked(zz.pos.x + zz.chargeDir[0] * 1.6, zz.pos.z + zz.chargeDir[1] * 1.6, zz.pos.y)) {
+          zz.chargeT = 0;
+          zz.stunT = 1.4; // slammed into a wall: dazed
+          play3d('mhit', zz.pos, 0.9, 0.5, 60);
+        }
+      } else if (zz.leapT > 0) {
+        zz.leapT -= dt;
+        zz.vel.x = zz.leapV[0];
+        zz.vel.z = zz.leapV[1];
+        if (zz.onGround && zz.vel.y <= 0) zz.leapT = 0;
+      } else {
+        zz.vel.x += (dx * spd + sx * 4 - zz.vel.x) * Math.min(1, dt * 6);
+        zz.vel.z += (dz * spd + sz * 4 - zz.vel.z) * Math.min(1, dt * 6);
+      }
       zz.vel.y -= (world.moonT > 0 ? 9 : 26) * dt;
       const ox = zz.pos.x, oz = zz.pos.z;
       zz.onGround = moveBody(zz.pos, zz.vel, def.boss ? Math.min(1.6, 0.42 * zz.s * def.w) : Math.min(0.75, 0.42 * zz.s * def.w), dt);
@@ -9365,9 +9499,15 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         b.nearZ = nearZ;
         b.nearD = nearest;
         cand.sort((x, y) => x[0] - y[0]);
+        // 2026-12-01 smarter squad: also weigh the zombies closest to the HUMAN leader, not just the ones closest to me
+        const pool = cand.slice(0, 6);
+        const HL = b.leader && !b.leader.isBot && !b.leader.dead ? b.leader : null;
+        if (HL) {
+          cand.map(c => [Math.hypot(c[1].pos.x - HL.pos.x, c[1].pos.z - HL.pos.z), c]).sort((x, y) => x[0] - y[0]).slice(0, 4).forEach(([, c]) => { if (!pool.includes(c)) pool.push(c); });
+        }
         let best = null, bs = -1e9;
-        for (let ci = 0; ci < Math.min(6, cand.length); ci++) {
-          const [d, zz] = cand[ci];
+        for (let ci = 0; ci < pool.length; ci++) {
+          const [d, zz] = pool[ci];
           let sc = -d;
           if (zz.def.pop) sc += d > 7 ? 14 : -25;
           if (zz.def.bomb) sc += d > 7 ? 22 : -10; // pop bombers before they reach the squad
@@ -9382,7 +9522,13 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           if (zz.kind === 'runner' && d < 18) sc += 10; // the fast ones are the ones that kill you
           if (tg && tg !== b && tg.hp < 45 && Math.hypot(zz.pos.x - tg.pos.x, zz.pos.z - tg.pos.z) < 9) sc += 12; // someone weak is being hunted
           if (medic && medic !== b && Math.hypot(zz.pos.x - medic.pos.x, zz.pos.z - medic.pos.z) < 8) sc += b.medRole === 'escort' ? 18 : 8;
-          if (b.leader && !b.leader.isBot && Math.hypot(zz.pos.x - b.leader.pos.x, zz.pos.z - b.leader.pos.z) < 6) sc += 6; // keep the human safe
+          if (HL) {
+            // keep the human safe: the closer it is to you (and the lower your HP), the higher it goes on our list
+            const dh = Math.hypot(zz.pos.x - HL.pos.x, zz.pos.z - HL.pos.z);
+            if (dh < 10) sc += (10 - dh) * 2.2 * (HL.hp < 50 || HL.downed ? 1.6 : 1);
+          }
+          if (zz.def.leap) sc += 12; // shoot jumpers before they land on us
+          if (zz.def.charge && zz.chargeWind > 0) sc += 14;
           if (sc <= bs) continue;
           const hb = zz.def.hb || ZHB;
           if (hasLOS(eye, new THREE.Vector3(zz.pos.x + Math.sin(zz.face) * hb[5] * zz.s, zz.pos.y + zz.s * hb[2], zz.pos.z + Math.cos(zz.face) * hb[5] * zz.s))) {
@@ -9480,16 +9626,32 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
             b.gunGoal = pick;
           }
         }
+        // armour run (2026-12-01): low armour and a quiet moment -> grab the nearest free vest (not one a human is closer to)
+        if (b.vestGoal && (b.vestGoal.t > 0 || (b.vestGoal.claim && b.vestGoal.claim !== b))) b.vestGoal = null;
+        if (!b.vestGoal && !b.gunGoal && zombie && !frozen && !b.downed && !b.mate && !b.medRole && (b.armor || 0) < 45 && b.nearD > 10) {
+          let vp = null, vd = 30;
+          for (const sp of pickups) {
+            if (sp.kind !== 'vest' || sp.t > 0 || (sp.claim && sp.claim !== b)) continue;
+            const dv = Math.hypot(sp.x - b.pos.x, sp.z - b.pos.z);
+            if (dv >= vd || (b.leader && Math.hypot(sp.x - b.leader.pos.x, sp.z - b.leader.pos.z) > 38)) continue;
+            if (fighters.some(f => !f.isBot && !f.dead && Math.hypot(f.pos.x - sp.x, f.pos.z - sp.z) < dv)) continue;
+            vp = sp;
+            vd = dv;
+          }
+          if (vp) { vp.claim = b; b.vestGoal = vp; }
+        }
+        if (b.vestGoal && (b.armor || 0) >= 90) { b.vestGoal.claim = null; b.vestGoal = null; }
         // where to stand
         const L0 = b.leader;
         const ladderUp = L0 && map.ladders && map.ladders.length && L0.pos.y - b.pos.y > 2.2 && b.pos.y < L0.pos.y - 1.5;
         b.ladder = null;
         // badly hurt: fall back to the squad (and a teammate's medkit) instead of dying alone at the front
         const retreat = b.hp < 38 && !b.mate && b.leader && b.leader !== b && !b.leader.downed && Math.hypot(b.leader.pos.x - b.pos.x, b.leader.pos.z - b.pos.z) > 4.5 && !(b.nearZ && b.nearZ.kind === 'runner' && b.nearD < 5);
-        b.urgent = !!(retreat || b.mate || b.medRole || b.gunGoal);
+        b.urgent = !!(retreat || b.mate || b.medRole || b.gunGoal || b.vestGoal);
         if (retreat) b.goal = new THREE.Vector3(b.leader.pos.x + Math.sin(b.leader.face + 2.8) * 2.2, b.leader.pos.y, b.leader.pos.z + Math.cos(b.leader.face + 2.8) * 2.2);
         else if (b.mate) b.goal = new THREE.Vector3(b.mate.pos.x, b.mate.pos.y, b.mate.pos.z); // commit to the revive: keep shooting on the way, don't turn back
         else if (b.gunGoal) b.goal = new THREE.Vector3(b.gunGoal.x, b.gunGoal.y || 0, b.gunGoal.z);
+        else if (b.vestGoal) b.goal = new THREE.Vector3(b.vestGoal.x, b.vestGoal.y || 0, b.vestGoal.z);
         else if (b.medRole === 'fetch' && mp && mp.spot) b.goal = new THREE.Vector3(mp.spot.x, mp.spot.y, mp.spot.z);
         else if (b.medRole === 'bring' && mp && mp.hurt) b.goal = new THREE.Vector3(mp.hurt.pos.x, mp.hurt.pos.y, mp.hurt.pos.z);
         else if (b.medRole === 'escort' && medic) b.goal = new THREE.Vector3(medic.pos.x + Math.sin(medic.face + 2.4) * 2.5, medic.pos.y, medic.pos.z + Math.cos(medic.face + 2.4) * 2.5);
@@ -9503,6 +9665,11 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
             oz = (zz2 / zl) * 3.5;
           }
           b.goal = new THREE.Vector3(cm.pos.x + ox, cm.pos.y, cm.pos.z + oz);
+        } else if (EXTRACT && ext.chop >= 1 && ext.chop < 3) {
+          // the chopper is coming: everyone to the LZ (spread round the ring so they don't stack)
+          const bots = fighters.filter(f => f.isBot);
+          const a = (Math.max(0, bots.indexOf(b)) / Math.max(1, bots.length)) * Math.PI * 2;
+          b.goal = new THREE.Vector3(ext.lz[0] + Math.sin(a) * 3, 0, ext.lz[1] + Math.cos(a) * 3);
         } else if (ladderUp) {
           const lt = map.ladders.reduce((a, l) => (Math.hypot(l.x - L0.pos.x, l.z - L0.pos.z) < Math.hypot(a.x - L0.pos.x, a.z - L0.pos.z) ? l : a), map.ladders[0]);
           b.goal = new THREE.Vector3(lt.x, 0, lt.z);
@@ -9565,6 +9732,16 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         b.gunGoal = null;
         callout(b, 'gotgun');
         play3d('powerup', b.pos, 0.6, 1, 60);
+      }
+      const vg = b.vestGoal;
+      if (vg && !b.downed && !frozen && vg.t <= 0 && Math.hypot(b.pos.x - vg.x, b.pos.z - vg.z) < 2.2 && Math.abs(b.pos.y - vg.y) < 2) {
+        vg.t = 30;
+        vg.grp.visible = false;
+        vg.claim = null;
+        send({ t: 'p', id: myId, i: pickups.indexOf(vg) });
+        b.armor = 100;
+        b.vestGoal = null;
+        play3d('shield', b.pos, 0.6, 1, 50);
       }
       if (b.golden && !b.goldSaid) { b.goldSaid = true; callout(b, 'gold'); b.mag = BOT_GUN.golden.mag; }
       if (!b.golden) b.goldSaid = false;
@@ -9687,7 +9864,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       // keep a safe distance (more from bloaters and the boss)
       if (b.nearZ && !reviving) {
         // slow heavies get kited; fast ones can't be outrun, so stand and fight them
-        const keep = b.nearZ.def.pop || b.nearZ.def.bomb ? 8 : b.nearZ.def.boss ? 11 : b.nearZ.kind === 'brute' ? 8 : b.nearZ.kind === 'runner' ? 2.4 : 5;
+        const keep = b.nearZ.def.pop || b.nearZ.def.bomb ? 8 : b.nearZ.def.charge ? 9 : b.nearZ.def.boss ? 11 : b.nearZ.kind === 'brute' ? 8 : b.nearZ.kind === 'runner' ? 2.4 : 5;
         if (b.nearD < keep) {
           const ax = b.pos.x - b.nearZ.pos.x, az = b.pos.z - b.nearZ.pos.z, al = Math.hypot(ax, az) || 1;
           const push = ((keep - b.nearD) / keep) * 1.8;
@@ -9795,6 +9972,11 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     const onPhase = ph => {
       if (ph === 'prep') {
         const n = zd.wave;
+        if (EXTRACT) {
+          announceNow('🚁 LAST CHOPPER OUT · HOLD THE FORTRESS', '#4ade80');
+          pushFeed('Survive until EVAC-1 arrives, then get everyone to the landing zone', '#4ade80');
+          return;
+        }
         if (ZSTORY[n - 1] && (zmode === 'raid' || n <= 5)) later(() => showTip('story' + n, ZSTORY[n - 1]), 2500); // story beats ride the tip chip, once each
         announceNow(isBossWave(n) ? (isFinalWave(n) ? '👑 FINAL WAVE NEXT · STOCK UP' : '👹 BOSS WAVE NEXT · STOCK UP') : `🧟 WAVE ${n} · GET READY`, isBossWave(n) ? '#c084fc' : '#a3e635');
         sfx.setRush(false);
@@ -9826,6 +10008,11 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         // snapshot for the wave report
         zd.rep = { k0: new Map(fighters.map(f => [f.id, f.kills || 0])), hs0: me.headshots || 0, tk0: zd.teamKills || 0, t0: performance.now(), downs0: me.downs || 0 };
         setWaveRep(null);
+        if (EXTRACT) {
+          sfx.play('braam', 0.9);
+          sfx.play('radio', 0.7);
+          return;
+        }
         if (isBossWave(zd.wave)) {
           announceNow(isFinalWave(zd.wave) ? '👑 FINAL WAVE · TWO RUG LORDS' : '👹 TWO RUG LORDS AWAKEN', '#c084fc');
           sfx.play('roar');
@@ -9872,8 +10059,10 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       zd.screamers = 0;
       zd.bombers = 0;
       zd.diamonds = 0;
+      zd.chargers = 0;
+      zd.jumpers = 0;
       zd.hordeN = 0;
-      zd.hordes = w >= 2 ? 2 : 1; // 2026-12-01 owner: two hordes incoming per wave from wave 2
+      zd.hordes = w >= 3 ? 3 : w >= 2 ? 2 : 1; // 2026-12-01 owner: more hordes (2 from wave 2, 3 from wave 3)
       setPhase('wave', 1.2);
       if (zd.bossWave) {
         // 2026-12-01 owner: TWO Rug Lords, from two different sides (each ~62 % of the old single boss HP)
@@ -10103,9 +10292,239 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       net.pendingZfx.push(ev);
       zfxPlay(ev);
     };
+    // ============ LAST CHOPPER OUT (2026-12-01 owner: "defend the building with non-stop zombies until the helicopter
+    // comes to pick us up") ============
+    // No waves: zombies never stop coming (500+ over a match), a horde every ~40 s, the Rug Lord at the halfway mark.
+    // EVAC-1 radios in; at 0:30 the LZ is marked (an open spot away from the squad), at 0:00 the chopper lands and waits
+    // CHOPPER_WAIT seconds. Everyone still standing must be inside the LZ ring (downed ones need a revive first) to win.
+    // The host runs it; guests get T / chopper state / LZ through packZd. How many zombies are alive at once follows the
+    // frame rate (zCap), so a weak phone gets a steady stream instead of a slideshow.
+    const EXTRACT_T = 420, CHOPPER_WAIT = 75, LZ_R = 7.5;
+    const ext = { T: EXTRACT_T, chop: 0, lz: [0, 0], waitT: CHOPPER_WAIT, nextHorde: 38, stageT: 60, holdT: 0, boss: false, said: {}, lastStage: 0 };
+    const zCap = () => (fxSlow ? Math.round(ZMAX * 0.8) : ZMAX + (IS_TOUCH ? 4 : 10));
+    const EXTRACT_RADIO = [
+      [418, 'EVAC-1: Survivors, this is EVAC-1. We are SEVEN minutes out. Hold that fortress.'],
+      [330, 'EVAC-1: Use the roofs and the bridges. Drop MG nests on the choke points.'],
+      [240, 'EVAC-1: Four minutes. Thermal shows a LOT of them heading your way.'],
+      [150, 'EVAC-1: Two and a half minutes. Do not leave anyone behind.'],
+      [60, 'EVAC-1: One minute out. Get ready to move.'],
+      [30, 'EVAC-1: 30 SECONDS! LZ MARKED · head for the green smoke!']
+    ];
+    const extStage = () => {
+      const w = zd.wave;
+      zd.hpMul = 1 + (w - 1) * 0.15;
+      zd.dmgMul = 1 + (w - 1) * 0.07;
+      zd.spdMul = 1 + Math.min(0.3, (w - 1) * 0.03);
+      zd.brutes = zd.spitters = zd.screamers = zd.bombers = zd.diamonds = zd.chargers = zd.jumpers = 0;
+    };
+    const pickLZ = () => {
+      // an open spot well away from the squad, so the last 30 s are a fighting run
+      const sc = squadCentre() || [0, 0];
+      const spots = (map.spawns || []).filter(sp => sp && Number.isFinite(sp[0]));
+      let best = spots[0] || [0, 0], bd = -1;
+      spots.forEach(sp => {
+        const d = Math.hypot(sp[0] - sc[0], sp[1] - sc[1]);
+        const score = Math.min(d, 70) - (d > 70 ? (d - 70) * 2 : 0);
+        if (score > bd) { bd = score; best = sp; }
+      });
+      return freeSpot(best[0], best[1]);
+    };
+    const extractTick = dt => {
+      if (ext.chop < 2) ext.T = Math.max(0, ext.T - dt);
+      // a new stage every 60 s: tougher zombies
+      ext.stageT -= dt;
+      if (ext.stageT <= 0) {
+        ext.stageT = 60;
+        zd.wave += 1;
+        extStage();
+      }
+      // the stream never stops
+      zd.t -= dt;
+      if (zd.t <= 0 && zombies.length < zCap() && ext.chop < 3) {
+        zd.t = Math.max(0.16, 0.85 - zd.wave * 0.08) / crowd();
+        const [sx, sz] = ext.chop === 2 && Math.random() < 0.5 ? zSpawnPoint(22) : zSpawnPoint(26);
+        spawnZ(pickKind(false), sx, sz);
+        zd.spawned += 1;
+      }
+      // hordes
+      ext.nextHorde -= dt;
+      if (zd.horde !== 1 && zd.horde !== 2 && ext.nextHorde <= 0) {
+        ext.nextHorde = Math.max(26, 44 - zd.wave * 3);
+        zd.hordeAt = zSpawnPoint(32);
+        zd.hordeLeft = Math.round((12 + zd.wave * 4) * crowd());
+        zd.horde = 1;
+        zd.hordeT = 3.5;
+        onHorde(1);
+      } else if (zd.horde === 1) {
+        zd.hordeT -= dt;
+        if (zd.hordeT <= 0) { zd.horde = 2; zd.hordeT = 0; onHorde(2); }
+      } else if (zd.horde === 2) {
+        zd.hordeT -= dt;
+        if (zd.hordeT <= 0 && zombies.length < zCap() + (IS_TOUCH ? 4 : 8)) {
+          zd.hordeT = 0.3;
+          for (let k = 0; k < 3 && zd.hordeLeft > 0; k++) {
+            const zz = spawnZ(pickKind(true), zd.hordeAt[0], zd.hordeAt[1]);
+            zz.rush = true;
+            zz.rise = 0;
+            zd.hordeLeft -= 1;
+          }
+          if (zd.hordeLeft <= 0) zd.horde = 3;
+        }
+      }
+      // the Rug Lord shows up at the halfway mark
+      if (!ext.boss && ext.T <= EXTRACT_T / 2) {
+        ext.boss = true;
+        const [bx, bz] = zSpawnPoint(34);
+        spawnZ('boss', bx, bz, Math.round(4500 * 0.7 * (0.7 + 0.3 * fighters.length)));
+        net.pendingZfx.push([7]);
+        zfxPlay([7]);
+      }
+      // the chopper
+      if (ext.chop === 0 && ext.T <= 30) {
+        ext.lz = pickLZ();
+        ext.chop = 1;
+      } else if (ext.chop === 1 && ext.T <= 0) {
+        ext.chop = 2;
+        ext.waitT = CHOPPER_WAIT;
+        // the final push: a horde straight at the LZ
+        zd.hordeAt = zSpawnPoint(30);
+        zd.hordeLeft = Math.round((20 + zd.wave * 5) * crowd());
+        zd.horde = 1;
+        zd.hordeT = 2.5;
+        onHorde(1);
+      } else if (ext.chop === 2) {
+        ext.waitT -= dt;
+        const humans = fighters.filter(f => !f.isBot && !f.dead);
+        const aboard = humans.length && humans.every(f => !f.downed && Math.hypot(f.pos.x - ext.lz[0], f.pos.z - ext.lz[1]) < LZ_R && f.pos.y < 3);
+        ext.holdT = aboard ? ext.holdT + dt : 0;
+        if (ext.holdT > 2.5) {
+          ext.chop = 3;
+          setPhase('won', 0);
+        } else if (ext.waitT <= 0) {
+          ext.chop = 3;
+          setPhase('over', 0);
+        }
+      }
+    };
+    // ---- the chopper, the LZ and the radio (everyone draws them from ext.*) ----
+    let chopper = null, lzRing = null, rotorT = 0, smokeT = 0;
+    const buildChopper = () => {
+      const g = new THREE.Group();
+      const M = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.6, metalness: 0.3, ...o });
+      const olive = M(0x3f4a2c), dark = M(0x1f2420), glass = M(0x8fd3ff, { roughness: 0.1, metalness: 0.5, emissive: 0x1b4d66, emissiveIntensity: 0.6 });
+      const B = (w, h, d, m, x, y, z) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); g.add(o); return o; };
+      B(2.4, 2.0, 5.2, olive, 0, 1.6, 0); // cabin
+      B(2.0, 1.4, 1.6, glass, 0, 1.75, 2.9); // cockpit
+      B(0.6, 0.6, 5.5, olive, 0, 2.2, -5.2); // tail boom
+      B(0.2, 1.6, 1.0, olive, 0, 2.9, -7.8); // fin
+      B(2.6, 0.12, 0.6, dark, 0, 0.2, 1.2).scale.set(1, 1, 1); // skid struts
+      B(2.6, 0.12, 0.6, dark, 0, 0.2, -1.2);
+      [-1.25, 1.25].forEach(x => B(0.14, 0.14, 5.4, dark, x, 0.05, 0)); // skids
+      B(2.5, 0.06, 1.6, M(0xd4d4d4, { emissive: 0x111111 }), 0, 2.62, 0).visible = false;
+      const hub = new THREE.Group();
+      hub.position.set(0, 3.0, 0);
+      g.add(hub);
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(13, 0.07, 0.42), dark);
+      hub.add(blade);
+      const blade2 = blade.clone();
+      blade2.rotation.y = Math.PI / 2;
+      hub.add(blade2);
+      const tail = new THREE.Mesh(new THREE.BoxGeometry(0.06, 2.0, 0.24), dark);
+      tail.position.set(0.35, 2.9, -7.8);
+      g.add(tail);
+      // landing light cone (cheap additive cone, no real light)
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(4, 12, 16, 1, true), new THREE.MeshBasicMaterial({ color: 0xfff1b0, transparent: true, opacity: 0.12, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+      cone.position.set(0, -5, 1.5);
+      g.add(cone);
+      g.userData = { hub, tail, cone };
+      if (FLIP_ART) addInk(g, 0.03);
+      return g;
+    };
+    const extractClient = dt => {
+      if (!EXTRACT || zd.phase === 'boot' || zd.phase === 'prep') return;
+      // EVAC-1 radio lines
+      EXTRACT_RADIO.forEach(([at, line], i) => {
+        if (ext.said[i] || ext.T > at || zd.phase !== 'wave') return;
+        ext.said[i] = true;
+        if (ext.T < at - 25) return; // joined late: skip old lines
+        announceNow(line.replace('EVAC-1: ', '🚁 '), '#4ade80');
+        pushFeed(line, '#86efac');
+        sfx.play('radio', 0.8);
+      });
+      // a new stage every minute: a little resupply, an airdrop every other one
+      if (zd.wave > ext.lastStage && zd.phase === 'wave') {
+        const first = ext.lastStage === 0;
+        ext.lastStage = zd.wave;
+        if (!first) {
+          if (!me.dead) { me.armor = Math.min(100, (me.armor || 0) + 15); me.grenades = Math.min(NADE_MAX, (me.grenades || 0) + 1); }
+          if (net.isHost) fighters.forEach(f => { if (f.isBot && !f.dead) { f.armor = Math.min(100, (f.armor || 0) + 15); f.nades = Math.min(3, (f.nades || 0) + 1); } });
+          pushFeed(`⏫ STAGE ${zd.wave} · they get tougher · +15 armor +1 grenade`, '#fbbf24');
+          if (zd.wave % 2 === 0) { match.evIdx = zd.wave; spawnAirdrop(); }
+        }
+      }
+      // the chopper: flies in over the last 30 s, lands at the LZ, waits, leaves with you
+      if (ext.chop >= 1 && !chopper) {
+        chopper = buildChopper();
+        scene.add(chopper);
+        lzRing = new THREE.Mesh(new THREE.RingGeometry(LZ_R - 0.5, LZ_R, 48), new THREE.MeshBasicMaterial({ color: 0x4ade80, transparent: true, opacity: 0.75, side: THREE.DoubleSide, depthWrite: false }));
+        lzRing.rotation.x = -Math.PI / 2;
+        lzRing.position.set(ext.lz[0], 0.06, ext.lz[1]);
+        scene.add(lzRing);
+        announceNow('🚁 LZ MARKED · GET TO THE GREEN SMOKE', '#4ade80');
+        sfx.play('siren', 0.6);
+      }
+      if (chopper) {
+        lzRing.position.set(ext.lz[0], 0.06, ext.lz[1]);
+        lzRing.material.opacity = 0.5 + Math.sin(performance.now() * 0.006) * 0.25;
+        let x = ext.lz[0], z = ext.lz[1], y = 3.2, yaw = 0;
+        const fromX = ext.lz[0] - 140, fromZ = ext.lz[1] - 60;
+        yaw = Math.atan2(ext.lz[0] - fromX, ext.lz[1] - fromZ);
+        if (ext.chop === 1) {
+          const k = Math.min(1, Math.max(0, 1 - ext.T / 30));
+          const e = 1 - Math.pow(1 - k, 2);
+          x = fromX + (ext.lz[0] - fromX) * e;
+          z = fromZ + (ext.lz[1] - fromZ) * e;
+          y = 40 - 36.8 * e;
+        } else if (ext.chop === 3 || match.over) {
+          chopper.userData.leaveT = (chopper.userData.leaveT || 0) + dt;
+          y = 3.2 + chopper.userData.leaveT * chopper.userData.leaveT * 3;
+          x += chopper.userData.leaveT * 6;
+        }
+        chopper.position.set(x, y + Math.sin(performance.now() * 0.002) * 0.2, z);
+        chopper.rotation.y = yaw;
+        chopper.rotation.x = ext.chop === 1 ? 0.12 : 0;
+        chopper.userData.hub.rotation.y += dt * 22;
+        chopper.userData.tail.rotation.x += dt * 30;
+        rotorT -= dt;
+        if (rotorT <= 0) {
+          rotorT = 0.16;
+          const dc = me.pos.distanceTo(chopper.position);
+          if (dc < 160) sfx.play('rotor', Math.max(0.05, 1 - dc / 160) * 0.9);
+        }
+        smokeT -= dt;
+        if (smokeT <= 0 && ext.chop < 3) {
+          smokeT = 0.35;
+          spawnFx({ pos: new THREE.Vector3(ext.lz[0] + rnd() * 2, 0.3, ext.lz[1] + rnd() * 2), size: 1.6, grow: 3, life: 3, color: 0x4ade80, smoke: true, opacity: 0.55, vy: 2.2, vx: rnd(), vz: rnd(), drag: 0.6 });
+        }
+      }
+    };
     const zTick = dt => {
       if (zd.phase === 'over' || zd.phase === 'won') return;
-      if (zd.phase === 'wave' && zd.teamKills >= zd.deltaAt && !deltas.length) callDelta();
+      if (EXTRACT && zd.phase === 'wave') {
+        tickFlow(dt);
+        botOfficeTick(dt);
+        if (fighters.length && fighters.every(f => f.dead || f.downed)) { setPhase('over', 0); return; }
+        extractTick(dt);
+        return;
+      }
+      if (EXTRACT && zd.phase === 'prep') {
+        tickFlow(dt);
+        zd.t -= dt;
+        if (zd.t <= 0) { zd.wave = Math.max(1, zd.wave); extStage(); zd.t = 1; setPhase('wave', 0); }
+        return;
+      }
+      // 2026-12-01 owner: Delta Force removed ("not necessary anymore"); the code stays so old guests' zfx 4 still parse
+      if (false && zd.phase === 'wave' && zd.teamKills >= zd.deltaAt && !deltas.length) callDelta();
       if (zd.phase === 'wave') botOfficeTick(dt);
       tickFlow(dt);
       if (zd.phase !== 'boot' && fighters.length && fighters.every(f => f.dead || f.downed)) {
@@ -10146,9 +10565,11 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       const bFrac = bMax ? bHp / bMax : 0;
       // two hordes per wave (from wave 2): the first at ~35 % of the spawns, the second from a different side near the end
       const hN = zd.hordeN || 0;
+      const HT = zd.hordes >= 3 ? [0.3, 0.6, 0.88] : zd.hordes === 2 ? [0.35, 0.85] : [0.5];
+      const HB = zd.hordes >= 3 ? [0.72, 0.45, 0.2] : [0.65, 0.3];
       const hordeDue = zd.bossWave
-        ? (zd.bossDown || bFrac < (hN === 0 ? 0.65 : 0.3))
-        : zd.spawned >= zd.toSpawn * (zd.hordes > 1 ? (hN === 0 ? 0.35 : 0.85) : 0.5);
+        ? (zd.bossDown || bFrac < (HB[hN] == null ? -1 : HB[hN]))
+        : zd.spawned >= zd.toSpawn * (HT[hN] == null ? 2 : HT[hN]);
       if ((zd.horde === 0 || (zd.horde === 3 && hN < (zd.hordes || 1))) && hN < (zd.hordes || 1) && hordeDue) {
         const prev = zd.hordeAt;
         let at = zSpawnPoint(32);
@@ -10215,7 +10636,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     // ---- sync ----
     const r2z = v => Math.round(v * 100) / 100;
     const packZ = () => zombies.map(zz => [zz.id, ZKIND_IDS.indexOf(zz.kind), r1(zz.pos.x), r1(zz.pos.y), r1(zz.pos.z), r2z(zz.face), Math.max(0, Math.round(zz.hp)), zz.act, zz.rise > 0 ? 1 : 0, Math.round(zz.maxHp), zz.burnT > 0 ? 1 : 0, zz.final ? 1 : 0]);
-    const packZd = () => [zd.wave, ZPHASES.indexOf(zd.phase), Math.round(zd.t * 10) / 10, zd.toSpawn, zd.spawned, zd.horde, r1(zd.hordeAt[0]), r1(zd.hordeAt[1]), zd.bossDown ? 1 : 0, zd.bossWave ? 1 : 0, zd.hordeLeft, Math.round(zd.hpMul * 100), Math.round(zd.dmgMul * 100), Math.round(zd.spdMul * 100), zd.teamKills || 0, zd.deltaAt || 45, zd.deltaN || 0];
+    const packZd = () => [zd.wave, ZPHASES.indexOf(zd.phase), Math.round(zd.t * 10) / 10, zd.toSpawn, zd.spawned, zd.horde, r1(zd.hordeAt[0]), r1(zd.hordeAt[1]), zd.bossDown ? 1 : 0, zd.bossWave ? 1 : 0, zd.hordeLeft, Math.round(zd.hpMul * 100), Math.round(zd.dmgMul * 100), Math.round(zd.spdMul * 100), zd.teamKills || 0, zd.deltaAt || 45, zd.deltaN || 0, Math.round(ext.T * 10) / 10, ext.chop, r1(ext.lz[0]), r1(ext.lz[1]), Math.round(Math.max(0, ext.waitT))];
     let zSynced = false;
     const applyZState = (zs, zda) => {
       const n = (a, i, lo, hi, d = 0) => netNum(a[i], lo, hi, d);
@@ -10235,6 +10656,12 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         zd.teamKills = Math.round(n(zda, 14, 0, 1e6, zd.teamKills));
         zd.deltaAt = Math.round(n(zda, 15, 1, 1e6, zd.deltaAt));
         zd.deltaN = Math.round(n(zda, 16, 0, 999, zd.deltaN));
+      }
+      if (zda.length > 21) {
+        ext.T = n(zda, 17, 0, 9999, ext.T);
+        ext.chop = Math.round(n(zda, 18, 0, 3, ext.chop));
+        ext.lz = [n(zda, 19, -200, 200, ext.lz[0]), n(zda, 20, -200, 200, ext.lz[1])];
+        ext.waitT = n(zda, 21, 0, 999, ext.waitT);
       }
       const hs = Math.round(n(zda, 5, 0, 3));
       if (hs !== zd.horde) {
@@ -10385,7 +10812,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           g.arc(x, y, 5 + Math.sin(now * 0.01) * 1.5, 0, Math.PI * 2);
           g.stroke();
         }
-        g.fillStyle = big ? '#c084fc' : zz.def.scream ? '#f472b6' : zz.def.bomb ? '#fb923c' : zz.def.armored ? '#67e8f9' : zz.def.spit ? '#bef264' : zz.def.pop ? '#facc15' : zz.kind === 'brute' ? '#ef4444' : '#f87171';
+        g.fillStyle = big ? '#c084fc' : zz.def.scream ? '#f472b6' : zz.def.bomb ? '#fb923c' : zz.def.armored ? '#67e8f9' : zz.def.charge ? '#f97316' : zz.def.leap ? '#c084fc' : zz.def.spit ? '#bef264' : zz.def.pop ? '#facc15' : zz.kind === 'brute' ? '#ef4444' : '#f87171';
         g.beginPath();
         g.arc(x, y, big ? (out ? 4 : 6) : zz.kind === 'brute' ? 3.4 : 2.2, 0, Math.PI * 2);
         g.fill();
@@ -10684,6 +11111,25 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         const c = corpses[i];
         c.t += dt;
         const ud = c.m.userData;
+        if (c.fly) {
+          // ballistic flight + tumble, then it lands and lies like any other body
+          const f = c.fly;
+          f[1] -= 26 * dt;
+          c.m.position.x += f[0] * dt;
+          c.m.position.z += f[2] * dt;
+          c.m.position.y += f[1] * dt;
+          c.m.rotation.x += c.spin * dt;
+          c.m.rotation.z += c.spin * 0.5 * dt;
+          if (c.m.position.y <= c.gy && f[1] < 0) {
+            c.m.position.y = c.gy;
+            c.fly = null;
+            c.t = 0.2;
+            c.rx0 = c.m.rotation.x % (Math.PI * 2);
+            c.m.rotation.z = 0;
+          }
+          c.t = Math.min(c.t, 0.2);
+          continue;
+        }
         if (c.dir) c.m.rotation.x = c.rx0 + (c.dir * 1.45 - c.rx0) * Math.min(1, c.t / 0.45);
         ud.arms.forEach((a, j) => { a.rotation.x += ((j ? 0.6 : -0.4) - a.rotation.x) * Math.min(1, dt * 4); });
         if (c.t > 3.2) c.m.position.y -= dt * 1.1;
@@ -11022,14 +11468,14 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       if (zombie) {
         const won = winner === 'won';
         sfx.setRush(false);
-        const survived = won ? zd.wave : Math.max(0, zd.wave - 1);
+        const survived = EXTRACT ? zd.teamKills || 0 : won ? zd.wave : Math.max(0, zd.wave - 1);
         const p0 = loadProfile();
-        const key = zmode === 'incoming' ? 'zBestIncoming' : 'zBestRaid';
+        const key = EXTRACT ? 'zBestExtract' : zmode === 'incoming' ? 'zBestIncoming' : 'zBestRaid';
         const prevBest = p0[key] || 0;
         if (survived > prevBest) saveProfile({ ...p0, [key]: survived });
-        announceNow(won ? '🏆 RUG LORD DEFEATED' : '💀 OVERRUN', won ? '#facc15' : '#f87171');
+        announceNow(EXTRACT ? (won ? '🚁 EXTRACTED · YOU MADE IT OUT' : ext.chop === 3 ? '🚁 THE CHOPPER LEFT WITHOUT YOU' : '💀 OVERRUN') : won ? '🏆 RUG LORD DEFEATED' : '💀 OVERRUN', won ? '#facc15' : '#f87171');
         sfx.play(won ? 'streak' : 'ko');
-        const xpRes = awardXp({ zkills: me.kills, deaths: me.deaths, won: won || (zmode === 'incoming' && survived >= 5), headshots: me.headshots || 0, waves: survived });
+        const xpRes = awardXp({ zkills: me.kills, deaths: me.deaths, won: won || (zmode === 'incoming' && survived >= 5), headshots: me.headshots || 0, waves: EXTRACT ? zd.wave : survived });
         later(() => setResults({ board, rank, zombie: { won, survived, wave: zd.wave, best: Math.max(prevBest, survived), newBest: survived > prevBest, mode: zmode }, xp: xpRes, story: null }), 1400);
         return;
       }
@@ -11293,6 +11739,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     // explosion, the first MG nest or Delta's arrival no longer freezes the game for a moment while the GPU compiles.
     // Zombie meshes built here go straight into the pool, so their first spawn costs nothing either.
     let warmed = false;
+    let decalTick = 0;
     const warmShaders = () => {
       warmed = true;
       try {
@@ -11304,7 +11751,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         const zm = [];
         if (zombie) ZKIND_IDS.forEach(k => { const m = takeZMesh(k); m.position.copy(at); zm.push([k, m]); });
         if (zombie) put(buildTurret());
-        const op = put(buildNgmiPandaMesh(PANDA_CLASSES[0], false, 0x4b5a35));
+        const op = null;
         Object.keys(SHOOT_WEAPONS).forEach(k => put(makeGunModel(k, false)));
         const bm = takeBoom();
         bm.ring.position.copy(at);
@@ -11312,8 +11759,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         renderer.compile(scene, camera);
         renderer.compile(vmScene, vmCam);
         zm.forEach(([k, m]) => poolZMesh(k, m));
-        tmp.forEach(o => { scene.remove(o); if (o !== op) disposeObj(o); });
-        disposeObj(op);
+        tmp.forEach(o => { scene.remove(o); disposeObj(o); });
         bm.ring.visible = false;
         bm.glow.visible = false;
         boomPool.push(bm);
@@ -11346,6 +11792,8 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       }
       const dt = paused ? 0 : Math.min(0.05, rawDt);
       prev = now;
+      decalTick = (decalTick + 1) % 4;
+      if (decalTick === 0) { inkDecals.tick(); if (zombie) splatDecals.tick(); }
       if (match.countdown > 0) {
         match.countdown -= dt;
         const n = Math.ceil(match.countdown);
@@ -11731,8 +12179,8 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
               if (me.medkits >= 2) return;
               me.medkits += 1;
             } else if (p.kind === 'nade') {
-              if (me.grenades >= 4) return;
-              me.grenades = Math.min(4, me.grenades + 2);
+              if (me.grenades >= Math.max(4, NADE_MAX)) return;
+              me.grenades = Math.min(Math.max(4, NADE_MAX), me.grenades + 2);
             } else {
               let got = addWeapon(p.kind);
               if (got === null) {
@@ -11769,7 +12217,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       c.turret = false;
       if (zombie) {
         tickOffices(dt);
-        tickDelta(dt);
+        if (EXTRACT) extractClient(dt);
         tickTurrets(dt);
         botTurretTick(dt);
         fighters.forEach(f => { if (f.isBot && f.turCd > 0 && !turretOf(f)) f.turCd -= dt; });
@@ -12238,14 +12686,17 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           const bossList = zombies.filter(o => o.def.boss);
           const boss = bossList[0];
           const left = Math.max(0, zd.toSpawn - zd.spawned) + (zd.horde < 3 ? zd.hordeLeft : 0) + zombies.length + (net.isHost ? Math.max(0, (zd.hordes || 1) - (zd.hordeN || 0) - (zd.horde < 3 && !(zd.hordeN || 0) ? 1 : 0)) * Math.round((zd.hordeLeft0 || zd.hordeLeft || 0) * 0.8) : 0);
-          zHud = { wave: zd.wave, phase: zd.phase, t: Math.max(0, Math.ceil(zd.t)), left, horde: zd.horde, bossWave: zd.bossWave, final: isFinalWave(zd.wave), mode: zmode, boss: boss ? { hp: Math.round(bossList.reduce((a, o) => a + Math.max(0, o.hp), 0)), max: bossList.reduce((a, o) => a + o.maxHp, 0), enraged: bossList.some(o => o.enraged), n: bossList.length } : null };
+          zHud = { wave: zd.wave, phase: zd.phase, t: Math.max(0, Math.ceil(zd.t)), left, horde: zd.horde, bossWave: zd.bossWave, final: isFinalWave(zd.wave), mode: zmode, ext: EXTRACT ? { T: Math.ceil(ext.T), chop: ext.chop, wait: Math.ceil(ext.waitT), lzD: ext.chop >= 1 ? Math.round(Math.hypot(ext.lz[0] - me.pos.x, ext.lz[1] - me.pos.z)) : 0, kills: zd.teamKills || 0, stage: zd.wave } : null, boss: boss ? { hp: Math.round(bossList.reduce((a, o) => a + Math.max(0, o.hp), 0)), max: bossList.reduce((a, o) => a + o.maxHp, 0), enraged: bossList.some(o => o.enraged), n: bossList.length } : null };
           squad = fighters.map(f => ({ id: f.id, name: f.name, color: f.color, hp: Math.max(0, Math.round(f.hp)), ar: Math.round(f.armor || 0), downed: !!f.downed, dead: f.dead, isMe: f.isMe, bot: f.isBot, kills: f.kills || 0, meds: f.medkits || 0, near: !f.isMe && !f.dead ? Math.round(Math.hypot(f.pos.x - me.pos.x, f.pos.z - me.pos.z)) : 0 }));
           if ((zd.horde === 1 || zd.horde === 2) && !me.dead) zmarks.push({ k: '⚠️', c: '#ef4444', ...proj(zd.hordeAt[0], 3, zd.hordeAt[1]) });
+          if (EXTRACT && ext.chop >= 1 && ext.chop < 3) zmarks.push({ k: '🚁', c: '#4ade80', name: 'LZ', ...proj(ext.lz[0], 4, ext.lz[1]) });
           if (!me.dead) bossList.forEach(b => zmarks.push({ k: '👹', c: '#a855f7', ...proj(b.pos.x, b.pos.y + b.def.s * 2, b.pos.z) }));
           if (!me.dead) zombies.forEach(o => {
             if (!o.dead && !(o.rise > 0) && Math.hypot(o.pos.x - me.pos.x, o.pos.z - me.pos.z) < 40) {
               if (o.def.bomb) { zmarks.push({ k: '🧨', c: '#fb923c', name: 'BOMBER', ...proj(o.pos.x, o.pos.y + o.s * 2, o.pos.z) }); showTip('bomber', '🧨 LEVERAGE BOMBER: runs at you and explodes. Shoot it from range — the blast shreds the zombies around it.'); }
               else if (o.def.armored) showTip('diamond', '💎 DIAMOND HANDS shrug off body shots · aim for the HEAD (or blow them up)');
+              else if (o.def.charge) showTip('charger', 'MARGIN CALLER roars, then charges in a straight line · SIDESTEP it (it stuns itself on walls)');
+              else if (o.def.leap) showTip('jumper', 'PUMP JUMPER leaps onto roofs and bridges · shoot it before it lands');
             }
           });
           if (!me.dead) zombies.forEach(o => { if (o.def.scream && !o.dead && !(o.rise > 0)) zmarks.push({ k: '📣', c: '#f472b6', name: 'SCREAMER', ...proj(o.pos.x, o.pos.y + o.s * 2, o.pos.z) }); });
@@ -12378,6 +12829,8 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       vmCache.clear();
       disposeObj(armGroup);
       deltas.forEach(D => D.ops.forEach(o => disposeObj(o.mesh)));
+      if (chopper) disposeObj(chopper);
+      if (lzRing) disposeObj(lzRing);
       Object.values(deltaTags).forEach(t => {
         if (t.tex) t.tex.dispose();
         if (t.sprite && t.sprite.material) t.sprite.material.dispose();
@@ -12452,7 +12905,36 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
 
       {/* top centre: timer / wave */}
       <div className="absolute left-1/2 -translate-x-1/2 top-0 safe-top z-20 flex flex-col items-center gap-1 pointer-events-none">
-        {hud.zombie ? (
+        {hud.zombie && hud.zombie.ext ? (
+          <>
+            <div className={`font-game rounded-xl bg-slate-950/85 shadow border whitespace-nowrap ${IS_TOUCH ? (isPortrait ? 'text-sm px-2.5 py-0.5' : 'text-lg px-3 py-0.5') : 'text-2xl md:text-4xl px-4 py-1'}`} style={{ color: hud.zombie.ext.chop === 2 ? '#fde047' : '#86efac', borderColor: 'rgba(74,222,128,0.5)' }}>
+              {hud.zombie.phase === 'boot' || hud.zombie.phase === 'prep' ? '🚁 LAST CHOPPER OUT'
+                : hud.zombie.ext.chop === 2 ? `🚁 BOARD · ${Math.floor(hud.zombie.ext.wait / 60)}:${String(hud.zombie.ext.wait % 60).padStart(2, '0')}`
+                : `🚁 ${Math.floor(hud.zombie.ext.T / 60)}:${String(hud.zombie.ext.T % 60).padStart(2, '0')}`}
+            </div>
+            <div className={`font-black rounded-lg whitespace-nowrap ${IS_TOUCH ? (isPortrait ? 'text-[10px] px-1.5 py-0.5' : 'text-xs px-2.5 py-0.5') : 'text-[14px] md:text-xl px-3 py-1'} ${hud.zombie.horde === 1 || hud.zombie.horde === 2 || hud.zombie.ext.chop >= 1 ? 'bg-rose-600/90 text-white animate-pulse' : 'bg-slate-900/80 text-slate-100'}`}>
+              {hud.zombie.phase === 'prep' ? `HOLD THE FORTRESS · ${hud.zombie.t}s`
+                : hud.zombie.ext.chop === 2 ? `GET IN THE GREEN RING · ${hud.zombie.ext.lzD} m`
+                : hud.zombie.ext.chop === 1 ? `LZ MARKED · ${hud.zombie.ext.lzD} m · MOVE!`
+                : hud.zombie.horde === 1 ? '⚠️ HORDE INCOMING'
+                : `☠ ${hud.zombie.ext.kills} KILLED · STAGE ${hud.zombie.ext.stage}`}
+            </div>
+            {hud.frenzy > 0 && (
+              <div className={`${IS_TOUCH ? 'text-xs px-2.5 py-0.5' : 'text-sm md:text-lg px-3 py-1'} font-black rounded-full bg-amber-400 text-slate-950 animate-pulse`}>♾️ BOTTOMLESS MAGS · {hud.frenzy}s</div>
+            )}
+            {hud.zombie.boss && (
+              <div className={`${IS_TOUCH ? (isPortrait ? 'w-[210px] px-2 py-1' : 'w-[280px] px-2.5 py-1') : 'w-[260px] md:w-[460px] px-3 py-2'} bg-slate-950/85 rounded-xl border border-purple-500/60`}>
+                <div className={`flex justify-between font-black ${IS_TOUCH ? 'text-xs' : 'text-sm md:text-lg'}`}>
+                  <span className="text-purple-300 truncate">👹 THE RUG LORD{hud.zombie.boss.enraged ? ' · 😡' : ''}</span>
+                  <span className="font-mono text-white ml-1">{Math.ceil(hud.zombie.boss.hp)}</span>
+                </div>
+                <div className="h-2 mt-1 bg-slate-700 rounded overflow-hidden">
+                  <div className={`h-full ${hud.zombie.boss.enraged ? 'bg-rose-500' : 'bg-purple-500'}`} style={{ width: `${Math.max(0, (hud.zombie.boss.hp / hud.zombie.boss.max) * 100)}%` }} />
+                </div>
+              </div>
+            )}
+          </>
+        ) : hud.zombie ? (
           <>
             <div className={`font-game rounded-xl bg-slate-950/85 text-lime-300 shadow border border-lime-400/40 whitespace-nowrap ${IS_TOUCH ? (isPortrait ? 'text-sm px-2.5 py-0.5' : 'text-lg px-3 py-0.5') : 'text-2xl md:text-4xl px-4 py-1'}`}>
               {hud.zombie.bossWave ? (hud.zombie.final ? '👑 FINAL' : `👹 BOSS W${hud.zombie.wave}`) : (isPortrait && IS_TOUCH ? `🧟 W${hud.zombie.wave || 1}` : `🧟 WAVE ${hud.zombie.wave || 1}`)}
@@ -12659,7 +13141,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
                 <span className="text-[13px] md:text-base font-black text-lime-300 shrink-0">🧟 {m.kills}</span>
               </div>
               {m.dead ? (
-                <div className="text-[12px] md:text-sm font-black text-slate-400">💀 DEAD · back next wave</div>
+                <div className="text-[12px] md:text-sm font-black text-slate-400">💀 DEAD · {hud.zombie && hud.zombie.mode === 'extract' ? `back in ${hud.dead ? hud.dead.t : 15}s` : 'back next wave'}</div>
               ) : m.downed ? (
                 <div className="text-[12px] md:text-sm font-black text-rose-400 animate-pulse">🆘 DOWN · needs a revive{m.near ? ` · ${m.near}m` : ''}</div>
               ) : (
@@ -12794,7 +13276,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         <div className="absolute left-1/2 top-[58%] -translate-x-1/2 pointer-events-none z-20 text-center">
           <div className="bg-rose-600 text-white px-5 py-2 rounded-lg shadow-xl border-2 border-white/80">
             <div className="font-game text-base md:text-lg">{hud.zombie ? "💀 YOU DIDN'T MAKE IT" : <>ELIMINATED BY {hud.dead.by}{hud.dead.hs ? ' 🎯' : ''}</>}</div>
-            <div className="text-[11px] font-bold opacity-90">{hud.zombie ? 'Spectating your squad · you come back when the next wave starts' : `Respawning in ${hud.dead.t}s`}</div>
+            <div className="text-[11px] font-bold opacity-90">{hud.zombie && hud.zombie.mode !== 'extract' ? 'Spectating your squad · you come back when the next wave starts' : `Respawning in ${hud.dead.t}s`}</div>
           </div>
         </div>
       )}
@@ -13070,10 +13552,12 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
             {results.zombie ? (
               <>
                 <div className="font-game text-4xl" style={{ color: results.zombie.won ? '#facc15' : results.zombie.mode === 'incoming' ? '#a3e635' : '#f87171' }}>
-                  {results.zombie.won ? '🏆 RUG LORD DOWN' : results.zombie.mode === 'incoming' ? `🧟 ${results.zombie.survived} WAVE${results.zombie.survived === 1 ? '' : 'S'}` : '💀 OVERRUN'}
+                  {results.zombie.mode === 'extract' ? (results.zombie.won ? '🚁 EXTRACTED' : '💀 LEFT BEHIND') : results.zombie.won ? '🏆 RUG LORD DOWN' : results.zombie.mode === 'incoming' ? `🧟 ${results.zombie.survived} WAVE${results.zombie.survived === 1 ? '' : 'S'}` : '💀 OVERRUN'}
                 </div>
                 <div className="text-slate-300 text-sm">
-                  {results.zombie.mode === 'incoming'
+                  {results.zombie.mode === 'extract'
+                    ? `${results.zombie.won ? 'EVAC-1 got your squad out' : 'The fortress fell before the chopper got you'} · ${results.zombie.survived} zombies killed · best ${results.zombie.best}${results.zombie.newBest ? ' · NEW BEST!' : ''}`
+                    : results.zombie.mode === 'incoming'
                     ? `Survived ${results.zombie.survived} wave${results.zombie.survived === 1 ? '' : 's'} · best ${results.zombie.best}${results.zombie.newBest ? ' · NEW BEST!' : ''}`
                     : results.zombie.won ? 'Your squad survived every wave and dropped the boss' : `The horde got your squad on wave ${results.zombie.wave}`}
                 </div>
@@ -13487,7 +13971,7 @@ function App() {
       const varParam = params.get('v');
       if (varParam === 'ffa' || varParam === 'siege' || varParam === 'zombie') setSoVariant(varParam);
       const zmParam = params.get('zm');
-      if (zmParam === 'raid' || zmParam === 'incoming') setSoZMode(zmParam);
+      if (zmParam === 'raid' || zmParam === 'incoming' || zmParam === 'extract') setSoZMode(zmParam);
       const vnParam = params.get('vn');
       if (vnParam && SHOOT_VENUES[vnParam]) setSoVenue(vnParam);
     } catch (e) {}
@@ -16616,15 +17100,15 @@ function App() {
                       {soVariant === 'zombie' && (
                         <div className="glass rounded-2xl border border-slate-700 p-3 space-y-2">
                           <div className="grid grid-cols-2 gap-2">
-                            {[['raid', '👹 BOSS RAID', '#a855f7', '10 waves · Rug Lord on 5 & 10'], ['incoming', '🚨 ENDLESS', '#ef4444', 'Endless waves · how long?']].map(([id, label, col, sub]) => (
-                              <button key={id} onClick={() => setSoZMode(id)} className="rounded-xl border-2 py-2 px-2 text-left cursor-pointer" style={soZMode === id ? { borderColor: col, background: `${col}22` } : { borderColor: '#1e293b' }}>
+                            {[['raid', '👹 BOSS RAID', '#a855f7', '10 waves · Rug Lord on 5 & 10'], ['incoming', '🚨 ENDLESS', '#ef4444', 'Endless waves · how long?'], ['extract', '🚁 LAST CHOPPER OUT', '#22c55e', 'Story · non-stop horde · reach the chopper']].map(([id, label, col, sub]) => (
+                              <button key={id} onClick={() => setSoZMode(id)} className={`rounded-xl border-2 py-2 px-2 text-left cursor-pointer ${id === 'extract' ? 'col-span-2' : ''}`} style={soZMode === id ? { borderColor: col, background: `${col}22` } : { borderColor: '#1e293b' }}>
                                 <div className="font-black text-xs text-white">{label}</div>
                                 <div className="text-[10px] text-slate-400">{sub}</div>
                               </button>
                             ))}
                           </div>
                           <div className="text-[11px] text-slate-400 leading-snug">
-                            Horde rushes, walk-in buildings, rooftop ladders, grenades 💣, throwable medkits ➕ and a new <b className="text-pink-300">📣 FOMO Screamer</b> that calls more zombies — kill it first. Hold FIRE next to a downed teammate to revive.
+                            Horde rushes, rooftop bridges, MG nests (V), grenades 💣, throwable medkits ➕ and special zombies: <b className="text-orange-300">Margin Caller</b> charges, <b className="text-purple-300">Pump Jumper</b> leaps onto roofs, <b className="text-pink-300">FOMO Screamer</b> calls more — kill it first. Hold FIRE next to a downed teammate to revive.
                           </div>
                         </div>
                       )}
