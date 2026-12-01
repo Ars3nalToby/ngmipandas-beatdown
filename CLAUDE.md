@@ -14,6 +14,7 @@ The owner builds this game with two models on purpose: Claude (Opus/Sonnet, via 
 
 ## Change log by model (newest first; one line per pass)
 
+- 2026-12-02 · Claude · Readability: desktop Shootout start/pause menu enlarged (card up to 1000 px, 16–17 px text, `.pause-keys` keycaps 15 px / 34 px tall, bigger buttons/toggles, controls in 2 columns on `lg`), subtitle now names LAST CHOPPER OUT.
 - 2026-12-01 · Claude · LAST CHOPPER OUT pass: new zombie story mode `extract` (non-stop horde, EVAC-1 radio, LZ + helicopter, board to win), Delta Force removed, MARGIN CALLER (charger) + PUMP JUMPER (leaps onto roofs), 3 hordes from wave 3, 5 grenades / 6 s recharge, blasts throw zombies (flying corpses), blood/ink decals fade, MG nest sits on the visible surface, smarter bots (protect the human, vest runs).
 - 2026-12-01 · Claude · Smoothness pass: shader warm-up before the fight (`warmShaders`, also pre-fills the zombie pool), bullet holes = one InstancedMesh, adaptive sprite/particle budgets (`fxSlow`), far pickups not drawn, merged MG nest + pickup models, ~30 % fewer zombie triangles on phones.
 - 2026-12-01 · Claude · Fix: FLIPSIDE banners no longer show 一二三 numerals (looked like a broken countdown next to "3 2 1").

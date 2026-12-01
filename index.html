@@ -93,6 +93,8 @@
       border-radius: 8px; background: #1e293b; border: 1px solid #475569; box-shadow: 0 3px 0 #0f172a;
       font-weight: 800; font-size: 11px; color: #f8fafc;
     }
+    /* Shootout desktop pause/start menu: big, readable keycaps (beats .so-flip .keycap) */
+    .pause-keys .keycap, .so-flip .pause-keys .keycap { font-size: 15px; height: 34px; min-width: 38px; padding: 0 11px; }
     .glass { background: rgba(8, 12, 30, 0.72); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
     /* ---- lobby glow-up ---- */
     .game-title.alt {
@@ -13294,10 +13296,10 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       {/* desktop: start / pause menu (the mouse is free here) */}
       {!IS_TOUCH && !hud.locked && !results && (
         <div className="absolute inset-0 z-30 bg-slate-950/70 flex items-center justify-center pointer-events-auto cursor-default p-4">
-          <div className="glass border border-slate-600 rounded-3xl p-6 text-center w-[min(92vw,470px)] max-h-[92dvh] overflow-y-auto">
-            <div className="font-game text-3xl text-white">{hud.started ? 'PAUSED' : 'NGMI SHOOTOUT'}</div>
-            <div className="text-slate-300 text-sm mt-1">{hud.peers > 1 ? 'Online match — it keeps running while you are paused' : hud.started ? 'Game paused · bots are frozen' : variant === 'zombie' ? (zmode === 'incoming' ? '🚨 INCOMING · endless waves, boss every 5th' : '👹 BOSS RAID · 10 waves · Rug Lord on wave 5 and 10') : `Free-for-all · first to ${KILL_TARGET} · 3 minutes`}</div>
-            <div className="flex flex-col gap-2 mt-4">
+          <div className="glass border border-slate-600 rounded-3xl p-6 md:p-8 text-center w-[min(94vw,1000px)] max-h-[94dvh] overflow-y-auto pause-menu">
+            <div className="font-game text-4xl md:text-5xl text-white">{hud.started ? 'PAUSED' : 'NGMI SHOOTOUT'}</div>
+            <div className="text-slate-200 text-base md:text-lg font-semibold mt-2">{hud.peers > 1 ? 'Online match — it keeps running while you are paused' : hud.started ? 'Game paused · bots are frozen' : variant === 'zombie' ? (zmode === 'incoming' ? '🚨 INCOMING · endless waves, boss every 5th' : zmode === 'extract' ? '🚁 LAST CHOPPER OUT · survive 7 minutes, then reach the chopper' : '👹 BOSS RAID · 10 waves · Rug Lord on wave 5 and 10') : `Free-for-all · first to ${KILL_TARGET} · 3 minutes`}</div>
+            <div className="flex flex-col gap-3 mt-5 max-w-[720px] mx-auto w-full">
               <button
                 onClick={() => {
                   sfx.unlock();
@@ -13309,17 +13311,17 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
                     } catch (e) {}
                   }
                 }}
-                className="play-btn py-3 rounded-2xl font-game text-xl text-slate-950 cursor-pointer"
+                className="play-btn py-4 rounded-2xl font-game text-2xl md:text-3xl text-slate-950 cursor-pointer"
               >
                 ▶ {hud.started ? 'RESUME' : 'PLAY'}
               </button>
-              <div className="grid grid-cols-2 gap-2">
-                <button onClick={() => { const m = !muted; sfx.setMuted(m); setMutedS(m); }} className="py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 font-black text-sm cursor-pointer">{muted ? '🔇 UNMUTE' : '🔊 MUTE'}</button>
-                <button onClick={onExit} className="py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 font-black text-sm cursor-pointer">🏠 BACK TO LOBBY</button>
+              <div className="grid grid-cols-2 gap-3">
+                <button onClick={() => { const m = !muted; sfx.setMuted(m); setMutedS(m); }} className="py-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 font-black text-base md:text-lg cursor-pointer">{muted ? '🔇 UNMUTE' : '🔊 MUTE'}</button>
+                <button onClick={onExit} className="py-3.5 rounded-xl bg-rose-600 hover:bg-rose-500 font-black text-base md:text-lg cursor-pointer">🏠 BACK TO LOBBY</button>
               </div>
-              <button onClick={() => setShowClips(true)} className="py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-rose-400/40 font-black text-sm cursor-pointer">🎬 MY CLIPS{allClips.length ? ` · ${allClips.length}` : ''}</button>
+              <button onClick={() => setShowClips(true)} className="py-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-rose-400/40 font-black text-base md:text-lg cursor-pointer">🎬 MY CLIPS{allClips.length ? ` · ${allClips.length}` : ''}</button>
             </div>
-            <div className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-left text-[12px] mt-4 text-slate-200">
+            <div className="pause-keys grid grid-cols-[auto_1fr] lg:grid-cols-[auto_1fr_auto_1fr] items-center gap-x-4 gap-y-3 text-left text-[16px] md:text-[17px] leading-snug mt-6 text-slate-100">
               <span className="flex gap-1"><span className="keycap">W</span><span className="keycap">A</span><span className="keycap">S</span><span className="keycap">D</span></span><span>Move · <span className="keycap">SHIFT</span> sprint</span>
               <span className="keycap">MOUSE</span><span>Aim · left click shoot · <b>right click SHOVE</b> · hold Z to aim down sights · 6 = hand weapon</span>
               <span className="keycap">WHEEL</span><span>Switch weapon (or <span className="keycap">1</span>–<span className="keycap">5</span>, <span className="keycap">Q</span> last gun)</span>
@@ -13331,7 +13333,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
                 <span className="keycap">H</span><span>Throw a medkit ➕ at a teammate (or instant self-heal)</span>
                 <span className="keycap">T</span><span>Shout "ON ME!" · bots regroup on you</span>
                 <span className="keycap">HOLD 🖱️</span><span>Hold left click next to a downed teammate to revive</span>
-                <span className="text-base">🪜</span><span>Walk into a yellow ladder to climb onto the roof</span>
+                <span className="text-2xl text-center">🪜</span><span>Walk into a yellow ladder to climb onto the roof</span>
               </>)}
               <span className="keycap">V</span><span>Dance 💃 · heals +15 HP/s up to 100</span>
               <span className="keycap">TAB</span><span>Scoreboard</span>
@@ -13339,8 +13341,8 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
               {variant === 'zombie' && (<><span className="keycap">B</span><span>📞 Call the office · dynamite run on where you aim (60 s cooldown)</span></>)}
               <span className="keycap">C</span><span>🎬 Save a clip of the last 30–60 s (multi-kills save one automatically)</span>
             </div>
-            <div className="mt-4 text-left">
-              <div className="flex justify-between text-xs font-bold text-slate-300"><span>Mouse sensitivity</span><span>{sensUi.toFixed(1)}×</span></div>
+            <div className="mt-6 text-left max-w-[720px] mx-auto">
+              <div className="flex justify-between text-base md:text-lg font-bold text-slate-100 mb-1"><span>Mouse sensitivity</span><span>{sensUi.toFixed(1)}×</span></div>
               <input
                 type="range" min="0.3" max="2.5" step="0.1" value={sensUi}
                 onChange={e => {
@@ -13349,19 +13351,19 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
                   setSensUi(v);
                   saveProfile({ ...loadProfile(), sens: v });
                 }}
-                className="w-full accent-emerald-400"
+                className="w-full h-3 accent-emerald-400 cursor-pointer"
               />
             </div>
             {variant === 'zombie' && (
               <button
                 onClick={() => { const v = !voiceRef.current; voiceRef.current = v; setVoiceUi(v); saveProfile({ ...loadProfile(), squadVoice: v }); if (!v && window.speechSynthesis) window.speechSynthesis.cancel(); }}
-                className="w-full mt-3 flex items-center justify-between px-3 py-2 rounded-xl bg-slate-900/80 border border-slate-700 cursor-pointer"
+                className="w-full max-w-[720px] mx-auto mt-4 flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-slate-900/80 border border-slate-700 cursor-pointer"
               >
-                <span className="text-left text-sm font-black text-white">🗣️ Squad voices <span className="block text-[11px] font-semibold text-slate-400">Teammates yell "Reloading!", "Help me!", "Horde incoming!"</span></span>
-                <span className={`w-12 h-7 rounded-full relative transition ${voiceUi ? 'bg-emerald-400' : 'bg-slate-600'}`}><span className={`absolute top-1 w-5 h-5 rounded-full bg-white transition-all ${voiceUi ? 'left-6' : 'left-1'}`} /></span>
+                <span className="text-left text-base md:text-lg font-black text-white">🗣️ Squad voices <span className="block text-sm md:text-base font-semibold text-slate-300">Teammates yell "Reloading!", "Help me!", "Horde incoming!"</span></span>
+                <span className={`shrink-0 w-12 h-7 rounded-full relative transition ${voiceUi ? 'bg-emerald-400' : 'bg-slate-600'}`}><span className={`absolute top-1 w-5 h-5 rounded-full bg-white transition-all ${voiceUi ? 'left-6' : 'left-1'}`} /></span>
               </button>
             )}
-            <div className="text-[11px] text-slate-400 mt-3">Press <span className="keycap">ESC</span> any time to pause and free your mouse</div>
+            <div className="pause-keys text-sm md:text-base text-slate-300 mt-4">Press <span className="keycap">ESC</span> any time to pause and free your mouse</div>
           </div>
         </div>
       )}
