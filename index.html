@@ -4825,42 +4825,76 @@ function buildGunModelFresh(key, view, dual = false) {
     part(0.06, 0.06, 0.6, 0, 0.03, -0.55, accent);
     part(0.09, 0.08, 0.22, 0, -0.06, -0.45, body);
   } else if (key === 'mgl' && !IS_TOUCH) {
-    // 2026-12-02 (laptop): modelled on the Milkor MGL the owner sent — skeleton stock with lightening holes, pistol grip +
-    // trigger guard, big fluted 6-round cylinder between two plates, long barrel in a quad-rail handguard, vertical
-    // foregrip, red-dot sight on a raised rail
-    const od = mat(0x2f3428, { roughness: 0.6, metalness: 0.35 }), od2 = mat(0x3a4030, { roughness: 0.65, metalness: 0.3 });
-    const blk = mat(0x15171a, { roughness: 0.5, metalness: 0.5 });
-    const cylZ = (r, len, m, x, y, z, seg = 14) => { const o = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, seg), m); o.rotation.x = Math.PI / 2; o.position.set(x, y, z); g.add(o); return o; };
-    // stock: tube + skeleton plate + butt pad
-    cylZ(0.035, 0.3, od, 0, 0.0, 0.3);
-    part(0.04, 0.16, 0.24, 0, -0.08, 0.36, od);
-    for (let i = 0; i < 4; i++) part(0.045, 0.03, 0.03, 0, -0.06 - (i % 2) * 0.05, 0.28 + Math.floor(i / 2) * 0.09, blk);
-    part(0.07, 0.24, 0.05, 0, -0.06, 0.49, blk);
-    // receiver + pistol grip + trigger guard
-    part(0.1, 0.1, 0.22, 0, 0.0, 0.08, od2);
-    part(0.055, 0.17, 0.08, 0, -0.14, 0.1, blk).rotation.x = -0.32;
-    part(0.02, 0.02, 0.12, 0, -0.1, 0.0, blk);
-    // the cylinder: front + rear plates, a fat fluted drum with 6 chamber mouths
-    part(0.22, 0.22, 0.02, 0, -0.04, -0.07, od2);
-    part(0.22, 0.22, 0.02, 0, -0.04, -0.41, od2);
-    cylZ(0.16, 0.32, od, 0, -0.06, -0.24, 18);
+    // 2026-12-10 (laptop): redrawn from the owner's Nano Banana GL-6 concept (Gemini Neon's plan) — chunky worn
+    // olive-drab frame with bare-steel edges, heavy fluted 6-shot drum with brass 40 mm rims showing, armoured top
+    // bridge, slotted barrel shroud, stepped top rail and a hooded red-dot with a ruby lens ring, padded stock
+    const od = mat(0x56683f, { roughness: 0.7, metalness: 0.2 }), od2 = mat(0x45553a, { roughness: 0.75, metalness: 0.2 });
+    const odD = mat(0x34402b, { roughness: 0.8, metalness: 0.15 });
+    const wear = mat(0x8b929a, { roughness: 0.35, metalness: 0.85 });
+    const blk = mat(0x1b1d21, { roughness: 0.55, metalness: 0.45 });
+    const brass = mat(0xc9a24b, { roughness: 0.3, metalness: 0.9 });
+    const ruby = mat(0x6e1414, { roughness: 0.3, metalness: 0.5 });
+    const cylZ = (r, len, m, x, y, z, seg = 14, r2 = r) => { const o = new THREE.Mesh(new THREE.CylinderGeometry(r, r2, len, seg), m); o.rotation.x = Math.PI / 2; o.position.set(x, y, z); g.add(o); return o; };
+    // stock: steel buffer tube, olive stock body with a padded cheek-piece, black butt pad
+    cylZ(0.032, 0.32, wear, 0, 0.0, 0.3);
+    part(0.075, 0.15, 0.26, 0, -0.05, 0.36, od);
+    part(0.085, 0.05, 0.2, 0, 0.045, 0.36, odD);
+    part(0.09, 0.22, 0.05, 0, -0.05, 0.5, blk);
+    [-1, 1].forEach(sd => part(0.012, 0.012, 0.26, sd * 0.038, 0.069, 0.36, wear));
+    // receiver: chunky olive block, worn steel strips on the top bevels, rivets, pistol grip + trigger guard
+    part(0.13, 0.12, 0.24, 0, 0.0, 0.08, od2);
+    [-1, 1].forEach(sd => part(0.014, 0.014, 0.24, sd * 0.064, 0.058, 0.08, wear));
+    [[-0.068, 0.02], [0.068, 0.02], [-0.068, 0.14], [0.068, 0.14]].forEach(([rx, rz]) => cylZ(0.009, 0.012, wear, rx, 0.02, rz, 6).rotation.set(0, 0, Math.PI / 2));
+    part(0.06, 0.18, 0.085, 0, -0.15, 0.1, blk).rotation.x = -0.32;
+    part(0.02, 0.02, 0.13, 0, -0.1, 0.0, blk);
+    part(0.02, 0.045, 0.02, 0, -0.07, 0.03, wear);
+    // the drum: rear plate cut away so the brass rims show, a solid front plate, 6 deep flutes
+    part(0.26, 0.26, 0.03, 0, -0.06, -0.42, od2);
+    [[-1, 0], [1, 0], [0, -1], [0, 1]].forEach(([ex, ey]) => part(ex ? 0.012 : 0.26, ey ? 0.012 : 0.26, 0.032, ex * 0.129, -0.06 + ey * 0.129, -0.42, wear));
+    cylZ(0.17, 0.3, od, 0, -0.06, -0.255, 18);
     for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2;
-      cylZ(0.045, 0.33, blk, Math.cos(a) * 0.1, -0.06 + Math.sin(a) * 0.1, -0.24, 8);
+      const a = (i / 6) * Math.PI * 2 + Math.PI / 6;
+      const fl = part(0.03, 0.05, 0.27, Math.cos(a) * 0.163, -0.06 + Math.sin(a) * 0.163, -0.255, odD);
+      fl.rotation.z = a;
+      const ca = (i / 6) * Math.PI * 2;
+      cylZ(0.046, 0.014, brass, Math.cos(ca) * 0.1, -0.06 + Math.sin(ca) * 0.1, -0.1, 12);
+      cylZ(0.026, 0.016, blk, Math.cos(ca) * 0.1, -0.06 + Math.sin(ca) * 0.1, -0.098, 8);
     }
-    // barrel, quad-rail handguard, muzzle
-    cylZ(0.05, 0.5, od, 0, 0.07, -0.6);
-    part(0.13, 0.13, 0.3, 0, 0.07, -0.58, od2);
-    for (let i = 0; i < 6; i++) { part(0.15, 0.015, 0.025, 0, 0.145, -0.47 - i * 0.045, blk); part(0.015, 0.15, 0.025, 0.075, 0.07, -0.47 - i * 0.045, blk); part(0.015, 0.15, 0.025, -0.075, 0.07, -0.47 - i * 0.045, blk); }
-    cylZ(0.058, 0.08, blk, 0, 0.07, -0.86);
+    cylZ(0.04, 0.33, wear, 0, -0.06, -0.255, 10);
+    // armoured top bridge + hinge block over the drum
+    part(0.1, 0.06, 0.36, 0, 0.125, -0.255, od2);
+    [-1, 1].forEach(sd => part(0.012, 0.012, 0.36, sd * 0.05, 0.153, -0.255, wear));
+    part(0.12, 0.07, 0.06, 0, 0.1, -0.08, odD);
+    // barrel in a slotted shroud, steel muzzle
+    cylZ(0.05, 0.46, od, 0, 0.07, -0.66);
+    part(0.13, 0.13, 0.3, 0, 0.07, -0.6, od2);
+    [-1, 1].forEach(sd => part(0.012, 0.012, 0.3, sd * 0.064, 0.133, -0.6, wear));
+    for (let i = 0; i < 5; i++) { part(0.14, 0.04, 0.03, 0, 0.07, -0.49 - i * 0.055, blk); }
+    cylZ(0.062, 0.1, wear, 0, 0.07, -0.86, 14);
+    cylZ(0.045, 0.105, blk, 0, 0.07, -0.86, 12);
     // vertical foregrip
-    part(0.05, 0.17, 0.06, 0, -0.06, -0.6, blk);
-    // top rail + red-dot sight
-    part(0.06, 0.03, 0.42, 0, 0.17, -0.2, blk);
-    cylZ(0.04, 0.13, blk, 0, 0.24, -0.16, 12);
-    part(0.05, 0.05, 0.05, 0, 0.2, -0.16, blk);
-    const dot = new THREE.Mesh(new THREE.SphereGeometry(0.012, 6, 6), new THREE.MeshBasicMaterial({ color: 0xff2020 }));
-    dot.position.set(0, 0.24, -0.1);
+    part(0.05, 0.17, 0.06, 0, -0.06, -0.62, blk);
+    // stepped top rail with teeth
+    part(0.07, 0.025, 0.46, 0, 0.17, -0.25, blk);
+    for (let i = 0; i < 10; i++) part(0.074, 0.014, 0.018, 0, 0.188, -0.06 - i * 0.04, blk);
+    // hooded reflex sight: mount block, open tube with top + side caps, ruby lens ring, glowing dot
+    part(0.06, 0.05, 0.09, 0, 0.205, -0.17, blk);
+    const hood = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, 0.15, 16, 1, true), od);
+    hood.material = hood.material.clone();
+    hood.material.side = THREE.DoubleSide;
+    hood.rotation.x = Math.PI / 2;
+    hood.position.set(0, 0.27, -0.17);
+    g.add(hood);
+    cylZ(0.016, 0.03, odD, 0, 0.33, -0.17, 8).rotation.set(0, 0, 0);
+    cylZ(0.016, 0.03, odD, 0.065, 0.27, -0.17, 8).rotation.set(0, 0, Math.PI / 2);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.05, 0.005, 6, 20), ruby);
+    ring.position.set(0, 0.27, -0.098);
+    g.add(ring);
+    const lens = new THREE.Mesh(new THREE.CircleGeometry(0.04, 16), new THREE.MeshBasicMaterial({ color: 0x5a1010, transparent: true, opacity: 0.45, depthWrite: false }));
+    lens.position.set(0, 0.27, -0.2);
+    g.add(lens);
+    const dot = new THREE.Mesh(new THREE.SphereGeometry(0.011, 8, 8), new THREE.MeshBasicMaterial({ color: 0xff2a2a }));
+    dot.position.set(0, 0.27, -0.205);
     g.add(dot);
   } else if (key === 'mgl') {
     // 6-shot revolver grenade launcher: fat drum, short wide barrel, folding stock, foregrip
@@ -4999,9 +5033,15 @@ function buildGunModelFresh(key, view, dual = false) {
     part(0.02, 0.07, 0.03, 0, 0.05, -0.8, steel); // front sight post
     part(0.045, 0.02, 0.06, 0, 0.1, -0.2, steelL); // rear sight
     part(0.07, 0.11, 0.3, 0, -0.04, 0.33, gold ? goldMat : wood).rotation.x = 0.1; // stock
+    if (!IS_TOUCH && !gold) {
+      // 2026-12-10 laptop detail: stamped dust-cover ribs, handguard grooves, ribbed banana mag
+      for (let i = 0; i < 5; i++) part(0.062, 0.006, 0.01, 0, 0.089, 0.1 - i * 0.06, steelL);
+      [-1, 1].forEach(sd => [-0.03, -0.055].forEach(gy => part(0.004, 0.008, 0.26, sd * 0.031, gy, -0.4, woodD)));
+    }
     part(0.075, 0.15, 0.03, 0, -0.07, 0.49, gold ? ebony : steel); // buttplate
     const magM = gold ? ebony : mat(0x24262b, { metalness: 0.6, roughness: 0.5 });
     [[-0.11, -0.04, 0.12], [-0.19, -0.075, 0.26], [-0.26, -0.12, 0.42]].forEach(([y, z, r]) => { part(0.062, 0.12, 0.1, 0, y, z - 0.07, magM).rotation.x = r; }); // curved banana mag
+    if (!IS_TOUCH && !gold) [[-0.11, -0.04, 0.12], [-0.19, -0.075, 0.26], [-0.26, -0.12, 0.42]].forEach(([y, z, r]) => { part(0.068, 0.014, 0.104, 0, y, z - 0.07, steelL).rotation.x = r; });
     part(0.05, 0.14, 0.07, 0, -0.1, 0.12, woodD).rotation.x = -0.35; // pistol grip
     part(0.02, 0.05, 0.05, 0, -0.065, -0.02, steel); // trigger guard
   } else {
@@ -5024,7 +5064,7 @@ function buildGunModelFresh(key, view, dual = false) {
   g.add(muzzle);
   g.userData.muzzle = muzzle;
   if (g.userData.melee) g.rotation.set(0.8, 0.22, key === 'knife' || key === 'machete' || key === 'katana' ? 1.2 : key === 'axe' ? -1.25 : 0);
-  g.userData.sightY = key === 'revolver' ? 0.07 : key === 'flamer' ? 0.1 : key === 'pistol' ? 0.03 : key === 'shotgun' ? 0.04 : key === 'sniper' ? 0.12 : key === 'ak' || key === 'golden' || key === 'rpg' ? 0.1 : key === 'gatling' ? 0.3 : key === 'mgl' ? 0.16 : key === 'auto12' ? 0.14 : 0.165;
+  g.userData.sightY = key === 'revolver' ? 0.07 : key === 'flamer' ? 0.1 : key === 'pistol' ? 0.03 : key === 'shotgun' ? 0.04 : key === 'sniper' ? 0.12 : key === 'ak' || key === 'golden' || key === 'rpg' ? 0.1 : key === 'gatling' ? 0.3 : key === 'mgl' ? (IS_TOUCH ? 0.16 : 0.27) : key === 'auto12' ? 0.14 : 0.165;
   mergeStaticParts(g);
   return g;
 }
@@ -5064,6 +5104,9 @@ const scaleUV = (geo, su, sv) => {
 
 function buildShootoutMap(scene, cinematic, zmap = false, venue = 'town') {
   const V = cleanVenue(venue), TOWN = V === 'town';
+  // 2026-12-10 laptop art detail (Gemini Neon's Nano Banana plan): only laptop zombie maps get the extra trim,
+  // so phones keep their triangle counts and pickup indices
+  const DET = zmap && !IS_TOUCH;
   const colliders = [], solids = [];
   const rooms = [], portals = [], ladders = [];
   const edgeMat = new THREE.LineBasicMaterial({ color: 0x15141c, transparent: true, opacity: 0.55 });
@@ -5113,6 +5156,13 @@ function buildShootoutMap(scene, cinematic, zmap = false, venue = 'town') {
   const plinthMat = surf('block', 0x7d7972);
   const pipeMat = new THREE.MeshStandardMaterial({ color: 0x55595d, roughness: 0.5, metalness: 0.5 });
   const sillMat = surf('block', 0xd2cec6);
+  const trimMat = new THREE.MeshStandardMaterial({ color: 0x24232c, roughness: 0.8 });
+  const signFrameMat = new THREE.MeshStandardMaterial({ color: 0x1c1b21, roughness: 0.7 });
+  const pilasterMat = surf('block', 0xd8d0c2);
+  const canopyMat = new THREE.MeshStandardMaterial({ color: 0x2f3542, roughness: 0.7 });
+  const doorLampMat = new THREE.MeshBasicMaterial({ color: 0xffe2a8 });
+  doorLampMat.userData.noFlip = true;
+  doorLampMat.userData.noInk = true;
   const box = (x, z, w, h, d, color, o = {}) => {
     const y0 = o.y || 0;
     const geo = new THREE.BoxGeometry(w, h, d);
@@ -5131,7 +5181,7 @@ function buildShootoutMap(scene, cinematic, zmap = false, venue = 'town') {
     if (!o.noCollide) {
       colliders.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2, bottom: y0, top: y0 + h });
       solids.push(m);
-    } else if (w < 24 && d < 24 && h > 0.2 && y0 < 30) {
+    } else if (!o.noDeco && w < 24 && d < 24 && h > 0.2 && y0 < 30) {
       // decoration you can walk through (roof AC units, vents, parapet coping, awnings): kept as boxes so things
       // placed in the world (the MG nest) don't end up half inside them
       (colliders.deco || (colliders.deco = [])).push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2, bottom: y0, top: y0 + h });
@@ -5151,6 +5201,35 @@ function buildShootoutMap(scene, cinematic, zmap = false, venue = 'town') {
     const m = new THREE.MeshStandardMaterial({ map: createLabelTexture(text, bg, fg, cw, ch, Math.round(fs)), roughness: 0.7 });
     m.userData.noFlip = true;
     return m;
+  };
+  // container end frames + locking rods, crate frame rails + cross braces (laptop, Gemini Neon's plan)
+  const contFrameMat = new THREE.MeshStandardMaterial({ color: 0x2c2b31, roughness: 0.6, metalness: 0.3 });
+  const rodMat = new THREE.MeshStandardMaterial({ color: 0x55595d, roughness: 0.45, metalness: 0.6 });
+  const contTrim = (x, z, y, w, h, d) => {
+    if (!DET) return;
+    const lx = w > d, L2 = (lx ? w : d) / 2, C = lx ? d : w;
+    const bb = (cx, cz, along, hh, cy) => box(cx, cz, lx ? 0.18 : along, hh, lx ? along : 0.18, 0, { mat: contFrameMat, y: cy, noCollide: true, noDeco: true });
+    [-1, 1].forEach(e => {
+      const ex = lx ? x + e * (L2 - 0.08) : x, ez = lx ? z : z + e * (L2 - 0.08);
+      bb(ex, ez, C + 0.08, 0.18, y + h - 0.14);
+      bb(ex, ez, C + 0.08, 0.18, y + 0.02);
+      [-1, 1].forEach(sd => bb(lx ? ex : ex + sd * C / 2, lx ? ez + sd * C / 2 : ez, 0.18, h - 0.04, y + 0.02));
+    });
+    [-0.8, -0.32, 0.32, 0.8].forEach(off => box(lx ? x + L2 + 0.05 : x + off, lx ? z + off : z + L2 + 0.05, 0.07, h - 0.5, 0.07, 0, { mat: rodMat, y: y + 0.25, noCollide: true, noDeco: true }));
+  };
+  const crateTrimMat = surf('wood', 0x9a6a3e, 0.85);
+  const crateTrim = (x, z, y, sz) => {
+    if (!DET) return;
+    const hs = sz / 2;
+    [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([ox, oz]) => box(x + ox * (hs - 0.08), z + oz * (hs - 0.08), 0.22, sz - 0.06, 0.22, 0, { mat: crateTrimMat, y: y + 0.03, noCollide: true, noDeco: true }));
+    box(x, z, sz + 0.06, 0.2, sz + 0.06, 0, { mat: crateTrimMat, y: y + sz - 0.24, noCollide: true, noDeco: true });
+    box(x, z, sz + 0.06, 0.2, sz + 0.06, 0, { mat: crateTrimMat, y: y + 0.04, noCollide: true, noDeco: true });
+    const dl = (sz - 0.3) * 1.3;
+    [['z', 1], ['z', -1], ['x', 1], ['x', -1]].forEach(([ax, sg], i) => {
+      const b = ax === 'z' ? box(x, z + sg * (hs + 0.03), dl, 0.18, 0.06, 0, { mat: crateTrimMat, y: y + hs - 0.09, noCollide: true, noDeco: true })
+        : box(x + sg * (hs + 0.03), z, 0.06, 0.18, dl, 0, { mat: crateTrimMat, y: y + hs - 0.09, noCollide: true, noDeco: true });
+      b.rotation[ax === 'z' ? 'z' : 'x'] = (i % 2 ? -1 : 1) * 0.78;
+    });
   };
   // faces: 'z+' front points to +z, etc.
   const ROT = { 'z+': 0, 'z-': Math.PI, 'x+': Math.PI / 2, 'x-': -Math.PI / 2 };
@@ -5176,6 +5255,38 @@ function buildShootoutMap(scene, cinematic, zmap = false, venue = 'town') {
     const [nx, nz] = FACE_N[face];
     box(px + nx * 0.08, pz + nz * 0.08, alongX ? ww + 0.3 : 0.2, 0.1, alongX ? 0.2 : ww + 0.3, 0, { mat: sillMat, y: py - wh / 2 - 0.1, noCollide: true });
     box(px + nx * 0.03, pz + nz * 0.03, alongX ? ww + 0.2 : 0.08, 0.14, alongX ? 0.08 : ww + 0.2, 0, { mat: sillMat, y: py + wh / 2, noCollide: true });
+    if (DET) {
+      // recessed dark frame + cross mullions (laptop)
+      const bar = (along, cy, len, hh, t = 0.08) => box(px + nx * 0.05 + (alongX ? along : 0), pz + nz * 0.05 + (alongX ? 0 : along), alongX ? len : t, hh, alongX ? t : len, 0, { mat: trimMat, y: cy - hh / 2, noCollide: true, noDeco: true });
+      bar(0, py + wh / 2 - 0.04, ww + 0.08, 0.09);
+      bar(0, py - wh / 2 + 0.04, ww + 0.08, 0.09);
+      bar(-ww / 2, py, 0.09, wh);
+      bar(ww / 2, py, 0.09, wh);
+      bar(0, py, 0.06, wh, 0.06);
+      bar(0, py, ww, 0.06, 0.06);
+    }
+  };
+  // framed sign board: dark frame with a bold border, the sign face sits proud of it (laptop)
+  const signFrame = (face, sx, sy, sz, sw, sh) => {
+    if (!DET) return 0;
+    const alongX = face === 'z+' || face === 'z-';
+    const [nx, nz] = FACE_N[face];
+    box(sx + nx * 0.1, sz + nz * 0.1, alongX ? sw + 0.36 : 0.16, sh + 0.36, alongX ? 0.16 : sw + 0.36, 0, { mat: signFrameMat, y: sy - sh / 2 - 0.18, noCollide: true, noDeco: true });
+    box(sx + nx * 0.24, sz + nz * 0.24, alongX ? sw + 0.5 : 0.36, 0.1, alongX ? 0.36 : sw + 0.5, 0, { mat: trimMat, y: sy - sh / 2 - 0.3, noCollide: true, noDeco: true });
+    return 0.1;
+  };
+  // door frame + a small canopy with a warm lamp over it (laptop)
+  const doorFrame = (face, dx, dz, dw, dh, canopy = true) => {
+    if (!DET) return;
+    const alongX = face === 'z+' || face === 'z-';
+    const [nx, nz] = FACE_N[face];
+    const at = a => alongX ? [dx + a, dz + nz * 0.08] : [dx + nx * 0.08, dz + a];
+    [-1, 1].forEach(sd => { const [jx, jz] = at(sd * (dw / 2 + 0.1)); box(jx, jz, alongX ? 0.2 : 0.16, dh + 0.1, alongX ? 0.16 : 0.2, 0, { mat: trimMat, noCollide: true, noDeco: true }); });
+    const [hx, hz] = at(0);
+    box(hx, hz, alongX ? dw + 0.4 : 0.16, 0.2, alongX ? 0.16 : dw + 0.4, 0, { mat: trimMat, y: dh, noCollide: true, noDeco: true });
+    if (!canopy) return;
+    box(dx + nx * 0.55, dz + nz * 0.55, alongX ? dw + 0.8 : 1.1, 0.1, alongX ? 1.1 : dw + 0.8, 0, { mat: canopyMat, y: dh + 0.35, noCollide: true, noDeco: true });
+    box(dx + nx * 0.5, dz + nz * 0.5, alongX ? 0.5 : 0.3, 0.08, alongX ? 0.3 : 0.5, 0, { mat: doorLampMat, y: dh + 0.27, noCollide: true, noDeco: true });
   };
   const ladClear = {}; // label → face that gets a roof ladder on a solid building (zombie venues)
   const building = (x, z, w, h, d, color, roof, label, face, signBg, signFg, muralFace = null) => {
@@ -5201,8 +5312,21 @@ function buildShootoutMap(scene, cinematic, zmap = false, venue = 'town') {
     const [dx, dz] = faceOffset(face, x, z, w, d, 0, 0.09);
     plane(2.4, 3.2, doorMat, dx, 1.6, dz, ROT[face]);
     const sw = Math.min(span * 0.8, label.length * 1.1 + 2);
-    const [sx, sz] = faceOffset(face, x, z, w, d, 0, 0.06);
+    const [sx, sz] = faceOffset(face, x, z, w, d, 0, DET ? 0.2 : 0.06);
     plane(sw, 1.6, signMat(label, signBg, signFg, sw, 1.6), sx, h - 1.1, sz, ROT[face]);
+    if (DET) {
+      const [wx, wz] = faceOffset(face, x, z, w, d, 0, 0);
+      signFrame(face, wx, h - 1.1, wz, sw, 1.6);
+      doorFrame(face, wx, wz, 2.4, 3.2, false);
+      const [lx, lz] = faceOffset(face, x, z, w, d, 0, 0.45);
+      box(lx, lz, face === 'z+' || face === 'z-' ? 0.5 : 0.3, 0.08, face === 'z+' || face === 'z-' ? 0.3 : 0.5, 0, { mat: doorLampMat, y: 3.28, noCollide: true, noDeco: true });
+      // corner pilasters, a darker trim band under the coping, chunky rooftop ducting
+      [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([ox, oz]) => box(x + ox * (w / 2), z + oz * (d / 2), 0.5, h, 0.5, 0, { mat: pilasterMat, noCollide: true, noDeco: true }));
+      box(x, z, w + 0.34, 0.22, d + 0.34, 0, { mat: trimMat, y: h - 0.36, noCollide: true, noDeco: true });
+      box(x - w * 0.22 + 2.2, z - d * 0.2, 2.6, 0.5, 0.55, 0, { mat: surf('metal', 0x9aa0a6, 0.5, 0.4), y: h + 0.5, noCollide: true });
+      box(x - w * 0.22 + 3.4, z - d * 0.2, 0.55, 1.1, 0.55, 0, { mat: surf('metal', 0x9aa0a6, 0.5, 0.4), y: h + 0.45, noCollide: true });
+      box(x - w * 0.22 + 3.4, z - d * 0.2, 0.8, 0.12, 0.8, 0, { mat: trimMat, y: h + 1.55, noCollide: true });
+    }
     const [ax, az] = faceOffset(face, x, z, w, d, 0, 0.9);
     const awnC = muteHex(roof, 0.45, 0.95);
     const awn = face === 'z+' || face === 'z-' ? box(ax, az, 4.2, 0.12, 1.8, awnC, { y: 3.4, noCollide: true }) : box(ax, az, 1.8, 0.12, 4.2, awnC, { y: 3.4, noCollide: true });
@@ -5452,7 +5576,17 @@ function buildShootoutMap(scene, cinematic, zmap = false, venue = 'town') {
       const [nx, nz] = FACE_N[dd.side];
       const fx = nx ? (nx > 0 ? maxX + 0.05 : minX - 0.05) : x + dd.at, fz = nz ? (nz > 0 ? maxZ + 0.05 : minZ - 0.05) : z + dd.at;
       const sw = Math.min(10, label.length * 0.75 + 1.6);
-      plane(sw, 1.1, signMat(label, o.signBg || '#0f172a', o.signFg || '#fde68a', sw, 1.1), fx, LINTEL + 0.75, fz, ROT[dd.side]);
+      plane(sw, 1.1, signMat(label, o.signBg || '#0f172a', o.signFg || '#fde68a', sw, 1.1), fx + nx * (DET ? 0.15 : 0), LINTEL + 0.75, fz + nz * (DET ? 0.15 : 0), ROT[dd.side]);
+      signFrame(dd.side, fx - nx * 0.05, LINTEL + 0.75, fz - nz * 0.05, sw, 1.1);
+    }
+    if (DET) {
+      doors.forEach((dd, di) => {
+        const [nx, nz] = FACE_N[dd.side];
+        const fx = nx ? (nx > 0 ? maxX : minX) : x + dd.at, fz = nz ? (nz > 0 ? maxZ : minZ) : z + dd.at;
+        doorFrame(dd.side, fx, fz, DOOR, LINTEL, di > 0);
+      });
+      [[minX, minZ], [maxX, minZ], [minX, maxZ], [maxX, maxZ]].forEach(([px, pz]) => box(px, pz, 0.5, h, 0.5, 0, { mat: pilasterMat, noCollide: true, noDeco: true }));
+      box(x, z, w + 0.3, 0.2, d + 0.3, 0, { mat: trimMat, y: h - 0.34, noCollide: true, noDeco: true });
     }
     if (o.ladder) {
       const [sd, at] = o.ladder;
@@ -5524,7 +5658,7 @@ function buildShootoutMap(scene, cinematic, zmap = false, venue = 'town') {
   const CONT2 = [0x9a4a3a, 0x3f5a7a, 0x4e6b4f, 0xa07a44, 0x7a7e82, 0x8a5a3a, 0xc4912f, 0x233a70].map(c => surf('metal', c, 0.6, 0.35));
   // a shipping container stack: r = 1 turns it 90°, n = how many high
   const container = (x, z, r, n, ci = 0) => {
-    for (let k = 0; k < n; k++) box(x, z, r ? 2.6 : 6, 3, r ? 6 : 2.6, 0, { mat: CONT2[(ci + k * 3) % CONT2.length], y: k * 3 });
+    for (let k = 0; k < n; k++) { box(x, z, r ? 2.6 : 6, 3, r ? 6 : 2.6, 0, { mat: CONT2[(ci + k * 3) % CONT2.length], y: k * 3 }); contTrim(x, z, k * 3, r ? 2.6 : 6, 3, r ? 6 : 2.6); }
   };
 
   // ======== RUG PULL DOCKS: a harbour container yard at the water's edge (water + cargo ship on the -z side) ========
@@ -5769,13 +5903,18 @@ function buildShootoutMap(scene, cinematic, zmap = false, venue = 'town') {
   const CONT = [0x9a4a3a, 0x3f5a7a, 0x4e6b4f, 0xa07a44, 0x7a7e82, 0x8a5a3a].map(c => surf('metal', c, 0.6, 0.35));
   [[-20, -20, 0], [-14, -26, 1], [20, 22, 0], [27, 17, 1], [-22, 20, 0], [19, -27, 1], [-7, 9, 0], [9, -7, 1], [-31, 6, 1], [31, -8, 0], [-4, 31, 0], [4, -31, 0], [-36, -18, 0], [36, 20, 0]].forEach(([x, z, r], i) => {
     box(x, z, r ? 2.6 : 6, 3, r ? 6 : 2.6, 0, { mat: CONT[i % CONT.length] });
+    contTrim(x, z, 0, r ? 2.6 : 6, 3, r ? 6 : 2.6);
   });
   box(-20, -20, 6, 3, 2.6, 0, { mat: CONT[1], y: 3 });
   box(20, 22, 6, 3, 2.6, 0, { mat: CONT[0], y: 3 });
+  contTrim(-20, -20, 3, 6, 3, 2.6);
+  contTrim(20, 22, 3, 6, 3, 2.6);
   const crateMat = surf('wood', 0xe0c8a8, 0.85);
-  [[-11, -11], [11, 11], [11.5, -2.5], [-11.5, 2.5], [-34, -8], [34, 8], [-9, -37], [9, 37], [36, -24], [-36, 26], [-25, -31], [25, 31]].forEach(([x, z]) => box(x, z, 2, 2, 2, 0, { mat: crateMat }));
+  [[-11, -11], [11, 11], [11.5, -2.5], [-11.5, 2.5], [-34, -8], [34, 8], [-9, -37], [9, 37], [36, -24], [-36, 26], [-25, -31], [25, 31]].forEach(([x, z]) => { box(x, z, 2, 2, 2, 0, { mat: crateMat }); crateTrim(x, z, 0, 2); });
   box(-11, -11, 2, 2, 2, 0, { mat: crateMat, y: 2 });
   box(11, 11, 2, 2, 2, 0, { mat: crateMat, y: 2 });
+  crateTrim(-11, -11, 2, 2);
+  crateTrim(11, 11, 2, 2);
   [[0, -14, 8, 0.6], [0, 14, 8, 0.6], [-14, 0, 0.6, 8], [14, 0, 0.6, 8]].forEach(([x, z, w, d]) => box(x, z, w, 1.1, d, 0, { mat: surf('block', 0xc0bcb2) }));
 
   // ---- billboards (set back on sidewalks so posts never sit in traffic lanes) ----
@@ -5790,9 +5929,23 @@ function buildShootoutMap(scene, cinematic, zmap = false, venue = 'town') {
   // ---- lamps ----
   const lamps = TOWN ? [[-6, -20], [6, 20], [-20, 6], [20, -6], [-46, -22], [46, 22]] : vd.lamps;
   if (zmap && TOWN) lamps.push([-60, -34], [60, 34], [-34, 60], [34, -60], [-60, 30], [60, -30], [30, 60], [-30, -60]);
+  const lampPoleMat = new THREE.MeshStandardMaterial({ color: 0x2f3542, roughness: 0.6, metalness: 0.3 });
   lamps.forEach(([x, z]) => {
-    box(x, z, 0.25, 6, 0.25, 0x2f3542, { noEdge: true });
-    box(x + 0.6, z, 1.4, 0.25, 0.5, 0x2f3542, { y: 6, noCollide: true, noEdge: true });
+    if (!DET) {
+      box(x, z, 0.25, 6, 0.25, 0x2f3542, { noEdge: true });
+      box(x + 0.6, z, 1.4, 0.25, 0.5, 0x2f3542, { y: 6, noCollide: true, noEdge: true });
+      return;
+    }
+    // gooseneck street lamp (laptop): tapered pole, a curved neck, an angled hooded head over the bulb at x+1.1
+    box(x, z, 0.25, 5.3, 0.25, 0, { mat: lampPoleMat });
+    box(x, z, 0.5, 0.6, 0.5, 0, { mat: lampPoleMat, noCollide: true, noDeco: true });
+    const neck = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.1, 6, 10, Math.PI / 2), lampPoleMat);
+    neck.rotation.z = Math.PI / 2;
+    neck.position.set(x + 0.55, 5.3, z);
+    scene.add(neck);
+    box(x + 0.75, z, 0.45, 0.18, 0.2, 0, { mat: lampPoleMat, y: 5.76, noCollide: true, noDeco: true });
+    const head = box(x + 1.1, z, 0.9, 0.22, 0.62, 0, { mat: lampPoleMat, y: 5.92, noCollide: true, noDeco: true });
+    head.rotation.z = -0.12;
   });
 
   // ---- outside: trees (classic also gets sphere hills & puffy clouds; FLIPSIDE uses clean poster horizon) ----
