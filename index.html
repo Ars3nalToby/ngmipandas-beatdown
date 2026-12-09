@@ -3854,6 +3854,8 @@ function buildZombieMesh(kind) {
       return m;
     });
   }
+  // 2026-12-09 owner: laptop zombies follow the Nano Banana panda-zombie line-up; phones keep this older build
+  if (!IS_TOUCH) return buildPandaZombie(kind);
   const root = new THREE.Group();
   root.rotation.order = 'YXZ';
   const add = (geo, mat, x, y, z, sx = 1, sy = 1, sz = 1, parent = root) => {
@@ -3986,6 +3988,249 @@ function buildZombieMesh(kind) {
   }
   // limp: one leg drags, one arm hangs
   root.userData = { head, headTilt, arms, legs, limp: Math.random() < 0.4 ? 0.5 + Math.random() * 0.4 : 1, hang: Math.random() < 0.35 ? (Math.random() < 0.5 ? 0 : 1) : -1 };
+  const out = skinZombie(root);
+  out.scale.setScalar(def.s);
+  return out;
+}
+// ---- PANDA ZOMBIES (2026-12-09, laptop only; owner loved the Nano Banana line-up) ----
+// Every zombie is a rugged NGMI panda: white fur head, black round ears, angry teardrop eye patches, glowing eyes,
+// snout + snarl. Outfits follow the concept sheet: WALKER office worker (shirt, tie, glasses), RUNNER hoodie + shorts,
+// BRUTE bouncer (black tee, badge, cargo pants, boots), BLOATER denim overalls + green boils, LEVERAGE BOMBER dynamite
+// harness + detonator, DIAMOND HANDS crystal armour. Same skeleton/hitboxes as the old build (head group at y 1.36,
+// arms built along +z, legs pointing down), so animZombies, hitboxes, corpses and the ink hull work unchanged.
+let pzKit = null;
+const PZ_LOOK = {
+  // top, sleeve, pants, shoes: colours; arm: 'sleeve' | 'fur' | 'white'; leg: 'pants' | 'fur' | 'grey'
+  walker: { top: 0xd6d2c2, sleeve: 0xd6d2c2, pants: 0x2b2f37, shoes: 0x5b3a22, arm: 'sleeve', leg: 'pants', tie: 0x24262c, glasses: true, hem: true },
+  runner: { top: 0x3a3c41, sleeve: 0x3a3c41, pants: 0x2c2f35, arm: 'sleeve', leg: 'grey', hood: true, lean: 0.48, hem: true },
+  brute: { top: 0x1d1f23, sleeve: 0x1d1f23, pants: 0x4b4a38, shoes: 0x141518, arm: 'white', leg: 'pants', badge: true, belt: true, boots: true, headS: 0.8, scar: true },
+  bloater: { top: 0x55534f, pants: 0x4a6d9a, arm: 'fur', leg: 'pants' },
+  bomber: { top: 0xdcd9cf, arm: 'fur', leg: 'fur', bare: true },
+  diamond: { top: 0xdcd9cf, arm: 'fur', leg: 'fur', bare: true }
+};
+function buildPandaZombie(kind) {
+  const K = zombieKit, def = ZOMBIE_KINDS[kind];
+  if (!pzKit) {
+    const std = (color, extra = {}) => { const m = new THREE.MeshStandardMaterial({ color, roughness: 0.9, ...extra }); m.userData.shared = true; return m; };
+    const sh = g => { g.userData.shared = true; return g; };
+    pzKit = {
+      head: sh(new THREE.SphereGeometry(0.42, 14, 10)),
+      ear: sh(new THREE.SphereGeometry(0.13, 8, 6)),
+      patch: sh(new THREE.SphereGeometry(0.13, 9, 7)),
+      muzzle: sh(new THREE.SphereGeometry(0.17, 9, 7)),
+      brow: sh(new THREE.BoxGeometry(0.17, 0.04, 0.06)),
+      fang: sh(new THREE.ConeGeometry(0.026, 0.12, 5)),
+      rim: sh(new THREE.TorusGeometry(0.085, 0.013, 4, 14)),
+      bar: sh(new THREE.BoxGeometry(1, 1, 1)),
+      hood: sh(new THREE.SphereGeometry(0.5, 12, 8)),
+      sleeve: sh(new THREE.CylinderGeometry(0.15, 0.12, 0.46, 10)),
+      boot: sh(new THREE.BoxGeometry(0.26, 0.2, 0.42)),
+      shard: sh(new THREE.ConeGeometry(0.09, 0.42, 5)),
+      white: std(0xdcd9cf),
+      grey: std(0x8d8b85),
+      furB: std(0x27282c),
+      eyeW: (() => { const m = new THREE.MeshBasicMaterial({ color: 0xf3f1e4 }); m.userData.shared = true; return m; })(), // pale dead eyes with a pinprick pupil
+      mats: new Map()
+    };
+  }
+  const P = pzKit, L = PZ_LOOK[kind] || { top: def.shirt, sleeve: def.shirt, pants: 0x2b2f37, arm: 'fur', leg: 'pants', hem: true };
+  const mat = c => { if (!P.mats.has(c)) { const m = new THREE.MeshStandardMaterial({ color: c, roughness: 0.9 }); m.userData.shared = true; P.mats.set(c, m); } return P.mats.get(c); };
+  const root = new THREE.Group();
+  root.rotation.order = 'YXZ';
+  const add = (geo, m, x, y, z, sx = 1, sy = 1, sz = 1, parent = root) => {
+    const o = new THREE.Mesh(geo, m);
+    o.position.set(x, y, z);
+    o.scale.set(sx, sy, sz);
+    parent.add(o);
+    return o;
+  };
+  const w = def.w, rnd = Math.random;
+  const gore = mat(0x4a1010), gash = mat(0x5e2424); // darker, matte stains (bright red read as polka dots)
+  const topM = mat(L.top), pantsM = mat(L.pants || 0x2b2f37);
+  const armM = L.arm === 'white' ? P.white : L.arm === 'sleeve' ? mat(L.sleeve) : P.furB;
+  const legM = L.leg === 'fur' ? P.furB : L.leg === 'grey' ? P.grey : pantsM;
+  // ---------- body ----------
+  if (def.pop) {
+    add(K.body, mat(L.top), 0, 0.7, 0, w, 1.12, w * 0.9); // dark grey fur
+    add(K.body, P.white, 0, 0.84, 0.36, w * 0.74, 0.76, w * 0.58); // pale belly bulging out front
+    add(K.body, pantsM, 0, 0.42, 0.02, w * 1.03, 0.6, w * 0.93); // denim overalls over the lower half
+    add(P.bar, pantsM, 0, 0.7, 0.84, 0.62, 0.34, 0.08).rotation.x = -0.45; // bib
+    add(P.bar, mat(0x355178), 0, 0.72, 0.89, 0.22, 0.13, 0.04).rotation.x = -0.45; // bib pocket
+    [-1, 1].forEach(sd => add(P.bar, pantsM, sd * 0.27, 1.0, 0.7, 0.1, 0.62, 0.05).rotation.set(-0.75, 0, sd * 0.15)); // straps over the belly
+    add(K.wound, mat(0x1d2a3d), 0.36, 0.3, 0.6, 1.4, 0.9, 0.4); // torn knee hole
+  } else {
+    const lean = L.lean || 0.28;
+    const torso = add(K.torso, L.bare ? P.white : topM, 0, 0.9, 0.04, w * 1.3, 1, w * 0.95);
+    torso.rotation.x = lean;
+    if (L.bare) add(K.torso, P.furB, 0, 1.08, -0.02, w * 1.42, 0.42, w * 1.05).rotation.x = lean; // panda shoulder band
+    add(K.pelvis, L.bare ? P.furB : pantsM, 0, 0.55, -0.02, w * 1.05, 0.8, w * 0.8);
+    add(K.neck, L.bare ? P.furB : P.white, 0, 1.24, 0.1, 1.2, 1, 1.2).rotation.x = 0.5;
+    if (L.tie) {
+      add(P.bar, P.white, 0, 1.17, 0.28, 0.22, 0.08, 0.06).rotation.x = lean; // collar
+      add(P.bar, mat(L.tie), 0, 0.95, 0.38, 0.08, 0.4, 0.03).rotation.set(lean, 0, 0.12); // loose tie, knot pulled down
+      add(P.bar, mat(L.tie), 0.03, 1.12, 0.32, 0.09, 0.08, 0.05).rotation.x = lean;
+    }
+    if (L.hood) add(P.bar, mat(0x2e3035), 0, 0.72, 0.36, 0.34, 0.14, 0.05).rotation.x = lean; // kangaroo pocket
+    if (L.badge) add(P.bar, mat(0xb8a46a), -0.18 * w, 1.04, 0.33 * w, 0.1, 0.12, 0.03).rotation.x = lean; // security badge
+    if (L.belt) {
+      add(K.pelvis, mat(0x111214), 0, 0.66, 0.0, w * 1.1, 0.18, w * 0.86);
+      add(P.bar, mat(0x9b9a92), 0, 0.66, 0.24 * w, 0.12, 0.08, 0.03); // buckle
+    }
+  }
+  // ---------- head ----------
+  const head = new THREE.Group();
+  head.position.set(0, def.pop ? 1.38 : L.hood ? 1.32 : 1.36, def.pop ? 0.05 : L.hood ? 0.22 : 0.16);
+  root.add(head);
+  const hs = L.headS || 1;
+  const H = (geo, m, x, y, z, sx = 1, sy = 1, sz = 1) => add(geo, m, x * hs, y * hs, z * hs, sx * hs, sy * hs, sz * hs, head);
+  H(P.head, P.white, 0, 0.02, 0, 1.0, 0.95, 0.92); // round panda skull
+  [-1, 1].forEach(sd => {
+    const torn = rnd() < 0.3;
+    H(P.ear, P.furB, sd * 0.3, 0.32, -0.04, torn ? 0.85 : 1.05, torn ? 0.7 : 1.05, 0.6);
+    if (torn) H(K.wound, K.flesh, sd * 0.32, 0.38, 0.0, 0.6, 0.4, 0.4);
+  });
+  [-1, 1].forEach(sd => {
+    H(P.patch, P.furB, sd * 0.155, 0.04, 0.31, 1.2, 1.65, 0.5).rotation.z = sd * 0.55; // angry teardrop patches
+    H(P.brow, P.furB, sd * 0.13, 0.2, 0.35, 1, 1, 1).rotation.z = sd * 0.38; // scowl
+  });
+  const glow = def.boss || def.scream || def.bomb || def.charge ? K.bossEye : def.leap ? K.jumpM : def.spit || def.armored ? K.spitEye : P.eyeW;
+  [-1, 1].forEach(sd => {
+    H(K.eye, glow, sd * 0.15, 0.06, 0.39, 1.6, 1.3, 1); // glowing dead eyes inside the patches
+    if (glow === P.eyeW) H(K.eye, P.furB, sd * 0.15, 0.055, 0.425, 0.45, 0.45, 0.4); // pinprick pupil
+  });
+  H(P.muzzle, P.white, 0, -0.13, 0.31, 1.3, 0.95, 0.92); // snout
+  H(K.patch, P.furB, 0, -0.04, 0.47, 0.75, 0.48, 0.55); // nose
+  // snarl: dark open mouth, gums, top fangs, lower teeth
+  const open = def.scream ? 1.6 : def.spit ? 1.3 : 1;
+  H(K.patch, K.mouth, 0, -0.21, 0.41, 1.25, 0.75 * open, 0.4);
+  H(K.wound, K.flesh, 0, -0.15, 0.41, 1.4, 0.3, 0.4);
+  [-1, 1].forEach(sd => {
+    H(P.fang, K.toothM, sd * 0.075, -0.19, 0.45, 1, 1, 1).rotation.x = Math.PI;
+    H(P.fang, K.toothM, sd * 0.06, -0.27 - 0.03 * open, 0.44, 0.8, 0.8, 0.8);
+  });
+  for (let i = -2; i <= 2; i++) if (rnd() > 0.2) H(K.tooth, K.toothM, i * 0.03, -0.17, 0.455, 0.9, 0.6, 0.9).rotation.x = Math.PI;
+  H(K.jaw, P.white, 0, -0.32, 0.26, 0.85, 0.42, 0.8); // chin
+  if (L.glasses) {
+    [-1, 1].forEach(sd => H(P.rim, P.furB, sd * 0.15, 0.06, 0.44, 1, 0.85, 1));
+    H(P.bar, P.furB, 0, 0.07, 0.45, 0.07, 0.02, 0.02);
+    if (rnd() < 0.6) H(P.bar, mat(0xbfd4dc), 0.15, 0.04, 0.445, 0.002, 0.14, 0.002).rotation.z = 0.7; // cracked lens
+  }
+  if (L.hood) {
+    H(P.hood, topM, 0, 0.06, -0.1, 1.0, 1.0, 1.02);
+    H(P.bar, mat(0x2a2c30), 0, -0.36, 0.08, 0.7, 0.1, 0.5); // hood collar
+  }
+  if (L.scar || rnd() < 0.35) H(P.bar, K.blood, -0.1, 0.27, 0.36, 0.035, 0.18, 0.03).rotation.z = -0.5;
+  if (rnd() < 0.45) H(K.wound, gore, (rnd() < 0.5 ? -1 : 1) * 0.22, -0.05, 0.3, 0.7, 0.5, 0.3); // blood on the fur
+  if (def.spit) [[0, -0.36, 0.3], [0.2, -0.28, 0.26], [-0.2, -0.28, 0.26]].forEach(([x, y, z]) => H(K.wart, K.wartM, x, y, z, 0.7, 0.7, 0.7));
+  const headTilt = (rnd() - 0.5) * 0.45;
+  // ---------- arms (built along +z: animZombies swings rotation.x; +1.25 hangs) ----------
+  const big = kind === 'brute' ? 1.25 : 1;
+  const arms = [-1, 1].map(sd => {
+    const g = new THREE.Group();
+    g.position.set(sd * (def.pop ? 0.5 : 0.43) * w, def.pop ? 1.0 : 1.14, def.pop ? 0.05 : 0.12);
+    if (def.pop) {
+      add(K.limb, P.furB, 0, 0, 0.42, 0.95, 1.5, 0.95, g).rotation.x = Math.PI / 2;
+      add(K.knuckle, P.furB, 0, -0.02, 0.82, 1.5, 1.3, 1.5, g);
+    } else {
+      if (L.arm === 'sleeve') {
+        add(P.sleeve, armM, 0, 0, 0.24, big, 1.05, big, g).rotation.x = Math.PI / 2;
+        add(P.sleeve, armM, 0, -0.1, 0.62, big * 0.85, 0.7, big * 0.85, g).rotation.x = Math.PI / 2 + 0.38;
+        add(K.limb, L.hood ? P.grey : P.white, 0, -0.14, 0.8, 0.55, 0.6, 0.55, g).rotation.x = Math.PI / 2 + 0.38; // fur wrist
+        if (rnd() < 0.5) add(K.wound, gore, 0, 0.05, 0.4, 0.8, 0.6, 0.5, g);
+      } else {
+        add(K.limb, armM, 0, 0, 0.24, 0.85 * big, 1.0, 0.85 * big, g).rotation.x = Math.PI / 2; // upper arm
+        add(K.limb, armM, 0, -0.1, 0.72, 0.72 * big, 1.05, 0.72 * big, g).rotation.x = Math.PI / 2 + 0.38; // forearm
+        if (kind === 'brute') add(K.knuckle, armM, 0, 0.06, 0.2, 1.9, 1.6, 2.2, g); // bulging bicep
+      }
+      if (kind === 'brute') add(P.sleeve, topM, 0, 0.01, 0.12, 1.45, 0.45, 1.45, g).rotation.x = Math.PI / 2; // tight tee sleeve
+      add(K.knuckle, P.furB, 0, -0.2, 0.98, 1.4 * big, 1.25, 1.5 * big, g); // black paw
+      for (let c = -1; c <= 1; c++) add(K.claw, K.toothM, c * 0.055 * big, -0.25, 1.09, 1.2, 1.5, 1.2, g).rotation.x = Math.PI / 2 + 0.55;
+    }
+    root.add(g);
+    return g;
+  });
+  // ---------- legs ----------
+  const legs = [-1, 1].map(sd => {
+    const g = new THREE.Group();
+    g.position.set(sd * 0.2 * w, def.pop ? 0.36 : 0.54, 0);
+    if (def.pop) {
+      add(K.leg, pantsM, 0, -0.12, 0, 1.15, 1, 1.15, g);
+      add(K.foot, P.furB, 0, -0.32, 0.08, 1.3, 1, 1.1, g);
+    } else {
+      add(K.leg, legM, 0, -0.1, 0, 1.0 * big, 0.85, 1.0 * big, g);
+      add(K.leg, L.leg === 'pants' || L.hood ? legM : P.furB, 0, -0.33, 0.02, 0.85 * big, 0.8, 0.85 * big, g);
+      if (L.hood) add(K.leg, pantsM, 0, -0.06, 0, 1.12, 0.55, 1.12, g); // shorts over bare grey legs
+      if (L.boots) add(P.boot, mat(L.shoes), 0, -0.47, 0.06, 1.05, 1.3, 1.05, g);
+      else if (L.shoes) add(K.foot, mat(L.shoes), 0, -0.5, 0.08, 1.05, 1, 1.05, g);
+      else add(K.foot, L.hood ? P.grey : P.furB, 0, -0.5, 0.08, 1.1, 1, 1, g); // bare paws
+      if (rnd() < 0.3) add(K.wound, gore, 0, -0.2, 0.12, 0.55, 0.6, 0.4, g);
+    }
+    g.visible = !def.crawl;
+    root.add(g);
+    return g;
+  });
+  // ---------- tears, stains, hem ----------
+  if (!def.pop) {
+    for (let i = 0; i < 1 + Math.floor(rnd() * 2); i++) {
+      const a = (rnd() - 0.5) * 2.4;
+      add(K.wound, rnd() < 0.5 ? gore : gash, Math.sin(a) * 0.34 * w, 0.7 + rnd() * 0.45, Math.cos(a) * 0.28 * w + 0.08, 0.8, 0.75, 0.3);
+    }
+    if (L.hem) for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2 + rnd() * 0.5;
+      const st = add(K.strip, topM, Math.sin(a) * 0.32 * w, 0.55, Math.cos(a) * 0.26 * w, 0.8 + rnd() * 0.7, 0.6 + rnd() * 0.7, 1);
+      st.rotation.y = a;
+      st.rotation.x = (rnd() - 0.5) * 0.4;
+    }
+  }
+  // ---------- specials ----------
+  if (def.pop) {
+    // green boils sitting ON the body ellipsoid (azimuth from the front, elevation), bigger near the belly
+    const rx = 0.5 * w, ry = 0.56, rz = 0.45 * w;
+    [[0.9, 0.35], [-0.8, 0.1], [1.4, -0.1], [-1.5, 0.3], [2.4, 0.2], [-2.6, -0.05], [3.1, 0.4], [0.5, -0.45], [-0.35, 0.55]].forEach(([az, el], i) => {
+      const c = Math.cos(el);
+      const b = add(K.wart, K.wartM, Math.sin(az) * c * rx * 0.97, 0.7 + Math.sin(el) * ry * 0.97, Math.cos(az) * c * rz * 0.97, 0.55 + (i % 3) * 0.2, 0.55 + (i % 3) * 0.2, 0.4);
+      b.lookAt(0, 0.7, 0);
+    });
+  }
+  if (def.bomb) {
+    const harM = mat(0x6b4a2e);
+    [-1, 1].forEach(sd => add(P.bar, harM, sd * 0.2, 1.0, 0.3 * w, 0.08, 0.6, 0.04).rotation.set(0.28, 0, -sd * 0.2)); // harness straps
+    add(P.bar, harM, 0, 0.86, 0.33 * w, 0.62 * w, 0.08, 0.04).rotation.x = 0.28;
+    // two bundles of dynamite on the chest, taped together, wire to the detonator
+    [-1, 1].forEach(sd => {
+      for (let i = 0; i < 4; i++) add(K.stick, K.tntM, sd * (0.1 + (i % 2) * 0.09) * w, 0.9 + Math.floor(i / 2) * 0.02, 0.36 * w + 0.05 + Math.floor(i / 2) * 0.07, 0.95, 0.75, 0.95).rotation.x = 0.28;
+      add(P.bar, mat(0x9b9a92), sd * 0.145 * w, 0.92, 0.44 * w + 0.03, 0.22, 0.05, 0.12).rotation.x = 0.28; // tape
+    });
+    add(K.eye, K.fuseM, 0.1, 1.16, 0.36 * w + 0.12, 1.6, 1.6, 1.6);
+    add(P.bar, mat(0x2a2b2e), 0, -0.3, 1.02, 0.12, 0.2, 0.07, arms[1]); // detonator in the right paw
+    add(K.eye, K.tntM, 0, -0.2, 1.06, 0.9, 0.9, 0.9, arms[1]); // red button
+    add(P.bar, mat(0x2a2b2e), 0.03, -0.1, 1.02, 0.015, 0.18, 0.015, arms[1]); // antenna
+  }
+  if (def.armored) {
+    // crystal clusters: big on the shoulders, forearms and shins, a few on the chest. The head stays bare: the weak spot.
+    const cluster = (parent, x, y, z, s, n, tilt) => {
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2 + rnd() * 0.6;
+        const c = add(P.shard, K.crystalM, x + Math.cos(a) * 0.07 * s, y, z + Math.sin(a) * 0.07 * s, s * (0.8 + rnd() * 0.5), s * (0.8 + rnd() * 0.6), s * (0.8 + rnd() * 0.5), parent);
+        c.rotation.set(Math.sin(a) * 0.7 + tilt, a, Math.cos(a) * 0.7);
+      }
+    };
+    [-1, 1].forEach(sd => cluster(root, sd * 0.4 * w, 1.24, 0.06, 1.3, 5, -sd * 0.2));
+    cluster(root, 0.12, 0.98, 0.36 * w, 0.8, 3, 0.9);
+    arms.forEach(g => { cluster(g, 0, -0.02, 0.62, 1.0, 4, 1.4); cluster(g, 0, -0.18, 0.98, 0.8, 3, 1.5); });
+    legs.forEach(g => cluster(g, 0, -0.32, 0.1, 0.9, 3, 0.5));
+  }
+  if (def.charge) {
+    add(K.gem, K.tntM, 0, -0.42, 1.0, 3.2, 3.2, 3.2, arms[0]);
+    [[0.34, 1.2, 0.0], [-0.34, 1.2, 0.0], [0, 1.25, -0.25]].forEach(([x, y, z]) => add(K.spike, K.bossEye, x * w, y, z * w, 1.4, 1.6, 1.4));
+  }
+  if (def.leap) legs.forEach(g => { add(K.gem, K.jumpM, 0, -0.35, 0, 1.3, 2.2, 1.3, g); add(K.gem, K.jumpM, 0, -0.6, 0.05, 1.1, 1.6, 1.1, g); });
+  if (def.boss) {
+    H(K.crown, K.gold, 0, 0.44, 0, 1, 1, 1);
+    for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; H(K.spike, K.gold, Math.cos(a) * 0.28, 0.62, Math.sin(a) * 0.28, 1, 1, 1); }
+    [-1, 1].forEach(sd => add(K.spike, K.gold, sd * 0.5, 1.2, -0.05, 2, 2, 2).rotation.z = -sd * 0.6);
+  }
+  root.userData = { head, headTilt, arms, legs, limp: rnd() < 0.4 ? 0.5 + rnd() * 0.4 : 1, hang: rnd() < 0.35 ? (rnd() < 0.5 ? 0 : 1) : -1 };
   const out = skinZombie(root);
   out.scale.setScalar(def.s);
   return out;

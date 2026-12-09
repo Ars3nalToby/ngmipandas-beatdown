@@ -190,6 +190,7 @@ Record every decided `OPEN` item here with a date, then update the section above
 
 | Date | Decision |
 |---|---|
+| 2026-12-09 | Zombies are PANDA zombies on laptop (owner loved the Nano Banana concept line-up: walker office worker, runner hoodie, brute bouncer, bloater overalls, bomber dynamite harness, Diamond Hands crystal armour). This reverses the 2026-10-26 "no cute pandas" horror rule: they are pandas, but snarling, scarred and glowing-eyed, not cute. Phones keep the old zombies (owner's laptop-only rule for Shootout) |
 | 2026-10 | RPG is sticky; RPG + RPG = dual RPG (built 2026-10-25) |
 | 2026-10 | Grenades always available |
 | 2026-10 | ~~All characters move to grounded semi-realistic style~~ — superseded 2026-10-28 by FLIPSIDE (§6) |
