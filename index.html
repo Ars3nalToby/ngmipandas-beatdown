@@ -4844,6 +4844,162 @@ function buildGunModelFresh(key, view, dual = false) {
     const pilot = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 6), new THREE.MeshBasicMaterial({ color: 0x60a5fa, depthTest: true, depthWrite: true, fog: false }));
     pilot.position.set(0, -0.03, -0.72);
     g.add(pilot);
+  } else if (SHOOT_WEAPONS[key] && SHOOT_WEAPONS[key].melee && !IS_TOUCH) {
+    // 2026-12-10 (laptop): FLIPSIDE redesign of all 8 hand weapons — bold flat color blocks, bare-steel honed edges,
+    // wrapped handles, rivets & unmistakable silhouettes (handle near +Z, business end toward -Z)
+    const steel = mat(0xd8e0ec, { metalness: 0.65, roughness: 0.3, emissive: 0x161c26, emissiveIntensity: 0.45 });
+    const steelEdge = mat(0xf4f7fb, { metalness: 0.92, roughness: 0.14 });
+    const darkS = mat(0x282d36, { metalness: 0.72, roughness: 0.44 });
+    const wear = mat(0x8e98a6, { metalness: 0.85, roughness: 0.32 });
+    const woodA = mat(0x8c5628, { metalness: 0.02, roughness: 0.7 });
+    const woodB = mat(0x5b3316, { metalness: 0.02, roughness: 0.78 });
+    const rubber = mat(0x181a20, { metalness: 0.05, roughness: 0.86 });
+    const brass = mat(0xc9a24b, { metalness: 0.88, roughness: 0.3 });
+    const redP = mat(0xc92a2a, { metalness: 0.22, roughness: 0.48 });
+    const hazard = mat(0xe4bd2c, { metalness: 0.1, roughness: 0.56 });
+    const blood = mat(0x5c1014, { metalness: 0.12, roughness: 0.52 });
+    const wrap = mat(0x8a1c24, { metalness: 0.02, roughness: 0.85 });
+    const rod = (r1, r2, len, z, m, y = 0, x = 0, seg = 12) => {
+      const c = new THREE.Mesh(new THREE.CylinderGeometry(r1, r2, len, seg), m);
+      c.rotation.x = Math.PI / 2;
+      c.position.set(x, y, z);
+      g.add(c);
+      return c;
+    };
+    if (key === 'knife') {
+      // Combat Knife: grooved tactical grip, brass pommel, slotted steel crossguard, fuller + clip-point swedge + saw spine
+      part(0.04, 0.052, 0.21, 0, 0, 0.14, rubber);
+      for (let i = 0; i < 4; i++) part(0.045, 0.056, 0.014, 0, 0, 0.075 + i * 0.042, darkS); // grip rings
+      part(0.046, 0.06, 0.032, 0, 0, 0.255, brass); // brass pommel cap
+      part(0.095, 0.032, 0.028, 0, 0.004, 0.025, darkS); // heavy double crossguard
+      part(0.098, 0.012, 0.032, 0, 0.004, 0.025, wear);
+      part(0.022, 0.076, 0.29, 0, 0.01, -0.135, steel); // main blade flat
+      part(0.01, 0.02, 0.29, 0, -0.032, -0.135, steelEdge); // honed cutting bevel
+      part(0.026, 0.016, 0.2, 0, 0.018, -0.115, darkS); // blood fuller groove
+      for (let i = 0; i < 4; i++) part(0.022, 0.016, 0.014, 0, 0.052, -0.04 - i * 0.032, darkS); // spine serrations
+      const tip = part(0.018, 0.058, 0.13, 0, -0.002, -0.335, steel);
+      tip.rotation.x = 0.26;
+      const tipE = part(0.009, 0.016, 0.13, 0, -0.028, -0.34, steelEdge);
+      tipE.rotation.x = 0.26;
+      part(0.024, 0.018, 0.12, 0, -0.012, -0.22, blood);
+    } else if (key === 'machete') {
+      // Machete: riveted walnut scales, D-knuckle guard, sweeping heavy bush blade, honed edge & sawback notches
+      part(0.042, 0.058, 0.24, 0, 0, 0.16, woodA);
+      part(0.024, 0.066, 0.25, 0, 0, 0.16, darkS); // full-tang steel spine
+      [0.08, 0.16, 0.24].forEach(rz => part(0.048, 0.012, 0.012, 0, 0, rz, brass)); // handle rivets
+      part(0.024, 0.018, 0.24, 0, -0.085, 0.145, darkS); // knuckle bow guard
+      part(0.028, 0.095, 0.024, 0, -0.036, 0.025, darkS); // front guard post
+      part(0.024, 0.075, 0.022, 0, -0.045, 0.265, darkS); // rear pommel post
+      part(0.02, 0.11, 0.54, 0, 0.028, -0.26, darkS); // matte dark steel blade flat
+      part(0.014, 0.032, 0.54, 0, -0.028, -0.26, steelEdge); // wide bright honed belly
+      for (let i = 0; i < 6; i++) part(0.02, 0.018, 0.026, 0, 0.088, -0.08 - i * 0.068, darkS); // sawback teeth
+      part(0.02, 0.135, 0.15, 0, 0.045, -0.59, darkS).rotation.x = -0.26; // heavy bolo tip
+      part(0.014, 0.034, 0.15, 0, -0.014, -0.585, steelEdge).rotation.x = -0.26;
+      part(0.024, 0.032, 0.24, 0, -0.008, -0.44, blood);
+    } else if (key === 'katana') {
+      // Moon Katana: diamond-wrapped crimson tsuka, gold fuchi/kashira & octagonal tsuba, laminated blade w/ moon crest
+      part(0.034, 0.046, 0.34, 0, 0, 0.18, rubber); // dark under-wrap
+      for (let i = 0; i < 7; i++) {
+        const d = part(0.039, 0.042, 0.028, 0, 0, 0.045 + i * 0.045, wrap);
+        d.rotation.x = 0.42;
+      }
+      part(0.038, 0.052, 0.03, 0, 0, 0.355, brass); // kashira pommel
+      part(0.038, 0.052, 0.028, 0, 0, 0.018, brass); // fuchi collar
+      rod(0.062, 0.062, 0.018, 0.0, darkS, 0, 0, 8); // octagonal tsuba guard
+      rod(0.066, 0.066, 0.01, 0.0, brass, 0, 0, 8); // gold tsuba rim
+      part(0.022, 0.052, 0.042, 0, 0.006, -0.028, brass); // habaki blade collar
+      part(0.015, 0.048, 0.86, 0, 0.012, -0.45, steel); // sleek steel body
+      part(0.017, 0.012, 0.86, 0, 0.034, -0.45, darkS); // dark forged mune spine
+      part(0.011, 0.016, 0.86, 0, -0.012, -0.45, steelEdge); // gleaming hamon cutting edge
+      part(0.013, 0.038, 0.14, 0, 0.018, -0.94, steel).rotation.x = -0.2; // kissaki point
+      part(0.01, 0.014, 0.14, 0, -0.002, -0.94, steelEdge).rotation.x = -0.2;
+      const moon = new THREE.Mesh(new THREE.OctahedronGeometry(0.016, 0), mat(0x67e8f9, { metalness: 0.2, roughness: 0.15, emissive: 0x0e7490, emissiveIntensity: 0.7 }));
+      moon.position.set(0, 0.008, -0.12);
+      moon.scale.set(0.5, 0.9, 0.9);
+      g.add(moon);
+    } else if (key === 'bat') {
+      // Nail Bat: taped grip w/ red stripes, turned ash barrel, steel hose-clamp bands & staggered heavy steel spikes
+      rod(0.024, 0.021, 0.3, 0.2, rubber);
+      rod(0.032, 0.032, 0.028, 0.355, woodB); // bat knob
+      [0.11, 0.2, 0.29].forEach(tz => rod(0.026, 0.026, 0.02, tz, redP, 0, 0, 10)); // athletic grip stripes
+      rod(0.056, 0.025, 0.92, -0.39, woodA, 0, 0, 14); // heavy ash barrel
+      rod(0.059, 0.059, 0.035, -0.84, woodB, 0, 0, 14); // barrel end cup
+      [-0.45, -0.62, -0.77].forEach(bz => rod(0.058, 0.058, 0.024, bz, wear, 0, 0, 14)); // steel reinforcement bands
+      [[-0.47, 0.35], [-0.52, 2.2], [-0.56, 4.1], [-0.61, 1.1], [-0.66, 3.0], [-0.71, 5.1], [-0.75, 0.7], [-0.79, 2.5], [-0.81, 4.6]].forEach(([z, ang]) => {
+        const nx = Math.cos(ang) * 0.068, ny = Math.sin(ang) * 0.068;
+        const n = part(0.011, 0.088, 0.011, nx, ny, z, wear);
+        n.rotation.z = ang - Math.PI / 2;
+        const hd = part(0.02, 0.008, 0.02, Math.cos(ang) * 0.056, Math.sin(ang) * 0.056, z, darkS);
+        hd.rotation.z = ang - Math.PI / 2;
+      });
+      rod(0.057, 0.057, 0.14, -0.7, blood, 0, 0, 14);
+    } else if (key === 'crowbar') {
+      // Crowbar: FLIPSIDE crimson forged hex bar, black ribbed tape grip, bare-steel split claw tines & flat pry chisel
+      rod(0.022, 0.022, 0.94, -0.2, redP, 0, 0, 6); // hexagonal forged iron bar
+      rod(0.028, 0.028, 0.28, 0.04, rubber, 0, 0, 10); // taped grip section
+      for (let i = 0; i < 4; i++) rod(0.03, 0.03, 0.014, -0.06 + i * 0.068, darkS, 0, 0, 10);
+      // curved gooseneck & split twin claw tines at -Z
+      part(0.036, 0.042, 0.14, 0, 0.028, -0.68, redP).rotation.x = 0.55;
+      part(0.042, 0.028, 0.12, 0, 0.088, -0.74, redP).rotation.x = 1.45;
+      [-0.015, 0.015].forEach(tx => part(0.014, 0.02, 0.11, tx, 0.13, -0.71, steelEdge).rotation.x = 2.05); // forked nail-puller tines
+      // beveled flat pry chisel at +Z end
+      part(0.044, 0.024, 0.13, 0, 0.028, 0.3, redP).rotation.x = -0.38;
+      part(0.046, 0.012, 0.06, 0, 0.052, 0.365, steelEdge).rotation.x = -0.38;
+    } else if (key === 'shovel') {
+      // Gravedigger Shovel: steel-braced D-grip w/ red wrap, ash shaft, riveted socket ferrule, cupped blade & honed edge
+      rod(0.024, 0.024, 1.12, -0.09, woodA, 0, 0, 12);
+      // reinforced D-handle
+      part(0.155, 0.034, 0.034, 0, 0, 0.56, redP);
+      part(0.11, 0.038, 0.038, 0, 0, 0.56, rubber); // padded grip bar
+      [-0.068, 0.068].forEach(sx => part(0.022, 0.032, 0.14, sx, 0, 0.5, darkS));
+      part(0.155, 0.032, 0.032, 0, 0, 0.44, darkS);
+      // riveted steel collar ferrule
+      rod(0.033, 0.038, 0.16, -0.6, darkS, 0, 0, 12);
+      [-0.56, -0.64].forEach(rz => part(0.074, 0.014, 0.014, 0, 0, rz, wear));
+      // cupped heavy trenching blade + raised foot-treads + sharpened steel point
+      const blade = part(0.24, 0.02, 0.3, 0, 0, -0.78, darkS);
+      blade.rotation.x = 0.05;
+      [-0.085, 0.085].forEach(fx => part(0.072, 0.034, 0.032, fx, 0.016, -0.64, wear)); // boot foot-steps
+      part(0.045, 0.032, 0.24, 0, 0.008, -0.76, wear); // center reinforcing rib
+      part(0.15, 0.016, 0.14, 0, -0.008, -0.96, darkS).rotation.x = 0.05;
+      part(0.244, 0.012, 0.045, 0, -0.006, -0.91, steelEdge).rotation.x = 0.05; // sharpened edge shoulders
+      part(0.11, 0.012, 0.08, 0, -0.012, -1.03, steelEdge).rotation.x = 0.05; // honed point
+      part(0.21, 0.022, 0.075, 0, 0.003, -0.89, blood);
+    } else if (key === 'axe') {
+      // Fire Axe: hickory handle w/ rubber grip collar & end swell, riveted crimson cheek head, honed steel edge & curved pick
+      rod(0.027, 0.024, 1.0, -0.04, woodA, 0, 0, 12);
+      rod(0.032, 0.03, 0.24, 0.34, rubber, 0, 0, 12); // lower grip wrap
+      [0.25, 0.43].forEach(rz => rod(0.034, 0.034, 0.02, rz, redP, 0, 0, 12)); // red grip collars
+      part(0.04, 0.052, 0.05, 0, -0.01, 0.465, woodB); // handle pommel swell
+      rod(0.034, 0.034, 0.08, -0.41, darkS, 0, 0, 12); // steel overstrike guard sleeve
+      // forged crimson fire-axe head + bare-steel bevel & razor edge + curved rear pickaxe spike
+      part(0.056, 0.1, 0.125, 0, 0.008, -0.5, darkS); // socket eye
+      part(0.062, 0.024, 0.08, 0, 0.008, -0.5, wear); // cheek bolt plate
+      part(0.036, 0.22, 0.18, 0, -0.1, -0.5, redP); // bold crimson fire-axe cheek
+      part(0.022, 0.25, 0.145, 0, -0.17, -0.5, steel); // machined steel bevel
+      part(0.011, 0.285, 0.045, 0, -0.258, -0.5, steelEdge); // gleaming cutting edge
+      part(0.026, 0.11, 0.065, 0, 0.095, -0.5, darkS).rotation.x = 0.18; // curved rear pick spike
+      part(0.018, 0.065, 0.038, 0, 0.165, -0.485, wear).rotation.x = 0.28; // sharpened pick tip
+      part(0.026, 0.07, 0.095, 0, -0.22, -0.5, blood);
+    } else {
+      // Sledgehammer: reinforced fiberglass/wood handle w/ hazard collar, massive chamfered iron head, steel faces & rebar ribs
+      rod(0.026, 0.024, 1.0, -0.04, woodA, 0, 0, 12);
+      rod(0.031, 0.031, 0.26, 0.34, rubber, 0, 0, 12);
+      [0.24, 0.44].forEach(hz => rod(0.033, 0.033, 0.024, hz, hazard, 0, 0, 12)); // yellow hazard bands
+      rod(0.037, 0.035, 0.1, -0.39, rubber, 0, 0, 12); // heavy rubber overstrike protector
+      // massive octagonal forged iron head + chamfered steel striking faces + welded rebar ribs + red warning stripe
+      part(0.32, 0.145, 0.145, 0, 0, -0.52, darkS);
+      part(0.28, 0.165, 0.115, 0, 0, -0.52, darkS); // chamfered crown
+      part(0.28, 0.115, 0.165, 0, 0, -0.52, darkS);
+      [-0.178, 0.178].forEach(sx => {
+        part(0.042, 0.158, 0.158, sx, 0, -0.52, wear); // heavy bare-steel striking faces
+        part(0.014, 0.135, 0.135, sx * 1.12, 0, -0.52, steelEdge);
+      });
+      part(0.09, 0.168, 0.168, 0, 0, -0.52, redP); // FLIPSIDE red center warning band
+      [-0.068, 0.068].forEach(ry => part(0.34, 0.016, 0.016, 0, ry, -0.44, wear)); // welded rebar ribs
+      part(0.12, 0.156, 0.085, 0.07, 0, -0.52, blood);
+    }
+    g.userData.melee = true;
   } else if (SHOOT_WEAPONS[key] && SHOOT_WEAPONS[key].melee) {
     // hand weapons: handle near +Z, business end toward -Z; the whole thing is tilted up like a held weapon
     const steel = mat(0xe3e9f1, { metalness: 0.55, roughness: 0.32, emissive: 0x1a202a, emissiveIntensity: 0.7 }), darkS = mat(0x3b3f47, { metalness: 0.85, roughness: 0.4 });
@@ -5241,6 +5397,87 @@ function buildGunModelFresh(key, view, dual = false) {
     scope.rotation.x = Math.PI / 2;
     scope.position.set(0, 0.12, -0.1);
     g.add(scope);
+  } else if (key === 'gatling' && !IS_TOUCH) {
+    // 2026-12-10 (laptop): Wooden Gatling rotary cannon — laminated plywood housing w/ brass corner brackets & rivets,
+    // side hand-crank flywheel, steel-banded ammo drum, brass iron ring sight & bolted 6-barrel spinning rotary cluster
+    const plyA = mat(0xdcbc8e, { metalness: 0.02, roughness: 0.72 });
+    const plyB = mat(0x9a6434, { metalness: 0.02, roughness: 0.78 });
+    const brass = mat(0xc9a24b, { metalness: 0.88, roughness: 0.3 });
+    const steel = mat(0x282d36, { metalness: 0.65, roughness: 0.45 });
+    const wear = mat(0x8e98a6, { metalness: 0.85, roughness: 0.32 });
+    const blk = mat(0x181b21, { metalness: 0.4, roughness: 0.58 });
+    const redP = mat(0xc92a2a, { metalness: 0.25, roughness: 0.48 });
+    // laminated plywood receiver housing + brass corner edge strips & hex bolts
+    part(0.22, 0.24, 0.5, 0, 0, 0.12, plyA);
+    part(0.23, 0.05, 0.46, 0, -0.095, 0.12, plyB); // lower walnut rail
+    part(0.23, 0.04, 0.46, 0, 0.105, 0.12, plyB); // upper walnut crown
+    [-1, 1].forEach(sd => {
+      part(0.016, 0.016, 0.506, sd * 0.112, 0.122, 0.12, brass); // top brass trim rails
+      part(0.016, 0.016, 0.506, sd * 0.112, -0.122, 0.12, brass);
+      [0.32, 0.12, -0.08].forEach(bz => part(0.014, 0.246, 0.028, sd * 0.114, 0, bz, steel)); // steel brace straps
+    });
+    part(0.18, 0.18, 0.035, 0, 0, 0.38, steel); // rear steel breech plate
+    part(0.068, 0.24, 0.11, 0, -0.18, 0.3, blk).rotation.x = -0.35; // rubberized rear spade grip
+    part(0.024, 0.018, 0.12, 0, -0.15, 0.2, steel); // trigger guard
+    // left-side brass drive gearbox + flywheel (visible in hip view!)
+    const gear = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.062, 0.04, 12), brass);
+    gear.rotation.z = Math.PI / 2;
+    gear.position.set(-0.135, 0.01, 0.12);
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.055, 10), steel);
+    hub.rotation.z = Math.PI / 2;
+    hub.position.set(-0.145, 0.01, 0.12);
+    g.add(gear, hub);
+    part(0.022, 0.12, 0.024, -0.155, 0.055, 0.12, wear); // crank arm
+    const crankKnob = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.075, 10), redP);
+    crankKnob.rotation.z = Math.PI / 2;
+    crankKnob.position.set(-0.19, 0.105, 0.12);
+    g.add(crankKnob);
+    // heavy chainsaw-style steel carry handle + top brass iron ring sight & front bead
+    part(0.052, 0.036, 0.44, 0, 0.265, 0.02, steel);
+    part(0.06, 0.042, 0.24, 0, 0.265, 0.02, blk); // rubber handle grip
+    [-0.18, 0.22].forEach(pz => {
+      part(0.048, 0.17, 0.044, 0, 0.18, pz, steel);
+      part(0.056, 0.028, 0.056, 0, 0.125, pz, brass);
+    });
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.032, 0.007, 6, 16), brass);
+    ring.position.set(0, 0.33, 0.16);
+    g.add(ring);
+    part(0.016, 0.042, 0.024, 0, 0.304, -0.18, steel);
+    const bead = new THREE.Mesh(new THREE.SphereGeometry(0.012, 8, 6), new THREE.MeshBasicMaterial({ color: 0xff3b3b, depthTest: true, depthWrite: true, fog: false }));
+    bead.position.set(0, 0.33, -0.18);
+    g.add(bead);
+    // slung wooden & steel-banded ammo drum magazine underneath + brass feed chute
+    cylZ(0.108, 0.44, plyB, 0, -0.215, -0.02, 16);
+    [-0.22, -0.02, 0.18].forEach(dz => cylZ(0.114, 0.024, steel, 0, -0.215, dz, 16)); // steel hoop bands
+    cylZ(0.045, 0.46, brass, 0, -0.215, -0.02, 12); // center brass axle
+    part(0.14, 0.1, 0.14, -0.04, -0.12, -0.04, brass); // brass feed chute
+    // spinning 6-barrel cluster (barrels group rotates during spin-up; heatMat glows on overheat)
+    const barrels = new THREE.Group();
+    barrels.position.set(0, 0.02, -0.5);
+    const tubeMat = mat(0xf1e4cc, { metalness: 0.04, roughness: 0.56 });
+    const tipMat = mat(0xd33a2c, { metalness: 0.18, roughness: 0.44 });
+    const band = mat(0xf59e0b, { metalness: 0, roughness: 0.48, emissive: 0x6b3a00, emissiveIntensity: 0.45 });
+    // rotating bolted plywood + steel-rimmed bulkhead plates
+    [0.32, 0.02, -0.29].forEach(pz => {
+      cylZ(0.172, 0.036, plyA, 0, 0, pz, 18, 0.172, barrels);
+      cylZ(0.178, 0.022, steel, 0, 0, pz, 18, 0.178, barrels);
+    });
+    cylZ(0.044, 0.72, steel, 0, 0, 0.0, 12, 0.044, barrels); // central drive shaft
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const bx = Math.cos(a) * 0.112, by = Math.sin(a) * 0.112;
+      cylZ(0.035, 0.68, tubeMat, bx, by, 0, 10, 0.035, barrels); // wooden barrel tubes (heatMat)
+      cylZ(0.041, 0.03, brass, bx, by, 0.17, 10, 0.041, barrels); // brass reinforcement collar
+      cylZ(0.041, 0.03, brass, bx, by, -0.14, 10, 0.041, barrels);
+      cylZ(0.045, 0.072, tipMat, bx, by, -0.355, 10, 0.04, barrels); // crimson flanged muzzle tip
+      cylZ(0.026, 0.024, blk, bx, by, -0.388, 8, 0.026, barrels); // bore
+      const rb = new THREE.Mesh(new THREE.BoxGeometry(0.015, 0.015, 0.68), band);
+      rb.position.set(Math.cos(a + 0.5) * 0.165, Math.sin(a + 0.5) * 0.165, 0);
+      barrels.add(rb);
+    }
+    g.add(barrels);
+    g.userData.barrels = barrels;
+    g.userData.heatMat = tubeMat;
   } else if (key === 'gatling') {
     const plyA = mat(0xdcbc8e, { metalness: 0, roughness: 0.75 }), plyB = mat(0xc49a68, { metalness: 0, roughness: 0.8 });
     part(0.2, 0.22, 0.5, 0, 0, 0.12, plyA);
@@ -5294,9 +5531,10 @@ function buildGunModelFresh(key, view, dual = false) {
       cyl(0.06, 0.06, 1.0, -0.05, tubeM, 0, ox);
       cyl(0.085, 0.085, 0.36, 0.12, woodM, 0, ox);
       if (!IS_TOUCH) {
-        // steel heat-shield clamp bands, rear venturi collar & muzzle bell rim
+        // steel heat-shield clamp bands, center strap, rear venturi collar & muzzle bell rim
         cyl(0.104, 0.104, 0.02, 0.56, wear, 0, ox);
         cyl(0.089, 0.089, 0.022, 0.28, wear, 0, ox);
+        cyl(0.088, 0.088, 0.016, 0.12, tubeM, 0, ox);
         cyl(0.089, 0.089, 0.022, -0.04, wear, 0, ox);
         cyl(0.066, 0.066, 0.032, -0.53, wear, 0, ox);
       }
@@ -5311,6 +5549,7 @@ function buildGunModelFresh(key, view, dual = false) {
       fuse.position.set(ox, 0, -1.1);
       warhead.add(wb, wt, fuse);
       if (!IS_TOUCH) {
+        cyl(0.052, 0.052, 0.024, -0.565, wear, 0, ox, warhead); // booster neck collar
         cyl(0.113, 0.113, 0.028, -0.78, bandY, 0, ox, warhead); // yellow explosive warhead band
         cyl(0.032, 0.055, 0.06, -1.03, wear, 0, ox, warhead); // steel piezo nose cap
       }
@@ -5357,10 +5596,21 @@ function buildGunModelFresh(key, view, dual = false) {
     part(0.045, 0.02, 0.06, 0, 0.1, -0.2, steelL); // rear sight
     part(0.07, 0.11, 0.3, 0, -0.04, 0.33, gold ? goldMat : wood).rotation.x = 0.1; // stock
     if (!IS_TOUCH) {
-      // 2026-12-10 laptop detail: stamped dust-cover ribs, handguard grooves, ribbed banana mag (standard + golden AK)
+      // 2026-12-10 laptop detail: stamped dust-cover ribs, bare-steel receiver bevels, charging handle, gas block,
+      // front-sight ear wings, handguard grooves & ribbed banana mag (standard + golden AK)
       const ribM = gold ? ebony : steelL;
+      const trimM = gold ? ebony : mat(0x8e98a6, { metalness: 0.85, roughness: 0.32 });
       for (let i = 0; i < 5; i++) part(0.062, 0.006, 0.01, 0, 0.089, 0.1 - i * 0.06, ribM);
-      [-1, 1].forEach(sd => [-0.03, -0.055].forEach(gy => part(0.004, 0.008, 0.26, sd * 0.031, gy, -0.4, gold ? goldMat : woodD)));
+      [-1, 1].forEach(sd => {
+        part(0.009, 0.009, 0.44, sd * 0.043, 0.06, -0.02, trimM); // worn receiver top bevel strips
+        [-0.03, -0.055].forEach(gy => part(0.004, 0.008, 0.26, sd * 0.031, gy, -0.4, gold ? goldMat : woodD));
+      });
+      part(0.014, 0.032, 0.11, 0.044, 0.036, -0.08, trimM); // steel bolt carrier
+      part(0.038, 0.014, 0.018, 0.062, 0.036, -0.05, trimM); // hooked charging handle
+      part(0.008, 0.014, 0.15, 0.046, 0.005, 0.03, trimM).rotation.x = 0.08; // side fire selector
+      part(0.042, 0.068, 0.045, 0, 0.032, -0.57, steel); // gas block collar
+      [-0.018, 0.018].forEach(sx => part(0.008, 0.042, 0.024, sx, 0.082, -0.8, trimM)); // front sight ear wings
+      cylA(0.016, 0.016, 0.04, 0.0, -0.875, ebony); // muzzle bore
     }
     part(0.075, 0.15, 0.03, 0, -0.07, 0.49, gold ? ebony : steel); // buttplate
     const magM = gold ? ebony : mat(0x24262b, { metalness: 0.6, roughness: 0.5 });
@@ -5480,7 +5730,7 @@ function buildGunModelFresh(key, view, dual = false) {
   g.add(muzzle);
   g.userData.muzzle = muzzle;
   if (g.userData.melee) g.rotation.set(0.8, 0.22, key === 'knife' || key === 'machete' || key === 'katana' ? 1.2 : key === 'axe' ? -1.25 : 0);
-  g.userData.sightY = key === 'revolver' ? (IS_TOUCH ? 0.07 : 0.106) : key === 'flamer' ? (IS_TOUCH ? 0.1 : 0.18) : key === 'pistol' ? (IS_TOUCH ? 0.03 : 0.09) : key === 'shotgun' ? (IS_TOUCH ? 0.04 : 0.098) : key === 'sniper' ? (IS_TOUCH ? 0.12 : 0.172) : key === 'ak' || key === 'golden' ? 0.1 : key === 'rpg' ? (IS_TOUCH ? 0.1 : 0.112) : key === 'gatling' ? 0.3 : key === 'mgl' ? (IS_TOUCH ? 0.16 : 0.27) : key === 'auto12' ? (IS_TOUCH ? 0.14 : 0.182) : key === 'smg' ? (IS_TOUCH ? 0.165 : 0.146) : (IS_TOUCH ? 0.165 : 0.158);
+  g.userData.sightY = key === 'revolver' ? (IS_TOUCH ? 0.07 : 0.106) : key === 'flamer' ? (IS_TOUCH ? 0.1 : 0.18) : key === 'pistol' ? (IS_TOUCH ? 0.03 : 0.09) : key === 'shotgun' ? (IS_TOUCH ? 0.04 : 0.098) : key === 'sniper' ? (IS_TOUCH ? 0.12 : 0.172) : key === 'ak' || key === 'golden' ? 0.1 : key === 'rpg' ? (IS_TOUCH ? 0.1 : 0.112) : key === 'gatling' ? (IS_TOUCH ? 0.3 : 0.33) : key === 'mgl' ? (IS_TOUCH ? 0.16 : 0.27) : key === 'auto12' ? (IS_TOUCH ? 0.14 : 0.182) : key === 'smg' ? (IS_TOUCH ? 0.165 : 0.146) : (IS_TOUCH ? 0.165 : 0.158);
   mergeStaticParts(g);
   return g;
 }
