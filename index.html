@@ -4704,10 +4704,64 @@ function buildGunModelFresh(key, view, dual = false) {
     parent.add(p);
     return p;
   };
+  const cylZ = (r, len, m, x, y, z, seg = 14, r2 = r, parent = g) => {
+    const o = new THREE.Mesh(new THREE.CylinderGeometry(r, r2, len, seg), m);
+    o.rotation.x = Math.PI / 2;
+    o.position.set(x, y, z);
+    parent.add(o);
+    return o;
+  };
   const gold = key === 'golden';
   const goldMat = mat(0xd4a640, { metalness: 1, roughness: 0.22, emissive: 0x4a2f00, emissiveIntensity: 0.5 });
   const dark = mat(0x2a2d35), body = gold ? goldMat : mat(key === 'shotgun' ? 0x8a5a2b : key === 'sniper' ? 0x3c4a3a : key === 'smg' ? 0x45404f : 0x4b4a63), accent = mat(0x9aa3b5, { metalness: 0.8, roughness: 0.3 });
-  if (key === 'revolver') {
+  if (key === 'revolver' && !IS_TOUCH) {
+    // 2026-12-10 (laptop): heavy Diamond Revolver hand-cannon — walnut grip, chrome frame, fluted 6-shot cylinder with
+    // brass rims, ventilated-rib heavy barrel + underlug, cocked hammer, faceted cyan diamond crest
+    const steel = mat(0xbecae0, { metalness: 0.88, roughness: 0.24 });
+    const steelD = mat(0x3a4352, { metalness: 0.7, roughness: 0.42 });
+    const blk = mat(0x191c22, { metalness: 0.45, roughness: 0.55 });
+    const wood = mat(0x6c3e1e, { metalness: 0.04, roughness: 0.72 });
+    const brass = mat(0xc9a24b, { metalness: 0.88, roughness: 0.3 });
+    const gem = mat(0x67e8f9, { metalness: 0.15, roughness: 0.12, emissive: 0x0e7490, emissiveIntensity: 0.85 });
+    // contoured walnut grip + steel backstrap & pommel
+    part(0.068, 0.21, 0.095, 0, -0.12, 0.085, wood).rotation.x = -0.34;
+    part(0.036, 0.215, 0.024, 0, -0.125, 0.125, steel).rotation.x = -0.34;
+    part(0.074, 0.024, 0.102, 0, -0.215, 0.118, steel).rotation.x = -0.34;
+    // frame, trigger guard, trigger & cocked hammer spur
+    part(0.082, 0.125, 0.15, 0, -0.015, 0.02, steel);
+    part(0.076, 0.026, 0.18, 0, 0.052, -0.11, steel); // top strap over cylinder
+    part(0.076, 0.028, 0.18, 0, -0.078, -0.11, steel); // bottom frame yoke
+    part(0.022, 0.018, 0.11, 0, -0.11, -0.055, steel); // trigger guard
+    part(0.022, 0.055, 0.018, 0, -0.088, -0.105, steel);
+    part(0.014, 0.045, 0.016, 0, -0.082, -0.035, blk).rotation.x = 0.3;
+    part(0.024, 0.055, 0.026, 0, 0.044, 0.092, steelD).rotation.x = -0.88; // cocked hammer (clears ADS notch)
+    // deeply fluted 6-shot cylinder + rear brass cartridge rims
+    cylZ(0.076, 0.15, steel, 0, -0.012, -0.115, 18);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const fa = a + Math.PI / 6;
+      const fl = part(0.016, 0.024, 0.118, Math.cos(fa) * 0.073, -0.012 + Math.sin(fa) * 0.073, -0.115, steelD);
+      fl.rotation.z = fa;
+      cylZ(0.021, 0.014, brass, Math.cos(a) * 0.044, -0.012 + Math.sin(a) * 0.044, -0.042, 10);
+    }
+    cylZ(0.018, 0.17, steelD, 0, -0.012, -0.115, 8);
+    // heavy ventilated-rib barrel, full underlug, ejector rod & muzzle bore
+    part(0.056, 0.066, 0.34, 0, 0.024, -0.355, steel);
+    part(0.046, 0.044, 0.32, 0, -0.025, -0.345, steelD); // heavy underlug
+    cylZ(0.012, 0.24, steel, 0, -0.035, -0.31, 8); // ejector rod
+    part(0.036, 0.026, 0.32, 0, 0.066, -0.355, steel); // ventilated top rib
+    for (let i = 0; i < 4; i++) part(0.04, 0.014, 0.032, 0, 0.062, -0.24 - i * 0.068, blk); // rib vents
+    cylZ(0.022, 0.04, blk, 0, 0.024, -0.515, 10); // muzzle bore
+    // faceted glowing cyan diamond crest + raised notched rear & cyan-tip front sight
+    part(0.054, 0.014, 0.064, 0, 0.064, -0.11, blk);
+    const dia = new THREE.Mesh(new THREE.OctahedronGeometry(0.032, 0), gem);
+    dia.position.set(0, 0.078, -0.11);
+    dia.scale.set(0.84, 0.48, 1.12);
+    g.add(dia);
+    [-0.024, 0.024].forEach(sx => part(0.014, 0.032, 0.024, sx, 0.092, 0.065, blk)); // rear sight notch
+    part(0.012, 0.036, 0.036, 0, 0.094, -0.495, blk);
+    part(0.014, 0.014, 0.016, 0, 0.108, -0.492, gem);
+  } else if (key === 'revolver') {
     const steel = mat(0xc7d2fe, { metalness: 0.95, roughness: 0.2 }), gem = mat(0x67e8f9, { metalness: 0.2, roughness: 0.1, emissive: 0x0e7490, emissiveIntensity: 0.8 });
     part(0.075, 0.2, 0.1, 0, -0.11, 0.07, mat(0x5b3a1e, { metalness: 0, roughness: 0.7 })).rotation.x = -0.25;
     part(0.08, 0.1, 0.18, 0, 0, -0.02, steel);
@@ -4717,6 +4771,64 @@ function buildGunModelFresh(key, view, dual = false) {
     g.add(drum);
     part(0.045, 0.05, 0.32, 0, 0.02, -0.34, steel);
     part(0.05, 0.05, 0.05, 0, 0.06, -0.12, gem).rotation.set(0.6, 0.6, 0);
+  } else if (key === 'flamer' && !IS_TOUCH) {
+    // 2026-12-10 (laptop): Dragon Breath industrial flamethrower — twin red fuel canisters with steel bands & hazard
+    // collar, brass pressure dial, perforated cylindrical heat shroud, copper fuel pipe & blue pilot igniter cage
+    const tank = mat(0xc92a2a, { metalness: 0.35, roughness: 0.45 });
+    const steel = mat(0x282d36, { metalness: 0.55, roughness: 0.48 });
+    const wear = mat(0x8a939e, { metalness: 0.8, roughness: 0.35 });
+    const blk = mat(0x181b21, { metalness: 0.45, roughness: 0.55 });
+    const brass = mat(0xd4a240, { metalness: 0.85, roughness: 0.3 });
+    const copper = mat(0xb56b32, { metalness: 0.75, roughness: 0.36 });
+    const hazard = mat(0xe4bd2c, { metalness: 0.1, roughness: 0.6 });
+    // main manifold body + rear carry handle + grip & trigger guard
+    part(0.118, 0.15, 0.38, 0, -0.01, 0.16, steel);
+    [-1, 1].forEach(sd => part(0.012, 0.012, 0.38, sd * 0.059, 0.065, 0.16, wear));
+    part(0.064, 0.18, 0.084, 0, -0.145, 0.13, blk).rotation.x = -0.3;
+    part(0.022, 0.018, 0.11, 0, -0.115, 0.04, blk);
+    part(0.072, 0.14, 0.045, 0, -0.02, 0.365, blk); // rubber buttpad
+    // top carry bar + front/rear posts
+    part(0.036, 0.024, 0.24, 0, 0.145, 0.19, steel);
+    part(0.036, 0.085, 0.032, 0, 0.102, 0.3, steel);
+    part(0.036, 0.085, 0.032, 0, 0.102, 0.08, steel);
+    // brass pressure gauge dial on top of valve block
+    const dial = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.044, 0.022, 14), brass);
+    dial.position.set(0, 0.082, -0.01);
+    g.add(dial);
+    const face = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.024, 14), mat(0xf2ebdf, { roughness: 0.7, metalness: 0 }));
+    face.position.set(0, 0.083, -0.01);
+    g.add(face);
+    part(0.008, 0.006, 0.032, 0.006, 0.097, -0.018, tank).rotation.y = 0.55; // pressure needle
+    // twin pressurized red fuel tanks slung underneath with steel clamp straps & yellow hazard bands
+    [-0.062, 0.062].forEach(tx => {
+      cylZ(0.056, 0.42, tank, tx, -0.145, -0.11, 14);
+      const capF = new THREE.Mesh(new THREE.SphereGeometry(0.056, 12, 8), tank);
+      capF.position.set(tx, -0.145, -0.32);
+      const capR = capF.clone();
+      capR.position.z = 0.1;
+      g.add(capF, capR);
+      cylZ(0.059, 0.045, hazard, tx, -0.145, -0.25, 14);
+      [-0.2, 0.0].forEach(sz => cylZ(0.06, 0.02, wear, tx, -0.145, sz, 14));
+      cylZ(0.016, 0.18, copper, tx * 0.7, -0.06, -0.36, 8); // feed pipes
+    });
+    part(0.22, 0.024, 0.04, 0, -0.095, -0.2, steel); // cross mounting bracket
+    // flame lance + perforated cylindrical heat shroud + brass nozzle & igniter cage
+    cylZ(0.032, 0.64, brass, 0, 0.025, -0.36, 12);
+    cylZ(0.056, 0.38, steel, 0, 0.025, -0.32, 16); // perforated heat shroud
+    cylZ(0.058, 0.016, wear, 0, 0.025, -0.13, 16);
+    cylZ(0.058, 0.016, wear, 0, 0.025, -0.51, 16);
+    for (let i = 0; i < 5; i++) {
+      const vz = -0.18 - i * 0.068;
+      part(0.118, 0.022, 0.028, 0, 0.025, vz, blk);
+      part(0.022, 0.118, 0.028, 0, 0.025, vz, blk);
+    }
+    cylZ(0.048, 0.095, brass, 0, 0.025, -0.68, 14, 0.034); // flared flame nozzle
+    cylZ(0.034, 0.04, blk, 0, 0.025, -0.715, 12); // nozzle bore
+    part(0.014, 0.058, 0.016, 0, -0.025, -0.68, wear); // igniter bracket
+    part(0.014, 0.014, 0.068, 0, -0.05, -0.71, wear);
+    const pilot = new THREE.Mesh(new THREE.SphereGeometry(0.028, 10, 8), new THREE.MeshBasicMaterial({ color: 0x60a5fa, depthTest: true, depthWrite: true, fog: false }));
+    pilot.position.set(0, -0.032, -0.735);
+    g.add(pilot);
   } else if (key === 'flamer') {
     const tank = mat(0xb91c1c, { metalness: 0.5, roughness: 0.4 }), brass = mat(0xd4a640, { metalness: 0.9, roughness: 0.3 });
     part(0.1, 0.16, 0.36, 0, -0.02, 0.18, dark);
@@ -4815,10 +4927,94 @@ function buildGunModelFresh(key, view, dual = false) {
       part(0.14, 0.154, 0.08, 0.05, 0.0, -0.52, blood);
     }
     g.userData.melee = true;
+  } else if (key === 'pistol' && !IS_TOUCH) {
+    // 2026-12-10 (laptop): GM Pistol tactical sidearm — beveled slate slide with rear serrations & bare-steel edges,
+    // polymer rail frame, angled grip with mag baseplate, steel barrel & 3-dot tritium iron sights
+    const slide = mat(0x3a4354, { roughness: 0.48, metalness: 0.55 });
+    const frame = mat(0x1b1e25, { roughness: 0.72, metalness: 0.2 });
+    const gripP = mat(0x282d36, { roughness: 0.85, metalness: 0.1 });
+    const wear = mat(0x939eab, { roughness: 0.3, metalness: 0.88 });
+    const greenDot = new THREE.MeshBasicMaterial({ color: 0x4ade80, depthTest: true, depthWrite: true, fog: false });
+    const redDot = new THREE.MeshBasicMaterial({ color: 0xff3b3b, depthTest: true, depthWrite: true, fog: false });
+    // angled grip + textured side panels + mag heel baseplate + trigger guard
+    part(0.066, 0.19, 0.094, 0, -0.115, 0.068, frame).rotation.x = -0.24;
+    part(0.072, 0.135, 0.07, 0, -0.115, 0.07, gripP).rotation.x = -0.24;
+    part(0.074, 0.022, 0.104, 0, -0.212, 0.095, wear).rotation.x = -0.24; // mag baseplate
+    part(0.068, 0.05, 0.36, 0, -0.026, -0.085, frame); // polymer lower frame + dust cover
+    for (let i = 0; i < 3; i++) part(0.056, 0.01, 0.022, 0, -0.054, -0.165 - i * 0.038, gripP); // underbarrel rail
+    part(0.022, 0.016, 0.11, 0, -0.096, -0.03, frame); // trigger guard
+    part(0.022, 0.048, 0.018, 0, -0.072, -0.082, frame);
+    part(0.012, 0.04, 0.015, 0, -0.065, -0.018, wear).rotation.x = 0.28; // trigger
+    // beveled top slide + worn bare-steel edges + rear cocking serrations + ejection port
+    part(0.086, 0.074, 0.4, 0, 0.028, -0.075, slide);
+    part(0.068, 0.016, 0.395, 0, 0.07, -0.075, slide); // chamfered top crown
+    [-1, 1].forEach(sd => part(0.009, 0.009, 0.396, sd * 0.039, 0.068, -0.075, wear));
+    for (let i = 0; i < 5; i++) part(0.092, 0.052, 0.01, 0, 0.028, 0.088 - i * 0.022, frame); // rear serrations
+    part(0.056, 0.044, 0.082, 0.022, 0.038, -0.075, wear); // exposed steel barrel hood in ejection port
+    cylZ(0.02, 0.09, wear, 0, 0.024, -0.305, 12); // protruding steel barrel
+    cylZ(0.013, 0.095, frame, 0, 0.024, -0.308, 10); // bore
+    cylZ(0.01, 0.05, wear, 0, -0.012, -0.275, 8); // recoil guide rod
+    // 3-dot tritium iron sights
+    [-0.024, 0.024].forEach(sx => {
+      part(0.016, 0.022, 0.024, sx, 0.086, 0.1, frame);
+      part(0.008, 0.008, 0.008, sx, 0.089, 0.113, greenDot);
+    });
+    part(0.014, 0.024, 0.028, 0, 0.086, -0.255, frame);
+    part(0.009, 0.009, 0.008, 0, 0.091, -0.24, redDot);
   } else if (key === 'pistol') {
     part(0.07, 0.18, 0.09, 0, -0.1, 0.05, dark);
     part(0.08, 0.11, 0.34, 0, 0, -0.08, body);
     part(0.04, 0.04, 0.1, 0, 0.01, -0.29, accent);
+  } else if (key === 'shotgun' && !IS_TOUCH) {
+    // 2026-12-10 (laptop): Floor Sweeper pump-action trench shotgun — walnut stock & ribbed forend, steel receiver with
+    // 4-shell side saddle, perforated barrel heat shield, underbarrel mag tube & ghost-ring iron sights
+    const wood = mat(0x7c4520, { roughness: 0.68, metalness: 0.04 });
+    const woodD = mat(0x562c12, { roughness: 0.74, metalness: 0.04 });
+    const steel = mat(0x252a33, { roughness: 0.48, metalness: 0.65 });
+    const wear = mat(0x8c96a4, { roughness: 0.34, metalness: 0.85 });
+    const blk = mat(0x17191e, { roughness: 0.65, metalness: 0.3 });
+    const shellR = mat(0xd33a2c, { roughness: 0.5, metalness: 0.1 });
+    const brass = mat(0xc9a24b, { roughness: 0.32, metalness: 0.88 });
+    // walnut buttstock + angled grip wrist + rubber recoil pad
+    part(0.076, 0.145, 0.28, 0, -0.052, 0.35, wood).rotation.x = 0.08;
+    part(0.068, 0.095, 0.16, 0, -0.068, 0.175, wood).rotation.x = -0.34;
+    part(0.082, 0.16, 0.036, 0, -0.066, 0.495, blk);
+    // heavy steel receiver + worn top bevel strips + side ejection bolt + trigger guard
+    part(0.106, 0.128, 0.34, 0, 0.0, -0.045, steel);
+    [-1, 1].forEach(sd => part(0.01, 0.01, 0.34, sd * 0.052, 0.063, -0.045, wear));
+    part(0.014, 0.042, 0.11, 0.054, 0.012, -0.06, wear); // chrome bolt carrier
+    part(0.022, 0.016, 0.11, 0, -0.095, 0.04, steel);
+    part(0.014, 0.04, 0.016, 0, -0.072, 0.045, wear).rotation.x = 0.25;
+    // left-side shell saddle holding 4 red-and-brass 12-gauge shells (clearly visible in first-person hip view)
+    part(0.016, 0.072, 0.22, -0.058, 0.0, -0.04, blk);
+    for (let i = 0; i < 4; i++) {
+      const sz = 0.035 - i * 0.05;
+      const sh = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.075, 8), shellR);
+      sh.position.set(-0.072, 0.0, sz);
+      const bs = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.017, 0.022, 8), brass);
+      bs.position.set(-0.072, 0.034, sz);
+      g.add(sh, bs);
+    }
+    // upper barrel + perforated heat shield + underbarrel mag tube + barrel clamp
+    cylZ(0.026, 0.66, steel, 0, 0.036, -0.54, 14);
+    cylZ(0.018, 0.06, blk, 0, 0.036, -0.85, 10); // bore
+    cylZ(0.034, 0.36, steel, 0, 0.04, -0.44, 12); // heat shield collar
+    for (let i = 0; i < 5; i++) part(0.072, 0.02, 0.026, 0, 0.052, -0.3 - i * 0.065, blk); // heat shield vents
+    cylZ(0.023, 0.56, steel, 0, -0.03, -0.49, 12); // tubular magazine
+    cylZ(0.026, 0.035, wear, 0, -0.03, -0.77, 12); // knurled mag cap
+    part(0.054, 0.09, 0.036, 0, 0.003, -0.72, wear); // barrel-to-mag clamp
+    // chunky ribbed walnut pump forend
+    part(0.094, 0.076, 0.25, 0, -0.036, -0.46, wood);
+    for (let i = 0; i < 5; i++) part(0.098, 0.08, 0.014, 0, -0.036, -0.37 - i * 0.044, woodD);
+    // top rail + ghost-ring rear sight + orange front bead sight
+    part(0.044, 0.014, 0.24, 0, 0.071, -0.04, blk);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.02, 0.005, 6, 14), wear);
+    ring.position.set(0, 0.098, 0.065);
+    g.add(ring);
+    part(0.012, 0.028, 0.022, 0, 0.076, -0.84, blk);
+    const bead = new THREE.Mesh(new THREE.SphereGeometry(0.01, 8, 6), new THREE.MeshBasicMaterial({ color: 0xff5a1f, depthTest: true, depthWrite: true, fog: false }));
+    bead.position.set(0, 0.096, -0.84);
+    g.add(bead);
   } else if (key === 'shotgun') {
     part(0.1, 0.13, 0.3, 0, -0.02, 0.22, body);
     part(0.11, 0.12, 0.5, 0, 0, -0.15, dark);
@@ -4834,7 +5030,6 @@ function buildGunModelFresh(key, view, dual = false) {
     const blk = mat(0x1b1d21, { roughness: 0.55, metalness: 0.45 });
     const brass = mat(0xc9a24b, { roughness: 0.3, metalness: 0.9 });
     const ruby = mat(0x6e1414, { roughness: 0.3, metalness: 0.5 });
-    const cylZ = (r, len, m, x, y, z, seg = 14, r2 = r) => { const o = new THREE.Mesh(new THREE.CylinderGeometry(r, r2, len, seg), m); o.rotation.x = Math.PI / 2; o.position.set(x, y, z); g.add(o); return o; };
     // stock: steel buffer tube, olive stock body with a padded cheek-piece, black butt pad
     cylZ(0.032, 0.32, wear, 0, 0.0, 0.3);
     part(0.075, 0.15, 0.26, 0, -0.05, 0.36, od);
@@ -4877,7 +5072,7 @@ function buildGunModelFresh(key, view, dual = false) {
     // stepped top rail with teeth
     part(0.07, 0.025, 0.46, 0, 0.17, -0.25, blk);
     for (let i = 0; i < 10; i++) part(0.074, 0.014, 0.018, 0, 0.188, -0.06 - i * 0.04, blk);
-    // hooded reflex sight: mount block, open tube with top + side caps, ruby lens ring, glowing dot
+    // hooded reflex sight: mount block, open tube with top + side caps, ruby lens ring, glowing dot centered in hood
     part(0.06, 0.05, 0.09, 0, 0.205, -0.17, blk);
     const hood = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, 0.15, 16, 1, true), od);
     hood.material = hood.material.clone();
@@ -4890,11 +5085,11 @@ function buildGunModelFresh(key, view, dual = false) {
     const ring = new THREE.Mesh(new THREE.TorusGeometry(0.05, 0.005, 6, 20), ruby);
     ring.position.set(0, 0.27, -0.098);
     g.add(ring);
-    const lens = new THREE.Mesh(new THREE.CircleGeometry(0.04, 16), new THREE.MeshBasicMaterial({ color: 0x5a1010, transparent: true, opacity: 0.45, depthWrite: false }));
-    lens.position.set(0, 0.27, -0.2);
+    const lens = new THREE.Mesh(new THREE.CircleGeometry(0.042, 16), new THREE.MeshBasicMaterial({ color: 0x5a1010, transparent: true, opacity: 0.42, depthWrite: false }));
+    lens.position.set(0, 0.27, -0.165);
     g.add(lens);
-    const dot = new THREE.Mesh(new THREE.SphereGeometry(0.011, 8, 8), new THREE.MeshBasicMaterial({ color: 0xff2a2a }));
-    dot.position.set(0, 0.27, -0.205);
+    const dot = new THREE.Mesh(new THREE.SphereGeometry(0.012, 8, 8), new THREE.MeshBasicMaterial({ color: 0xff2a2a, depthTest: true, depthWrite: true, fog: false }));
+    dot.position.set(0, 0.27, -0.15);
     g.add(dot);
   } else if (key === 'mgl') {
     // 6-shot revolver grenade launcher: fat drum, short wide barrel, folding stock, foregrip
@@ -4919,6 +5114,56 @@ function buildGunModelFresh(key, view, dual = false) {
     g.add(tube);
     part(0.05, 0.12, 0.06, 0, -0.1, -0.56, dark).rotation.x = 0.2; // foregrip
     part(0.05, 0.06, 0.14, 0, 0.14, -0.12, dark); // sight
+  } else if (key === 'auto12' && !IS_TOUCH) {
+    // 2026-12-10 (laptop): Liquidator AA-12 heavy crimson full-auto shotgun — monolithic crimson slab chassis with worn
+    // steel bevels, huge front-facing 32-round drum with radial ribs & brass peek window, vented shroud & boxy reflex optic
+    const red = mat(0xb21b3b, { metalness: 0.25, roughness: 0.5 });
+    const redD = mat(0x7c1229, { metalness: 0.25, roughness: 0.62 });
+    const blk = mat(0x1b1e25, { metalness: 0.45, roughness: 0.55 });
+    const steel = mat(0x363c48, { metalness: 0.65, roughness: 0.42 });
+    const wear = mat(0x8e98a6, { metalness: 0.85, roughness: 0.34 });
+    const brass = mat(0xc9a24b, { metalness: 0.88, roughness: 0.3 });
+    // monolithic crimson AA-12 buttstock + upper/lower receiver + cheek weld
+    part(0.122, 0.165, 0.62, 0, 0.005, 0.04, red);
+    part(0.102, 0.032, 0.28, 0, 0.096, 0.19, redD); // cheek riser
+    part(0.128, 0.195, 0.045, 0, -0.01, 0.37, blk); // thick rubber recoil pad
+    [-1, 1].forEach(sd => part(0.012, 0.012, 0.62, sd * 0.061, 0.088, 0.04, wear));
+    part(0.014, 0.048, 0.12, 0.06, 0.025, -0.06, wear); // ejection bolt window
+    part(0.036, 0.018, 0.026, -0.075, 0.052, -0.1, wear); // left charging handle
+    part(0.058, 0.17, 0.084, 0, -0.145, 0.045, blk).rotation.x = -0.3;
+    part(0.022, 0.018, 0.12, 0, -0.11, -0.045, blk);
+    // forward-facing 32-round drum magazine (axis along Z) with radial ribs, hub & brass shell window
+    cylZ(0.135, 0.115, blk, 0, -0.185, -0.19, 18);
+    cylZ(0.138, 0.016, wear, 0, -0.185, -0.132, 18);
+    cylZ(0.044, 0.128, steel, 0, -0.185, -0.19, 12);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const rib = part(0.016, 0.255, 0.124, 0, -0.185, -0.19, steel);
+      rib.rotation.z = a;
+    }
+    part(0.044, 0.055, 0.016, -0.068, -0.145, -0.128, brass); // ammo counter peek window
+    part(0.086, 0.08, 0.12, 0, -0.08, -0.19, steel); // drum feed tower
+    // vented barrel shroud, heavy 12-gauge barrel, rectangular compensator & angled foregrip
+    part(0.114, 0.124, 0.34, 0, 0.022, -0.43, steel);
+    [-1, 1].forEach(sd => part(0.01, 0.01, 0.34, sd * 0.057, 0.084, -0.43, wear));
+    for (let i = 0; i < 4; i++) part(0.122, 0.036, 0.034, 0, 0.028, -0.32 - i * 0.072, blk);
+    cylZ(0.032, 0.26, steel, 0, 0.03, -0.68, 12);
+    part(0.076, 0.072, 0.095, 0, 0.03, -0.79, blk); // blocky muzzle brake
+    part(0.082, 0.028, 0.022, 0, 0.03, -0.77, wear);
+    cylZ(0.024, 0.04, blk, 0, 0.03, -0.825, 10);
+    part(0.05, 0.14, 0.062, 0, -0.095, -0.45, blk).rotation.x = 0.25;
+    // full-length top rail + chunky hooded square reflex optic
+    part(0.062, 0.022, 0.56, 0, 0.102, -0.18, blk);
+    for (let i = 0; i < 10; i++) part(0.066, 0.01, 0.02, 0, 0.116, 0.05 - i * 0.05, blk);
+    part(0.07, 0.026, 0.11, 0, 0.132, -0.13, steel);
+    [-0.036, 0.036].forEach(sx => part(0.014, 0.084, 0.11, sx, 0.182, -0.13, redD));
+    part(0.086, 0.016, 0.11, 0, 0.224, -0.13, red);
+    const lens = new THREE.Mesh(new THREE.PlaneGeometry(0.058, 0.068), new THREE.MeshBasicMaterial({ color: 0x3a0f1c, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide }));
+    lens.position.set(0, 0.182, -0.13);
+    g.add(lens);
+    const dot = new THREE.Mesh(new THREE.SphereGeometry(0.01, 8, 8), new THREE.MeshBasicMaterial({ color: 0xff2a2a, depthTest: true, depthWrite: true, fog: false }));
+    dot.position.set(0, 0.182, -0.122);
+    g.add(dot);
   } else if (key === 'auto12') {
     // boxy auto shotgun with a fat drum
     const red = mat(0x9f1239, { metalness: 0.4, roughness: 0.45 });
@@ -4931,6 +5176,63 @@ function buildGunModelFresh(key, view, dual = false) {
     drum.position.set(0, -0.17, -0.16);
     g.add(drum);
     part(0.05, 0.05, 0.14, 0, 0.11, -0.12, dark);
+  } else if (key === 'sniper' && !IS_TOUCH) {
+    // 2026-12-10 (laptop): Moon Sniper precision bolt-action rifle — olive-sage chassis with cheek riser, right bolt
+    // handle, detachable mag, slotted handguard + folded bipod, tank muzzle brake & ringed scope with cyan ocular lens
+    const chas = mat(0x495b45, { roughness: 0.72, metalness: 0.18 });
+    const chasD = mat(0x323f2f, { roughness: 0.78, metalness: 0.18 });
+    const steel = mat(0x232730, { roughness: 0.48, metalness: 0.65 });
+    const wear = mat(0x909aa8, { roughness: 0.32, metalness: 0.88 });
+    const blk = mat(0x16191f, { roughness: 0.6, metalness: 0.35 });
+    const lensM = mat(0x155e75, { roughness: 0.15, metalness: 0.3, emissive: 0x0e7490, emissiveIntensity: 0.5 });
+    // precision chassis buttstock + adjustable cheek rest + rubber buttpad + pistol grip
+    part(0.076, 0.052, 0.3, 0, 0.015, 0.32, chas);
+    part(0.068, 0.042, 0.24, 0, -0.095, 0.34, chasD); // thumbhole bottom strut
+    part(0.072, 0.16, 0.045, 0, -0.035, 0.475, blk); // buttpad
+    part(0.084, 0.036, 0.17, 0, 0.074, 0.31, blk); // adjustable cheek pad
+    [-0.025, 0.025].forEach(sx => part(0.012, 0.04, 0.014, sx, 0.048, 0.31, wear));
+    part(0.054, 0.16, 0.074, 0, -0.125, 0.125, blk).rotation.x = -0.26;
+    part(0.02, 0.016, 0.11, 0, -0.095, 0.035, blk);
+    // steel receiver + worn bevels + bolt handle & tactical knob + detachable magazine
+    part(0.096, 0.116, 0.38, 0, 0.004, -0.06, steel);
+    [-1, 1].forEach(sd => part(0.01, 0.01, 0.38, sd * 0.048, 0.062, -0.06, wear));
+    part(0.065, 0.018, 0.02, 0.068, 0.022, 0.03, wear).rotation.z = -0.35; // bolt arm
+    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.022, 10, 8), wear);
+    knob.position.set(0.1, 0.008, 0.03);
+    g.add(knob);
+    part(0.066, 0.135, 0.12, 0, -0.115, -0.11, blk).rotation.x = 0.08; // box magazine
+    // slotted olive handguard + folded twin bipod legs
+    part(0.092, 0.096, 0.42, 0, 0.005, -0.45, chas);
+    [-1, 1].forEach(sd => {
+      part(0.01, 0.01, 0.42, sd * 0.046, 0.053, -0.45, wear);
+      cylZ(0.013, 0.26, blk, sd * 0.06, -0.042, -0.53, 8); // folded bipod leg
+      cylZ(0.018, 0.032, wear, sd * 0.06, -0.042, -0.4, 8); // bipod foot
+    });
+    for (let i = 0; i < 5; i++) part(0.098, 0.022, 0.032, 0, 0.012, -0.3 - i * 0.072, blk); // M-LOK slots
+    // heavy fluted steel barrel + dual-baffle tank muzzle brake
+    cylZ(0.024, 0.56, steel, 0, 0.024, -0.84, 14);
+    cylZ(0.027, 0.022, wear, 0, 0.024, -0.66, 12);
+    part(0.082, 0.052, 0.125, 0, 0.024, -1.12, steel); // tank muzzle brake
+    [-1.09, -1.145].forEach(bz => part(0.088, 0.026, 0.022, 0, 0.024, bz, blk)); // baffle vents
+    cylZ(0.018, 0.04, blk, 0, 0.024, -1.175, 10);
+    // top rail + twin scope rings + stepped telescopic scope with turrets & cyan ocular lens
+    part(0.052, 0.02, 0.44, 0, 0.074, -0.14, blk);
+    [-0.06, -0.24].forEach(rz => {
+      part(0.058, 0.055, 0.036, 0, 0.11, rz, blk);
+      cylZ(0.038, 0.036, wear, 0, 0.172, rz, 14);
+    });
+    cylZ(0.029, 0.34, blk, 0, 0.172, -0.16, 14); // scope main tube
+    cylZ(0.044, 0.11, blk, 0, 0.172, 0.03, 16, 0.032); // rear ocular bell
+    cylZ(0.047, 0.014, wear, 0, 0.172, 0.082, 16); // ocular ring
+    cylZ(0.036, 0.01, lensM, 0, 0.172, 0.086, 14); // cyan-coated rear lens
+    cylZ(0.034, 0.14, blk, 0, 0.172, -0.37, 16, 0.049); // front objective bell
+    cylZ(0.051, 0.016, wear, 0, 0.172, -0.435, 16);
+    const elev = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.019, 0.038, 10), wear);
+    elev.position.set(0, 0.214, -0.15);
+    const wind = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.034, 10), wear);
+    wind.rotation.z = Math.PI / 2;
+    wind.position.set(-0.044, 0.172, -0.15);
+    g.add(elev, wind);
   } else if (key === 'sniper') {
     part(0.1, 0.14, 0.32, 0, -0.03, 0.25, body);
     part(0.1, 0.12, 0.6, 0, 0, -0.15, dark);
@@ -4976,6 +5278,8 @@ function buildGunModelFresh(key, view, dual = false) {
     g.userData.heatMat = tubeMat;
   } else if (key === 'rpg') {
     const tubeM = mat(0x1f2125, { metalness: 0.5, roughness: 0.45 }), woodM = mat(0x9a5b2a, { metalness: 0, roughness: 0.6 }), gripM = mat(0x3a2a1e, { metalness: 0, roughness: 0.8 }), greenM = mat(0x3f5a3a, { metalness: 0.3, roughness: 0.5 }), fuseM = mat(0xcbd5e1, { metalness: 1, roughness: 0.2 });
+    const wear = !IS_TOUCH ? mat(0x8c96a4, { metalness: 0.82, roughness: 0.35 }) : null;
+    const bandY = !IS_TOUCH ? mat(0xe4bd2c, { metalness: 0.1, roughness: 0.55 }) : null;
     const offsets = dual ? [-0.14, 0.14] : [0];
     const cyl = (r1, r2, len, z, m, y = 0, x = 0, parent = g) => {
       const c = new THREE.Mesh(new THREE.CylinderGeometry(r1, r2, len, 12), m);
@@ -4989,6 +5293,13 @@ function buildGunModelFresh(key, view, dual = false) {
       cyl(0.1, 0.05, 0.14, 0.5, tubeM, 0, ox);
       cyl(0.06, 0.06, 1.0, -0.05, tubeM, 0, ox);
       cyl(0.085, 0.085, 0.36, 0.12, woodM, 0, ox);
+      if (!IS_TOUCH) {
+        // steel heat-shield clamp bands, rear venturi collar & muzzle bell rim
+        cyl(0.104, 0.104, 0.02, 0.56, wear, 0, ox);
+        cyl(0.089, 0.089, 0.022, 0.28, wear, 0, ox);
+        cyl(0.089, 0.089, 0.022, -0.04, wear, 0, ox);
+        cyl(0.066, 0.066, 0.032, -0.53, wear, 0, ox);
+      }
       const wb = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.045, 0.24, 12), greenM);
       wb.rotation.x = -Math.PI / 2;
       wb.position.set(ox, 0, -0.66);
@@ -4999,6 +5310,10 @@ function buildGunModelFresh(key, view, dual = false) {
       fuse.rotation.x = Math.PI / 2;
       fuse.position.set(ox, 0, -1.1);
       warhead.add(wb, wt, fuse);
+      if (!IS_TOUCH) {
+        cyl(0.113, 0.113, 0.028, -0.78, bandY, 0, ox, warhead); // yellow explosive warhead band
+        cyl(0.032, 0.055, 0.06, -1.03, wear, 0, ox, warhead); // steel piezo nose cap
+      }
     });
     if (dual) {
       part(0.32, 0.05, 0.08, 0, 0, -0.25, tubeM);
@@ -5006,7 +5321,15 @@ function buildGunModelFresh(key, view, dual = false) {
     }
     part(0.05, 0.16, 0.06, 0, -0.11, -0.16, gripM).rotation.x = 0.2;
     part(0.05, 0.16, 0.06, 0, -0.11, 0.12, gripM).rotation.x = 0.2;
-    part(0.03, 0.08, 0.05, 0, 0.08, -0.3, tubeM);
+    if (IS_TOUCH) {
+      part(0.03, 0.08, 0.05, 0, 0.08, -0.3, tubeM);
+    } else {
+      // open flip-up iron ladder sight frame & front trigger guard loop
+      part(0.03, 0.04, 0.05, 0, 0.065, -0.3, tubeM);
+      [-0.028, 0.028].forEach(sx => part(0.01, 0.09, 0.014, sx, 0.115, -0.32, wear));
+      part(0.066, 0.012, 0.014, 0, 0.158, -0.32, wear);
+      part(0.018, 0.016, 0.085, 0, -0.135, -0.22, tubeM);
+    }
     g.add(warhead);
     g.userData.warhead = warhead;
   } else if (key === 'ak' || key === 'golden') {
@@ -5033,17 +5356,110 @@ function buildGunModelFresh(key, view, dual = false) {
     part(0.02, 0.07, 0.03, 0, 0.05, -0.8, steel); // front sight post
     part(0.045, 0.02, 0.06, 0, 0.1, -0.2, steelL); // rear sight
     part(0.07, 0.11, 0.3, 0, -0.04, 0.33, gold ? goldMat : wood).rotation.x = 0.1; // stock
-    if (!IS_TOUCH && !gold) {
-      // 2026-12-10 laptop detail: stamped dust-cover ribs, handguard grooves, ribbed banana mag
-      for (let i = 0; i < 5; i++) part(0.062, 0.006, 0.01, 0, 0.089, 0.1 - i * 0.06, steelL);
-      [-1, 1].forEach(sd => [-0.03, -0.055].forEach(gy => part(0.004, 0.008, 0.26, sd * 0.031, gy, -0.4, woodD)));
+    if (!IS_TOUCH) {
+      // 2026-12-10 laptop detail: stamped dust-cover ribs, handguard grooves, ribbed banana mag (standard + golden AK)
+      const ribM = gold ? ebony : steelL;
+      for (let i = 0; i < 5; i++) part(0.062, 0.006, 0.01, 0, 0.089, 0.1 - i * 0.06, ribM);
+      [-1, 1].forEach(sd => [-0.03, -0.055].forEach(gy => part(0.004, 0.008, 0.26, sd * 0.031, gy, -0.4, gold ? goldMat : woodD)));
     }
     part(0.075, 0.15, 0.03, 0, -0.07, 0.49, gold ? ebony : steel); // buttplate
     const magM = gold ? ebony : mat(0x24262b, { metalness: 0.6, roughness: 0.5 });
     [[-0.11, -0.04, 0.12], [-0.19, -0.075, 0.26], [-0.26, -0.12, 0.42]].forEach(([y, z, r]) => { part(0.062, 0.12, 0.1, 0, y, z - 0.07, magM).rotation.x = r; }); // curved banana mag
-    if (!IS_TOUCH && !gold) [[-0.11, -0.04, 0.12], [-0.19, -0.075, 0.26], [-0.26, -0.12, 0.42]].forEach(([y, z, r]) => { part(0.068, 0.014, 0.104, 0, y, z - 0.07, steelL).rotation.x = r; });
+    if (!IS_TOUCH) [[-0.11, -0.04, 0.12], [-0.19, -0.075, 0.26], [-0.26, -0.12, 0.42]].forEach(([y, z, r]) => { part(0.068, 0.014, 0.104, 0, y, z - 0.07, steelL).rotation.x = r; });
     part(0.05, 0.14, 0.07, 0, -0.1, 0.12, woodD).rotation.x = -0.35; // pistol grip
     part(0.02, 0.05, 0.05, 0, -0.065, -0.02, steel); // trigger guard
+  } else if (key === 'smg' && !IS_TOUCH) {
+    // 2026-12-10 (laptop): Degen SMG compact PDW — collapsible twin-bar wire stock, stamped gunmetal receiver with
+    // FLIPSIDE mustard stripe, curved high-cap stick mag, stubby foregrip, ported suppressor & hooded micro red-dot
+    const gun = mat(0x2d3340, { roughness: 0.52, metalness: 0.55 });
+    const gunD = mat(0x1b1f27, { roughness: 0.62, metalness: 0.4 });
+    const wear = mat(0x8e98a6, { roughness: 0.34, metalness: 0.85 });
+    const goldS = mat(0xe4bd2c, { roughness: 0.55, metalness: 0.12 });
+    // collapsible wire stock bars + rubber buttpad
+    [-0.036, 0.036].forEach(sx => cylZ(0.01, 0.24, wear, sx, -0.008, 0.24, 8));
+    part(0.088, 0.145, 0.036, 0, -0.028, 0.365, gunD);
+    // stamped receiver + mustard accent stripe + cocking tube + side charging handle + pistol grip
+    part(0.092, 0.118, 0.38, 0, 0.005, -0.04, gun);
+    [-1, 1].forEach(sd => {
+      part(0.01, 0.01, 0.38, sd * 0.046, 0.064, -0.04, wear);
+      part(0.008, 0.022, 0.24, sd * 0.048, 0.018, -0.04, goldS);
+    });
+    cylZ(0.022, 0.24, gunD, 0, 0.055, -0.28, 10); // cocking tube above handguard
+    part(0.038, 0.016, 0.024, -0.04, 0.055, -0.32, wear); // left charging handle
+    part(0.054, 0.16, 0.078, 0, -0.125, 0.055, gunD).rotation.x = -0.3;
+    part(0.02, 0.016, 0.1, 0, -0.092, -0.02, gunD);
+    // curved high-capacity stick magazine
+    [[-0.12, -0.15, 0.14], [-0.23, -0.175, 0.22]].forEach(([my, mz, mr]) => {
+      part(0.048, 0.14, 0.076, 0, my, mz, gunD).rotation.x = mr;
+      part(0.054, 0.014, 0.08, 0, my, mz, wear).rotation.x = mr;
+    });
+    // ribbed handguard + angled stubby foregrip + ported suppressor barrel
+    part(0.084, 0.082, 0.2, 0, -0.01, -0.32, gunD);
+    for (let i = 0; i < 4; i++) part(0.088, 0.06, 0.014, 0, -0.01, -0.25 - i * 0.042, gun);
+    part(0.044, 0.11, 0.052, 0, -0.095, -0.33, gunD).rotation.x = 0.32;
+    cylZ(0.03, 0.17, gun, 0, 0.015, -0.47, 14); // chunky suppressor
+    [-0.43, -0.49, -0.54].forEach(sz => cylZ(0.033, 0.012, wear, 0, 0.015, sz, 14));
+    cylZ(0.018, 0.03, gunD, 0, 0.015, -0.548, 10);
+    // top rail + crisp rectangular micro reflex sight
+    part(0.054, 0.018, 0.3, 0, 0.076, -0.06, gunD);
+    part(0.062, 0.022, 0.09, 0, 0.098, -0.08, gun);
+    [-0.034, 0.034].forEach(sx => part(0.012, 0.074, 0.076, sx, 0.146, -0.08, gunD));
+    part(0.08, 0.014, 0.076, 0, 0.184, -0.08, wear);
+    const lens = new THREE.Mesh(new THREE.PlaneGeometry(0.056, 0.06), new THREE.MeshBasicMaterial({ color: 0x22384d, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide }));
+    lens.position.set(0, 0.146, -0.08);
+    g.add(lens);
+    const dot = new THREE.Mesh(new THREE.SphereGeometry(0.009, 8, 8), new THREE.MeshBasicMaterial({ color: 0xff2a2a, depthTest: true, depthWrite: true, fog: false }));
+    dot.position.set(0, 0.146, -0.072);
+    g.add(dot);
+  } else if (key === 'rifle' && !IS_TOUCH) {
+    // 2026-12-10 (laptop): Moon Rifle tactical carbine — crane stock, FLIPSIDE navy-slate flat-top receiver with cream
+    // accent stripe, ribbed STANAG mag, quad-rail handguard + vertical grip, flash hider & hooded holographic sight
+    const navy = mat(0x314a7a, { roughness: 0.58, metalness: 0.3 });
+    const navyD = mat(0x213256, { roughness: 0.65, metalness: 0.3 });
+    const blk = mat(0x1a1d24, { roughness: 0.58, metalness: 0.42 });
+    const wear = mat(0x8e98a6, { roughness: 0.34, metalness: 0.85 });
+    const cream = mat(0xe6dccb, { roughness: 0.65, metalness: 0.05 });
+    // crane stock + buffer tube + cheek flanks + rubber buttpad
+    cylZ(0.028, 0.28, wear, 0, 0.012, 0.29, 12);
+    part(0.074, 0.135, 0.22, 0, -0.025, 0.35, blk);
+    [-0.042, 0.042].forEach(sx => cylZ(0.022, 0.21, navyD, sx, 0.005, 0.34, 10));
+    part(0.084, 0.165, 0.036, 0, -0.032, 0.465, blk);
+    // flat-top receiver + cream accent strip + worn top edges + grip + STANAG mag
+    part(0.098, 0.125, 0.36, 0, 0.0, -0.04, navy);
+    [-1, 1].forEach(sd => {
+      part(0.01, 0.01, 0.36, sd * 0.049, 0.063, -0.04, wear);
+      part(0.008, 0.022, 0.26, sd * 0.051, 0.018, -0.05, cream);
+    });
+    part(0.014, 0.04, 0.1, 0.05, 0.018, -0.05, blk); // ejection dust cover
+    part(0.054, 0.165, 0.078, 0, -0.135, 0.065, blk).rotation.x = -0.3;
+    part(0.02, 0.016, 0.11, 0, -0.098, -0.015, blk);
+    part(0.062, 0.2, 0.095, 0, -0.16, -0.11, blk).rotation.x = 0.14;
+    [-0.12, -0.18].forEach(my => part(0.066, 0.014, 0.098, 0, my, -0.11, wear).rotation.x = 0.14);
+    // ventilated quad-rail handguard + vertical foregrip + gas block + birdcage flash hider
+    part(0.092, 0.105, 0.32, 0, 0.008, -0.39, blk);
+    [-1, 1].forEach(sd => part(0.01, 0.01, 0.32, sd * 0.046, 0.06, -0.39, wear));
+    for (let i = 0; i < 6; i++) {
+      const rz = -0.26 - i * 0.048;
+      part(0.102, 0.024, 0.02, 0, 0.008, rz, navyD);
+      part(0.052, 0.012, 0.02, 0, 0.066, rz, blk);
+    }
+    part(0.046, 0.145, 0.054, 0, -0.105, -0.4, blk); // vertical foregrip
+    cylZ(0.021, 0.24, blk, 0, 0.018, -0.64, 12); // barrel
+    part(0.028, 0.095, 0.042, 0, 0.052, -0.58, blk); // gas block + front sight post
+    cylZ(0.028, 0.072, wear, 0, 0.018, -0.745, 12); // birdcage flash hider
+    cylZ(0.018, 0.075, blk, 0, 0.018, -0.75, 10);
+    // top rail + hooded EOTech-style holographic sight
+    part(0.056, 0.02, 0.44, 0, 0.072, -0.14, blk);
+    part(0.072, 0.028, 0.12, 0, 0.102, -0.11, navyD);
+    [-0.038, 0.038].forEach(sx => part(0.015, 0.088, 0.1, sx, 0.158, -0.11, navy));
+    part(0.092, 0.018, 0.1, 0, 0.202, -0.11, navy);
+    [-0.046, 0.046].forEach(sx => part(0.008, 0.008, 0.1, sx, 0.21, -0.11, wear));
+    const lens = new THREE.Mesh(new THREE.PlaneGeometry(0.062, 0.072), new THREE.MeshBasicMaterial({ color: 0x20355a, transparent: true, opacity: 0.36, depthWrite: false, side: THREE.DoubleSide }));
+    lens.position.set(0, 0.158, -0.11);
+    g.add(lens);
+    const dot = new THREE.Mesh(new THREE.SphereGeometry(0.009, 8, 8), new THREE.MeshBasicMaterial({ color: 0xff2a2a, depthTest: true, depthWrite: true, fog: false }));
+    dot.position.set(0, 0.158, -0.102);
+    g.add(dot);
   } else {
     const long = key === 'smg' ? 0.42 : 0.62;
     part(0.09, 0.13, 0.26, 0, -0.02, 0.24, dark);
@@ -5064,7 +5480,7 @@ function buildGunModelFresh(key, view, dual = false) {
   g.add(muzzle);
   g.userData.muzzle = muzzle;
   if (g.userData.melee) g.rotation.set(0.8, 0.22, key === 'knife' || key === 'machete' || key === 'katana' ? 1.2 : key === 'axe' ? -1.25 : 0);
-  g.userData.sightY = key === 'revolver' ? 0.07 : key === 'flamer' ? 0.1 : key === 'pistol' ? 0.03 : key === 'shotgun' ? 0.04 : key === 'sniper' ? 0.12 : key === 'ak' || key === 'golden' || key === 'rpg' ? 0.1 : key === 'gatling' ? 0.3 : key === 'mgl' ? (IS_TOUCH ? 0.16 : 0.27) : key === 'auto12' ? 0.14 : 0.165;
+  g.userData.sightY = key === 'revolver' ? (IS_TOUCH ? 0.07 : 0.106) : key === 'flamer' ? (IS_TOUCH ? 0.1 : 0.18) : key === 'pistol' ? (IS_TOUCH ? 0.03 : 0.09) : key === 'shotgun' ? (IS_TOUCH ? 0.04 : 0.098) : key === 'sniper' ? (IS_TOUCH ? 0.12 : 0.172) : key === 'ak' || key === 'golden' ? 0.1 : key === 'rpg' ? (IS_TOUCH ? 0.1 : 0.112) : key === 'gatling' ? 0.3 : key === 'mgl' ? (IS_TOUCH ? 0.16 : 0.27) : key === 'auto12' ? (IS_TOUCH ? 0.14 : 0.182) : key === 'smg' ? (IS_TOUCH ? 0.165 : 0.146) : (IS_TOUCH ? 0.165 : 0.158);
   mergeStaticParts(g);
   return g;
 }
