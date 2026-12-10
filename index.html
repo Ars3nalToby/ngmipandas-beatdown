@@ -323,7 +323,7 @@ function drawSuitTexture(suit) {
 // AUDIO: every sound is synthesised live with WebAudio (no files to load)
 // ============================================================================
 const sfx = (() => {
-  let ctx = null, master = null, sfxBus = null, musicBus = null, noiseBuf = null, recDest = null;
+  let ctx = null, master = null, sfxBus = null, musicBus = null, noiseBuf = null, recDest = null, tapMod = null;
   let muted = false, lastHit = 0, lastFlame = 0, musicTimer = null, nextStepTime = 0, step = 0, intensity = 0;
   let harmBus = null, leadBus = null, musicMix = null, delayNode = null; // music mixing buses (see ensure)
   let musicOutG = null, revInG = null, dsendG = null, load = 0, sfxWinT = 0, sfxWinN = 0; // load: 1 = busy fight, music gets thinner and quieter
@@ -1066,12 +1066,67 @@ const sfx = (() => {
       }
       return recDest.stream;
     },
+    // Raw audio for the WebCodecs clip recorder: an AudioWorklet copies the master mix in 2048-frame
+    // stereo blocks. fn gets { t (performance.now() ms when the block is heard), sr, l, r }.
+    // Returns a stop function, or null when this browser has no AudioWorklet.
+    tap(fn) {
+      ensure();
+      if (!ctx || !ctx.audioWorklet || typeof AudioWorkletNode === 'undefined') return null;
+      let node = null, sink = null, dead = false;
+      if (!tapMod) {
+        const code = `class NgmiTap extends AudioWorkletProcessor {
+          constructor() { super(); this.n = 0; this.l = new Float32Array(2048); this.r = new Float32Array(2048); this.t = 0; }
+          process(inputs) {
+            const inp = inputs[0];
+            if (!inp || !inp.length) return true;
+            const a = inp[0], b = inp[1] || inp[0];
+            if (this.n === 0) this.t = currentTime;
+            this.l.set(a, this.n); this.r.set(b, this.n);
+            this.n += a.length;
+            if (this.n >= 2048) {
+              this.port.postMessage({ t: this.t, l: this.l, r: this.r }, [this.l.buffer, this.r.buffer]);
+              this.l = new Float32Array(2048); this.r = new Float32Array(2048); this.n = 0;
+            }
+            return true;
+          }
+        }
+        registerProcessor('ngmi-tap', NgmiTap);`;
+        const url = URL.createObjectURL(new Blob([code], { type: 'application/javascript' }));
+        tapMod = ctx.audioWorklet.addModule(url).then(() => true, () => false);
+      }
+      tapMod.then(ok => {
+        if (!ok || dead) return;
+        try {
+          node = new AudioWorkletNode(ctx, 'ngmi-tap', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit' });
+          sink = ctx.createGain();
+          sink.gain.value = 0; // keeps the worklet pulled by the graph without adding sound
+          master.connect(node);
+          node.connect(sink);
+          sink.connect(ctx.destination);
+          node.port.onmessage = e => {
+            const d = e.data;
+            let perf;
+            try {
+              const o = ctx.getOutputTimestamp ? ctx.getOutputTimestamp() : null;
+              perf = o && o.performanceTime ? o.performanceTime + (d.t - o.contextTime) * 1000 : performance.now() + (d.t - ctx.currentTime) * 1000;
+            } catch (err) { perf = performance.now(); }
+            fn({ t: perf, sr: ctx.sampleRate, l: d.l, r: d.r });
+          };
+        } catch (e) {}
+      });
+      return () => {
+        dead = true;
+        try { if (node) { node.port.onmessage = null; master.disconnect(node); node.disconnect(); } } catch (e) {}
+        try { if (sink) sink.disconnect(); } catch (e) {}
+      };
+    },
     play,
     setMuted(m) {
       muted = m;
       if (master) master.gain.setTargetAtTime(m ? 0 : 0.9, ctx.currentTime, 0.05);
     },
     isMuted() { return muted; },
+    rate() { ensure(); return ctx ? ctx.sampleRate : 48000; },
     ctxState() { return ctx ? ctx.state : 'none'; },
     musicOn() { return !!musicTimer; },
     setIntensity(x) { intensity = Math.max(0, Math.min(1, x)); },
@@ -2171,14 +2226,324 @@ function getPreviewSnapshots() {
 }
 
 // ---------- HIGHLIGHT CLIPS ----------
-// Two overlapping MediaRecorders keep the last 30-60 s of gameplay. A multi-kill (or the 🎬 button)
-// finalises the older one, so every clip is a standalone 30-60 s video that ends just after the action.
+// Two engines (2026-12-10, owner: downloaded clips looked like 3 fps):
+// FAST (WebCodecs; Chrome/Edge/Android and other new browsers): the device's hardware video encoder
+//   compresses every frame ONCE into a rolling CLIP_KEEP-second buffer of H.264 chunks (keyframe every
+//   second). A highlight cuts the last CLIP_SECS seconds out of it and packs a real .mp4 with mp4-muxer
+//   (loaded from jsdelivr on first use). Laptops: 1080p60 (steps down to 1080p30 / 720p60 / 720p30 if the
+//   encoder can't keep up), phones 720p30. Audio = AudioWorklet tap on the master mix (sfx.tap) → AAC (or Opus).
+//   Timestamps come from performance.now(), so playback speed is always right and never "slideshow".
+// LEGACY (MediaRecorder): two overlapping recorders keep the last 30-60 s. Only used where WebCodecs,
+//   the muxer or an audio codec is missing (or the fast engine fails). Add ?clip=legacy to force it.
 const CLIP_OK = typeof window !== 'undefined' && !!window.MediaRecorder && typeof HTMLCanvasElement !== 'undefined' && !!HTMLCanvasElement.prototype.captureStream;
+const CODEC_OK = typeof window !== 'undefined' && typeof window.VideoEncoder === 'function' && typeof window.VideoFrame === 'function' && typeof window.AudioEncoder === 'function' && typeof window.AudioData === 'function';
+const CLIP_SECS = 30, CLIP_KEEP = 40;
+// [long side px, fps, codec string (H.264 profile+level), bitrate]
+const VENC_TRY = IS_TOUCH
+  ? [[1280, 30, 'avc1.4D401F', 5000000], [960, 30, 'avc1.42E01F', 3500000]]
+  : [[1920, 60, 'avc1.64002A', 10000000], [1920, 30, 'avc1.640028', 7000000], [1280, 60, 'avc1.640020', 6000000], [1280, 30, 'avc1.42E01F', 4500000]];
+let muxerP = null;
+const loadMuxer = () => muxerP || (muxerP = new Promise(res => {
+  if (window.Mp4Muxer) { res(window.Mp4Muxer); return; }
+  const s = document.createElement('script');
+  s.src = 'https://cdn.jsdelivr.net/npm/mp4-muxer@5.2.2/build/mp4-muxer.js';
+  s.async = true;
+  s.onload = () => res(window.Mp4Muxer || null);
+  s.onerror = () => { muxerP = null; res(null); };
+  document.head.appendChild(s);
+}));
 const pickClipMime = () => {
   const list = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
   return list.find(m => { try { return MediaRecorder.isTypeSupported(m); } catch (e) { return false; } }) || '';
 };
-function createClipper({ src, onClip, crosshair = false, stat = null }) {
+// watermark, K/D line, crosshair and the big call-out text, drawn on top of the copied game frame
+function paintClipOverlay(g, W, H, now, crosshair, stat, callout) {
+  const k = Math.min(W, H) / 720;
+  const outline = (txt, x, y, fill, lw) => {
+    g.lineWidth = lw;
+    g.strokeStyle = 'rgba(0,0,0,0.85)';
+    g.strokeText(txt, x, y);
+    g.fillStyle = fill;
+    g.fillText(txt, x, y);
+  };
+  g.lineJoin = 'round';
+  if (crosshair) {
+    g.strokeStyle = 'rgba(0,0,0,0.7)';
+    g.lineWidth = 4 * k;
+    const cx = W / 2, cy = H / 2, a = 9 * k, b = 3 * k;
+    const plus = () => { g.beginPath(); g.moveTo(cx - a - b, cy); g.lineTo(cx - b, cy); g.moveTo(cx + b, cy); g.lineTo(cx + a + b, cy); g.moveTo(cx, cy - a - b); g.lineTo(cx, cy - b); g.moveTo(cx, cy + b); g.lineTo(cx, cy + a + b); g.stroke(); };
+    plus();
+    g.strokeStyle = '#ffffff';
+    g.lineWidth = 2 * k;
+    plus();
+  }
+  g.textBaseline = 'top';
+  g.textAlign = 'left';
+  g.font = `900 ${Math.round(26 * k)}px Bungee, 'Arial Black', sans-serif`;
+  outline('🐼 NGMI PANDAS', 18 * k, 16 * k, '#34d399', 6 * k);
+  if (stat) {
+    g.font = `900 ${Math.round(18 * k)}px Rubik, 'Arial Black', sans-serif`;
+    outline(stat(), 20 * k, 52 * k, '#ffffff', 5 * k);
+  }
+  g.textAlign = 'right';
+  g.textBaseline = 'bottom';
+  g.font = `800 ${Math.round(16 * k)}px Rubik, Arial, sans-serif`;
+  outline('play free · ngmipandas-beatdown.vercel.app', W - 16 * k, H - 14 * k, 'rgba(255,255,255,0.92)', 4 * k);
+  if (callout && now < callout.until) {
+    const age = (now - callout.t0) / 1000;
+    const pop = age < 0.18 ? 0.6 + (age / 0.18) * 0.55 : age < 0.3 ? 1.15 - ((age - 0.18) / 0.12) * 0.15 : 1;
+    const fade = Math.min(1, (callout.until - now) / 300);
+    g.save();
+    g.globalAlpha = fade;
+    g.translate(W / 2, H * 0.26);
+    g.scale(pop, pop);
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.font = `900 ${Math.round(Math.min(64 * k, (W * 0.9) / Math.max(6, callout.text.length) * 1.5))}px Bungee, 'Arial Black', sans-serif`;
+    outline(callout.text, 0, 0, callout.color || '#facc15', 10 * k);
+    g.restore();
+  }
+}
+function createClipper(opts) {
+  if (!opts || !opts.src) return null;
+  let forceLegacy = false;
+  try { forceLegacy = /[?&]clip=legacy\b/.test(location.search); } catch (e) {}
+  if (CODEC_OK && !forceLegacy) return createCodecClipper(opts);
+  return CLIP_OK ? createLegacyClipper(opts) : null;
+}
+function createCodecClipper(opts) {
+  const { src, onClip, crosshair = false, stat = null } = opts;
+  const cv = document.createElement('canvas');
+  const g = cv.getContext('2d', { alpha: false });
+  const even = n => Math.max(2, Math.round(n / 2) * 2);
+  let alive = true, state = 'init', legacy = null, busy = false;
+  let venc = null, conf = null, tries = 0, vq = [], vMeta = null, lastKeyT = -1e9, lastFrame = 0, aspectT = 0;
+  let aenc = null, aCodec = null, aRate = 48000, aq = [], aMeta = null, aNext = null, untap = null;
+  let skip = 0, sent = 0, winT = performance.now(), pending = null, callout = null;
+  // keep the buffer starting on a keyframe, about CLIP_KEEP seconds long
+  const trimV = () => {
+    if (vq.length < 90) return;
+    const cut = vq[vq.length - 1].t - CLIP_KEEP * 1e6;
+    let i = -1;
+    for (let j = 0; j < vq.length && vq[j].t <= cut; j++) if (vq[j].k) i = j;
+    if (i > 0) vq.splice(0, i);
+  };
+  const trimA = () => {
+    if (aq.length < 200) return;
+    const cut = aq[aq.length - 1].t - (CLIP_KEEP + 1) * 1e6;
+    let i = 0;
+    while (i < aq.length && aq[i].t < cut) i++;
+    if (i) aq.splice(0, i);
+  };
+  const closeV = () => {
+    const e = venc;
+    venc = null;
+    try { if (e && e.state !== 'closed') e.close(); } catch (x) {}
+  };
+  const startVideo = async () => {
+    const ar = src.width > 0 && src.height > 0 ? src.width / src.height : 16 / 9;
+    for (; tries < VENC_TRY.length; tries++) {
+      const [L, fps, codec, br] = VENC_TRY[tries];
+      const w = even(ar >= 1 ? L : L * ar), h = even(ar >= 1 ? L / ar : L);
+      const c = { codec, width: w, height: h, bitrate: br, framerate: fps, avc: { format: 'avc' }, hardwareAcceleration: 'prefer-hardware' };
+      let ok = false;
+      try { ok = (await VideoEncoder.isConfigSupported(c)).supported; } catch (e) {}
+      if (!ok) { delete c.hardwareAcceleration; try { ok = (await VideoEncoder.isConfigSupported(c)).supported; } catch (e) {} }
+      if (!alive) return false;
+      if (!ok) continue;
+      try {
+        const enc = new VideoEncoder({
+          output: (chunk, meta) => {
+            if (enc !== venc) return;
+            if (meta && meta.decoderConfig) vMeta = meta.decoderConfig;
+            vq.push({ c: chunk, t: chunk.timestamp, k: chunk.type === 'key' });
+            trimV();
+          },
+          error: () => { if (enc === venc) restart(true); }
+        });
+        enc.configure(c);
+        venc = enc;
+        conf = { w, h, fps, ar };
+        cv.width = w;
+        cv.height = h;
+        vq = [];
+        vMeta = null;
+        lastKeyT = -1e9;
+        return true;
+      } catch (e) {}
+    }
+    return false;
+  };
+  const startAudio = async () => {
+    aRate = sfx.rate ? sfx.rate() : 48000;
+    const tryA = [['mp4a.40.2', 'aac'], ['opus', 'opus']];
+    for (const [codec, name] of tryA) {
+      const c = { codec, sampleRate: aRate, numberOfChannels: 2, bitrate: 128000 };
+      let ok = false;
+      try { ok = (await AudioEncoder.isConfigSupported(c)).supported; } catch (e) {}
+      if (!alive) return false;
+      if (!ok) continue;
+      try {
+        const enc = new AudioEncoder({
+          output: (chunk, meta) => {
+            if (enc !== aenc) return;
+            if (meta && meta.decoderConfig) aMeta = meta.decoderConfig;
+            aq.push({ c: chunk, t: chunk.timestamp });
+            trimA();
+          },
+          error: () => { if (enc === aenc) { aenc = null; aMeta = null; aq = []; } }
+        });
+        enc.configure(c);
+        aenc = enc;
+        aCodec = name;
+        return true;
+      } catch (e) {}
+    }
+    return false;
+  };
+  const onTap = d => {
+    if (!alive || !aenc || aenc.state !== 'configured' || aenc.encodeQueueSize > 12) return;
+    const n = d.l.length;
+    // smooth timestamps: continue from the previous block unless the clock jumped (tab hidden, glitch)
+    const t = aNext !== null && Math.abs(d.t - aNext) < 60 ? aNext : d.t;
+    aNext = t + (n / d.sr) * 1000;
+    const buf = new Float32Array(n * 2);
+    buf.set(d.l, 0);
+    buf.set(d.r, n);
+    try {
+      const ad = new AudioData({ format: 'f32-planar', sampleRate: d.sr, numberOfFrames: n, numberOfChannels: 2, timestamp: Math.round(t * 1000), data: buf });
+      aenc.encode(ad);
+      ad.close();
+    } catch (e) {}
+  };
+  const goLegacy = () => {
+    if (!alive || state === 'legacy') return;
+    closeV();
+    try { if (aenc && aenc.state !== 'closed') aenc.close(); } catch (e) {}
+    aenc = null;
+    if (untap) { untap(); untap = null; }
+    vq = [];
+    aq = [];
+    legacy = CLIP_OK ? createLegacyClipper(opts) : null;
+    state = 'legacy';
+  };
+  // new encoder (window changed shape) or the next, lighter config (encoder fell behind / errored)
+  const restart = async down => {
+    if (busy || !alive) return;
+    busy = true;
+    state = 'init';
+    closeV();
+    if (down) tries++;
+    const ok = await startVideo();
+    busy = false;
+    if (!alive) { closeV(); return; }
+    if (ok) state = 'run';
+    else goLegacy();
+  };
+  (async () => {
+    const M = await loadMuxer();
+    if (!alive) return;
+    if (!M || !(await startVideo()) || !(await startAudio())) { goLegacy(); return; }
+    untap = sfx.tap ? sfx.tap(onTap) : null;
+    if (!untap) { goLegacy(); return; }
+    state = 'run';
+  })();
+  const frame = (slow = false) => {
+    if (!alive) return;
+    if (state === 'legacy') { if (legacy) legacy.frame(slow); return; }
+    if (state !== 'run' || !venc || !src.width || !src.height) return;
+    const now = performance.now();
+    const fps = slow ? Math.min(30, conf.fps) : conf.fps;
+    if (now - lastFrame < 1000 / fps - 3) return;
+    if (Math.abs(src.width / src.height - conf.ar) > 0.03) {
+      if (now - aspectT > 700) { aspectT = now; restart(false); }
+      return;
+    }
+    if (venc.state !== 'configured') return;
+    if (now - winT > 3000) {
+      const n = sent + skip;
+      const behind = n > 30 && skip / n > 0.3;
+      skip = 0;
+      sent = 0;
+      winT = now;
+      if (behind && tries < VENC_TRY.length - 1) { restart(true); return; }
+    }
+    if (venc.encodeQueueSize > 3) { skip++; lastFrame = now; return; }
+    lastFrame = now;
+    g.fillStyle = '#000';
+    g.fillRect(0, 0, cv.width, cv.height);
+    try { g.drawImage(src, 0, 0, cv.width, cv.height); } catch (e) { return; }
+    paintClipOverlay(g, cv.width, cv.height, now, crosshair, stat, callout);
+    let vf = null;
+    try { vf = new VideoFrame(cv, { timestamp: Math.round(now * 1000), duration: Math.round(1e6 / fps) }); } catch (e) { return; }
+    const key = now - lastKeyT >= 1000;
+    if (key) lastKeyT = now;
+    try { venc.encode(vf, { keyFrame: key }); sent++; } catch (e) {}
+    vf.close();
+  };
+  const finalize = label => {
+    pending = null;
+    if (!alive) return;
+    if (state === 'legacy') return;
+    const M = window.Mp4Muxer;
+    if (!M || !vMeta || vq.length < 2) return;
+    const endT = vq[vq.length - 1].t;
+    const want = endT - CLIP_SECS * 1e6;
+    let i = -1;
+    for (let j = 0; j < vq.length; j++) { if (vq[j].k && (vq[j].t <= want || i < 0)) i = j; if (vq[j].t > want && i >= 0) break; }
+    if (i < 0) return;
+    const vs = vq.slice(i), t0 = vs[0].t;
+    const as = aMeta ? aq.filter(x => x.t >= t0 && x.t <= endT) : [];
+    try {
+      const mux = new M.Muxer({
+        target: new M.ArrayBufferTarget(),
+        fastStart: false,
+        firstTimestampBehavior: 'cross-track-offset',
+        video: { codec: 'avc', width: conf.w, height: conf.h, frameRate: conf.fps },
+        ...(as.length ? { audio: { codec: aCodec, numberOfChannels: 2, sampleRate: aRate } } : {})
+      });
+      vs.forEach((x, n) => mux.addVideoChunk(x.c, n === 0 ? { decoderConfig: vMeta } : undefined, x.t - t0));
+      as.forEach((x, n) => mux.addAudioChunk(x.c, n === 0 ? { decoderConfig: aMeta } : undefined, x.t - t0));
+      mux.finalize();
+      const blob = new Blob([mux.target.buffer], { type: 'video/mp4' });
+      onClip({ blob, secs: Math.max(1, Math.round((endT - t0) / 1e6)), ext: 'mp4', label: label || 'HIGHLIGHT' });
+    } catch (e) {}
+  };
+  // debounce: keeps rolling while kills keep coming (max ~10 s) so the whole streak is in the clip
+  const highlight = (label, delay = 3500) => {
+    if (state === 'legacy') { if (legacy) legacy.highlight(label, delay); return; }
+    const now = performance.now();
+    if (pending) {
+      clearTimeout(pending.t);
+      pending.label = label;
+      if (now - pending.first > 10000) { finalize(label); return; }
+    } else pending = { first: now, label };
+    pending.t = setTimeout(() => finalize(pending ? pending.label : label), delay);
+  };
+  const destroy = () => {
+    if (legacy) legacy.destroy();
+    alive = false;
+    if (pending) clearTimeout(pending.t);
+    closeV();
+    try { if (aenc && aenc.state !== 'closed') aenc.close(); } catch (e) {}
+    aenc = null;
+    if (untap) { untap(); untap = null; }
+    vq = [];
+    aq = [];
+  };
+  return {
+    frame,
+    highlight,
+    flash: (text, color) => {
+      callout = { text, color, t0: performance.now(), until: performance.now() + 1700 };
+      if (legacy) legacy.flash(text, color);
+    },
+    destroy,
+    // for tests / the ?fps=1 chip: which engine is running and at what size
+    info: () => ({ engine: state === 'legacy' ? 'legacy' : 'webcodecs', state, conf, audio: aCodec, buffered: vq.length ? (vq[vq.length - 1].t - vq[0].t) / 1e6 : 0 })
+  };
+}
+function createLegacyClipper({ src, onClip, crosshair = false, stat = null }) {
   if (!CLIP_OK || !src) return null;
   const mime = pickClipMime();
   const cv = document.createElement('canvas');
@@ -2252,60 +2617,16 @@ function createClipper({ src, onClip, crosshair = false, stat = null }) {
     } else pending = { first: now, label };
     pending.t = setTimeout(() => finalize(pending ? pending.label : label), delay);
   };
-  const outline = (txt, x, y, fill, lw) => {
-    g.lineWidth = lw;
-    g.strokeStyle = 'rgba(0,0,0,0.85)';
-    g.strokeText(txt, x, y);
-    g.fillStyle = fill;
-    g.fillText(txt, x, y);
-  };
   // copying the game screen into the recorder isn't free: ~24 fps on phones, and when the game
-  // itself is struggling (slow = true) the highlight reel drops to ~10 fps so gameplay stays smooth
+  // itself is struggling (slow = true) the highlight reel drops to ~20 fps so gameplay stays smooth
   const frame = (slow = false) => {
     if (!alive || !src.width || !src.height) return;
     const now = performance.now();
-    if (now - lastFrame < (slow ? 100 : IS_TOUCH ? 41 : 30)) return;
+    if (now - lastFrame < (slow ? 50 : IS_TOUCH ? 41 : 30)) return;
     lastFrame = now;
     if (!recs.some(r => r.mr.state === 'recording') && Math.abs(src.width / src.height - cv.width / cv.height) > 0.02) size();
     try { g.drawImage(src, 0, 0, cv.width, cv.height); } catch (e) { return; }
-    const W = cv.width, H = cv.height, k = Math.min(W, H) / 720;
-    g.lineJoin = 'round';
-    if (crosshair) {
-      g.strokeStyle = 'rgba(0,0,0,0.7)';
-      g.lineWidth = 4 * k;
-      const cx = W / 2, cy = H / 2, a = 9 * k, b = 3 * k;
-      const plus = () => { g.beginPath(); g.moveTo(cx - a - b, cy); g.lineTo(cx - b, cy); g.moveTo(cx + b, cy); g.lineTo(cx + a + b, cy); g.moveTo(cx, cy - a - b); g.lineTo(cx, cy - b); g.moveTo(cx, cy + b); g.lineTo(cx, cy + a + b); g.stroke(); };
-      plus();
-      g.strokeStyle = '#ffffff';
-      g.lineWidth = 2 * k;
-      plus();
-    }
-    g.textBaseline = 'top';
-    g.textAlign = 'left';
-    g.font = `900 ${Math.round(26 * k)}px Bungee, 'Arial Black', sans-serif`;
-    outline('🐼 NGMI PANDAS', 18 * k, 16 * k, '#34d399', 6 * k);
-    if (stat) {
-      g.font = `900 ${Math.round(18 * k)}px Rubik, 'Arial Black', sans-serif`;
-      outline(stat(), 20 * k, 52 * k, '#ffffff', 5 * k);
-    }
-    g.textAlign = 'right';
-    g.textBaseline = 'bottom';
-    g.font = `800 ${Math.round(16 * k)}px Rubik, Arial, sans-serif`;
-    outline('play free · ngmipandas-beatdown.vercel.app', W - 16 * k, H - 14 * k, 'rgba(255,255,255,0.92)', 4 * k);
-    if (callout && now < callout.until) {
-      const age = (now - callout.t0) / 1000;
-      const pop = age < 0.18 ? 0.6 + (age / 0.18) * 0.55 : age < 0.3 ? 1.15 - ((age - 0.18) / 0.12) * 0.15 : 1;
-      const fade = Math.min(1, (callout.until - now) / 300);
-      g.save();
-      g.globalAlpha = fade;
-      g.translate(W / 2, H * 0.26);
-      g.scale(pop, pop);
-      g.textAlign = 'center';
-      g.textBaseline = 'middle';
-      g.font = `900 ${Math.round(Math.min(64 * k, (W * 0.9) / Math.max(6, callout.text.length) * 1.5))}px Bungee, 'Arial Black', sans-serif`;
-      outline(callout.text, 0, 0, callout.color || '#facc15', 10 * k);
-      g.restore();
-    }
+    paintClipOverlay(g, cv.width, cv.height, now, crosshair, stat, callout);
   };
   const destroy = () => {
     alive = false;
@@ -2321,6 +2642,7 @@ function createClipper({ src, onClip, crosshair = false, stat = null }) {
     destroy
   };
 }
+
 
 // clips live in IndexedDB so they survive going back to the lobby during a session (newest 12 kept)
 const clipDB = (() => {
@@ -13161,7 +13483,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       if (e.code === 'Space') { e.preventDefault(); c.jump = true; }
       if (e.code === 'KeyR') c.reload = true;
       if (e.code === 'KeyV' && variant !== 'zombie') c.dance = true; // in zombie mode V drops the MG nest
-      if (e.code === 'KeyC' && clipRef.current) { clipRef.current.highlight('MY CLIP', 1200); setClipToast('🎬 Saving the last 30–60 s…'); }
+      if (e.code === 'KeyC' && clipRef.current) { clipRef.current.highlight('MY CLIP', 1200); setClipToast('🎬 Saving your clip…'); }
       if (e.code === 'KeyG') c.strike = true;
       if (e.code === 'KeyB') c.office = true;
       if (e.code === 'KeyV' && variant === 'zombie') c.turret = true;
@@ -14884,7 +15206,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
             <button onPointerDown={e => { e.stopPropagation(); c.dance = true; }} className="touch-btn w-8 h-8 rounded-lg bg-slate-800 text-sm cursor-pointer" title="Dance">💃</button>
           )}
           {IS_TOUCH && !isPortrait && clipRef.current && (
-            <button onPointerDown={e => { e.stopPropagation(); clipRef.current && clipRef.current.highlight('MY CLIP', 1200); setClipToast('🎬 Saving the last 30–60 s…'); }} className="touch-btn w-8 h-8 rounded-lg bg-slate-800 text-sm cursor-pointer" title="Save clip">🎬</button>
+            <button onPointerDown={e => { e.stopPropagation(); clipRef.current && clipRef.current.highlight('MY CLIP', 1200); setClipToast('🎬 Saving your clip…'); }} className="touch-btn w-8 h-8 rounded-lg bg-slate-800 text-sm cursor-pointer" title="Save clip">🎬</button>
           )}
           {IS_TOUCH && clips.length > 0 && !isPortrait && (
             <button onClick={() => setShowClips(true)} className="touch-btn h-8 px-2 rounded-lg bg-rose-600/90 text-[11px] font-black text-white cursor-pointer">🎞️ {clips.length}</button>
@@ -14938,7 +15260,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           <div className="flex items-center gap-1.5 mt-1.5 pointer-events-auto">
             <button onPointerDown={e => { e.stopPropagation(); c.dance = true; }} className="touch-btn w-8 h-8 rounded-lg bg-slate-900/80 border border-white/30 text-sm cursor-pointer">💃</button>
             {clipRef.current && (
-              <button onPointerDown={e => { e.stopPropagation(); clipRef.current && clipRef.current.highlight('MY CLIP', 1200); setClipToast('🎬 Saving the last 30–60 s…'); }} className="touch-btn w-8 h-8 rounded-lg bg-slate-900/80 border border-white/30 text-sm cursor-pointer">🎬</button>
+              <button onPointerDown={e => { e.stopPropagation(); clipRef.current && clipRef.current.highlight('MY CLIP', 1200); setClipToast('🎬 Saving your clip…'); }} className="touch-btn w-8 h-8 rounded-lg bg-slate-900/80 border border-white/30 text-sm cursor-pointer">🎬</button>
             )}
             {clips.length > 0 && (
               <button onClick={() => setShowClips(true)} className="touch-btn h-8 px-2 rounded-lg bg-rose-600/90 text-[11px] font-black text-white cursor-pointer">🎞️ {clips.length}</button>
@@ -15210,7 +15532,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
               <span className="keycap">TAB</span><span>Scoreboard</span>
               <span className="keycap">G</span><span>Moon Strike (earned every 4-kill streak)</span>
               {variant === 'zombie' && (<><span className="keycap">B</span><span>📞 Call the office · dynamite run on where you aim (60 s cooldown)</span></>)}
-              <span className="keycap">C</span><span>🎬 Save a clip of the last 30–60 s (multi-kills save one automatically)</span>
+              <span className="keycap">C</span><span>🎬 Save a clip of the last 30 s (multi-kills save one automatically)</span>
             </div>
             <div className="mt-6 text-left max-w-[720px] mx-auto">
               <div className="flex justify-between text-base md:text-lg font-bold text-slate-100 mb-1"><span>Mouse sensitivity</span><span>{sensUi.toFixed(1)}×</span></div>
@@ -18864,7 +19186,7 @@ function App() {
                     ? ['🧟 Zombie co-op', '🗺️ 3 venues', '🔫 19 weapons', '🏰 Siege mode', '📱 Plays on phone']
                     : ['🌕 Moon arena', '👥 Up to 8 players', '💥 %-knockback', '🤖 AI fills empty slots', '📱 Plays on phone']
                   ).map(c => <span key={c} className="chip">{c}</span>)}
-                  {CLIP_OK && (
+                  {(CLIP_OK || CODEC_OK) && (
                     <button onClick={() => setShowClipsApp(true)} className="chip cursor-pointer" style={{ background: 'rgba(244,63,94,0.25)', borderColor: 'rgba(251,113,133,0.7)', color: '#fff' }}>🎬 My clips · {allClipsApp.length}</button>
                   )}
                 </div>
@@ -19136,7 +19458,7 @@ function App() {
                 </section>
 
                 <aside className="side-panel min-w-0 glass border border-slate-700/70 rounded-3xl p-5 space-y-4">
-                  {CLIP_OK && (
+                  {(CLIP_OK || CODEC_OK) && (
                     <button onClick={() => setShowClipsApp(true)} className="w-full flex items-center justify-between px-3 py-2.5 rounded-2xl border border-rose-400/40 bg-rose-500/10 cursor-pointer">
                       <span className="font-black text-sm text-white">🎬 MY CLIPS</span>
                       <span className="text-[11px] font-black text-rose-200">{allClipsApp.length ? `${allClipsApp.length} saved ›` : 'none yet ›'}</span>
@@ -19466,11 +19788,11 @@ function App() {
                   >
                     {muted ? '🔇' : '🔊'}
                   </button>
-                  {CLIP_OK && profile.clips !== false && (
+                  {(CLIP_OK || CODEC_OK) && profile.clips !== false && (
                     <button
-                      onClick={() => { if (bdClipRef.current) { bdClipRef.current.highlight('MY CLIP', 1200); setBdClipToast('🎬 Saving the last 30–60 s…'); } }}
+                      onClick={() => { if (bdClipRef.current) { bdClipRef.current.highlight('MY CLIP', 1200); setBdClipToast('🎬 Saving your clip…'); } }}
                       className="touch-btn relative w-8 h-8 rounded-xl bg-slate-800 hover:bg-slate-700 text-[14px] cursor-pointer"
-                      title="Save a clip of the last 30-60 s"
+                      title="Save a clip of the last 30 s"
                     >
                       🎬
                       {bdClips.length > 0 && <span className="absolute -top-1 -right-1 min-w-[15px] h-[15px] px-1 rounded-full bg-rose-500 text-white text-[9px] font-black leading-[15px]">{bdClips.length}</span>}
@@ -19513,11 +19835,11 @@ function App() {
                   >
                     {muted ? '🔇' : '🔊'}
                   </button>
-                  {CLIP_OK && profile.clips !== false && (
+                  {(CLIP_OK || CODEC_OK) && profile.clips !== false && (
                     <button
-                      onClick={() => { if (bdClipRef.current) { bdClipRef.current.highlight('MY CLIP', 1200); setBdClipToast('🎬 Saving the last 30–60 s…'); } }}
+                      onClick={() => { if (bdClipRef.current) { bdClipRef.current.highlight('MY CLIP', 1200); setBdClipToast('🎬 Saving your clip…'); } }}
                       className="touch-btn relative w-9 h-9 rounded-xl bg-slate-800 hover:bg-slate-700 text-[15px] cursor-pointer"
-                      title="Save a clip of the last 30-60 s"
+                      title="Save a clip of the last 30 s"
                     >
                       🎬
                       {bdClips.length > 0 && <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-black leading-4">{bdClips.length}</span>}
