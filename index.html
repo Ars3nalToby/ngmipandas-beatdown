@@ -2886,7 +2886,7 @@ function getGameArt() {
 
 const TICKER = [
   ['$NGMI ▲ 420.69%', '#34d399'], ['🚀 GME TO THE MOON', '#facc15'], ['💀 PaperHands_99 got RUGGED off the moon', '#fb7185'],
-  ['⚓ NEW VENUES · Rug Pull Docks & NGMI Uni', '#38bdf8'], ['📣 Kill the FOMO Screamer first', '#f472b6'], ['👑 Golden AK spotted in Cartoon Town', '#fbbf24'], ['🏰 Fort HODL is under siege', '#60a5fa'], ['☄️ 4-kill streak = MOON STRIKE', '#f87171'],
+  ['🍜 NEW BRISBANE VENUES · Sunnybank Plaza, Market Square, Garden City & Brisbane CBD', '#38bdf8'], ['⚔️ Laptop players start with MOON KATANA (press 6)', '#67e8f9'], ['📣 Kill the FOMO Screamer first', '#f472b6'], ['👑 Golden AK spotted in Cartoon Town', '#fbbf24'], ['🏰 Fort HODL is under siege', '#60a5fa'], ['☄️ 4-kill streak = MOON STRIKE', '#f87171'],
   ['💎 DIAMOND HANDS ONLY', '#a5f3fc'], ['📉 $PAPER ▼ 69%', '#f87171'], ['🐼 EST. 2022 ON SOLANA', '#c4b5fd'],
   ['🎉 Level up to unlock crowns, halos & jetpacks', '#86efac'], ['📖 STORY MODE: 5 chapters to hunt down PaperHands', '#fde68a'], ['🧻 Wanted: PaperHands, for the Rug of 2022', '#fca5a5'], ['💃 Press V to dance & heal', '#f0abfc'], ['🥊 Gang up. Pump their %. Ring them out.', '#6ee7b7']
 ];
@@ -3999,14 +3999,18 @@ const KILL_TARGET = 25;
 const SHOOT_VENUES = {
   town: { name: 'CARTOON TOWN', icon: '🏙️', sub: 'Crossroads, rooftops & a water tower', col: '#fbbf24' },
   docks: { name: 'RUG PULL DOCKS', icon: '⚓', sub: 'Container maze, gantry cranes & a cargo ship', col: '#38bdf8' },
-  campus: { name: 'NGMI UNI', icon: '🎓', sub: 'Great Court, sandstone cloisters & a clock tower', col: '#c084fc' }
+  campus: { name: 'NGMI UNI', icon: '🎓', sub: 'Great Court, sandstone cloisters & a clock tower', col: '#c084fc' },
+  sunnybank: { name: 'SUNNYBANK PLAZA', icon: '🍜', sub: 'Mains Rd shopping centre, atrium skylights, Hoyts & yum cha', col: '#fb923c' },
+  marketsq: { name: 'MARKET SQUARE', icon: '🏮', sub: 'Lantern-lit Sunnybank night market, archway & hawker stalls', col: '#f43f5e' },
+  gardencity: { name: 'GARDEN CITY', icon: '🛍️', sub: 'Westfield Mt Gravatt Town Square, mall wings & fountain deck', col: '#60a5fa' },
+  brisbane: { name: 'BRISBANE CBD', icon: '🌉', sub: 'Queen St Mall, City Hall tower, Story Bridge & CityCat riverfront', col: '#2dd4bf' }
 };
 const cleanVenue = v => (SHOOT_VENUES[v] ? v : 'town');
 // reloads are ~45% quicker and every mag holds about 50% more than launch day
 const SHOOT_WEAPONS = {
   rifle: { name: 'MOON RIFLE', short: 'RIFLE', icon: '🌙', dmg: 24, rate: 0.115, mag: 45, reload: 0.8, spread: 0.012, moveSpread: 0.03, pellets: 1, auto: true, recoil: 0.016, snd: 'shot_rifle', zoom: 1.4 },
   pistol: { name: 'GM PISTOL', short: 'PISTOL', icon: '🔫', dmg: 27, rate: 0.2, mag: 18, reload: 0.55, spread: 0.01, moveSpread: 0.02, pellets: 1, auto: false, recoil: 0.03, snd: 'shot_pistol', zoom: 1.25 },
-  ak: { name: 'AK-47', short: 'AK-47', icon: '🔥', dmg: 31, rate: 0.1, mag: 45, reload: 0.95, spread: 0.016, moveSpread: 0.035, pellets: 1, auto: true, recoil: 0.024, snd: 'shot_ak', zoom: 1.45 },
+  ak: { name: 'AK-47', short: 'AK-47', icon: '🔥', dmg: IS_TOUCH ? 31 : 44, rate: 0.1, mag: 45, reload: 0.95, spread: 0.016, moveSpread: 0.035, pellets: 1, auto: true, recoil: 0.024, snd: 'shot_ak', zoom: 1.45 },
   smg: { name: 'DEGEN SMG', short: 'SMG', icon: '⚡', dmg: 15, rate: 0.068, mag: 60, reload: 0.75, spread: 0.028, moveSpread: 0.025, pellets: 1, auto: true, recoil: 0.011, snd: 'shot_pistol', zoom: 1.25 },
   shotgun: { name: 'FLOOR SWEEPER', short: 'SHOTGUN', icon: '💥', dmg: 13, rate: 0.8, mag: 10, reload: 1.0, spread: 0.085, moveSpread: 0.02, pellets: 9, auto: false, recoil: 0.07, snd: 'shot_shotgun', zoom: 1.15 },
   gatling: { name: 'WOODEN GATLING', short: 'GATLING', icon: '🌀', dmg: 13, rate: 0.04, slowRate: 0.17, mag: 200, reload: 1.4, spread: 0.03, moveSpread: 0.03, pellets: 1, auto: true, recoil: 0.005, snd: 'shot_gatling', zoom: 1.1, spinUp: true, vmScale: 0.48, hip: [0.3, -0.36, -0.62] },
@@ -4087,9 +4091,16 @@ const ZOMBIE_KINDS = {
   // Sidestep the charge; it stuns itself if it hits a wall.
   charger: { name: 'MARGIN CALLER', hp: 780, spd: [5.2, 6.0], dmg: 16, reach: 2.6, cd: 1.1, s: 1.9, w: 1.45, color: '#f97316', shirt: 0x7c2d12, charge: true },
   // PUMP JUMPER: leaps 6-22 m in one bound — straight onto your roof or bridge. Rooftops aren't safe any more.
-  jumper: { name: 'PUMP JUMPER', hp: 150, spd: [7.0, 8.0], dmg: 11, reach: 2.2, cd: 0.8, s: 1.35, w: 0.85, color: '#a855f7', shirt: 0x3b0764, leap: true }
+  jumper: { name: 'PUMP JUMPER', hp: 150, spd: [7.0, 8.0], dmg: 11, reach: 2.2, cd: 0.8, s: 1.35, w: 0.85, color: '#a855f7', shirt: 0x3b0764, leap: true },
+  // 2026-12-10: 3 new vivid panda zombie varieties (appended to ZKIND_IDS so wire indices 0-11 never shift)
+  // WOK BUTCHER: towering night-market chef panda in white jacket, crimson apron, pleated toque & gleaming cleaver
+  chef: { name: 'WOK BUTCHER', hp: 340, spd: [4.7, 5.6], dmg: 22, reach: 2.65, cd: 1.05, s: 1.75, w: 1.22, color: '#ef4444', shirt: 0xf1f5f9, cleave: true },
+  // RIOT BEAR: high-vis tactical riot panda with neon-yellow vest stripes, cyan visor helmet & bolted riot shield (body shots 42 %)
+  riot: { name: 'RIOT BEAR', hp: 420, spd: [4.0, 4.9], dmg: 16, reach: 2.5, cd: 1.15, s: 1.82, w: 1.3, color: '#facc15', shirt: 0x1e3a8a, armored: 0.42, shield: true },
+  // HOTPOT PYRO: fiery crimson-and-gold street panda carrying a glowing molten chili tank — sheds embers & erupts in flames on death
+  pyro: { name: 'HOTPOT PYRO', hp: 135, spd: [6.1, 7.1], dmg: 12, reach: 2.3, cd: 0.9, s: 1.48, w: 1.0, color: '#ff5722', shirt: 0xdc2626, pyro: true }
 };
-const ZKIND_IDS = ['walker', 'runner', 'brute', 'bloater', 'boss', 'crawler', 'spitter', 'screamer', 'bomber', 'diamond', 'charger', 'jumper']; // index goes on the wire: only ever append
+const ZKIND_IDS = ['walker', 'runner', 'brute', 'bloater', 'boss', 'crawler', 'spitter', 'screamer', 'bomber', 'diamond', 'charger', 'jumper', 'chef', 'riot', 'pyro']; // index goes on the wire: only ever append
 const ZOMBIE_RAID_WAVES = 10;
 // 2026-12-02 owner: "at least 3-4 hordes per round and keep getting better" — 3 hordes on waves 1-3, 4 from wave 4;
 // every horde in a wave is 15 % bigger than the one before it
@@ -4153,8 +4164,12 @@ function buildZombieMesh(kind) {
       eyeM: bm(0xe9dc8a), // milky, dead eyes
       bossEye: bm(0xfacc15),
       spitEye: bm(0xd9f99d),
+      pinkEye: bm(0xf472b6),
+      fireEye: bm(0xff6b2b),
+      cyanEye: bm(0x38bdf8),
       wartM: std(0xa3e635, { emissive: 0x4d7c0f, emissiveIntensity: 0.9 }),
       tntM: std(0xd33a2c, { emissive: 0x7f1d1d, emissiveIntensity: 0.8 }),
+      fireM: std(0xff6b2b, { emissive: 0xea580c, emissiveIntensity: 1.0, roughness: 0.3 }),
       fuseM: bm(0xfde047),
       crystalM: std(0x67e8f9, { emissive: 0x0e7490, emissiveIntensity: 0.9, metalness: 0.2, roughness: 0.2 }),
       jumpM: std(0xc084fc, { emissive: 0x7e22ce, emissiveIntensity: 1.0, metalness: 0.3, roughness: 0.3 }),
@@ -4322,13 +4337,22 @@ function buildZombieMesh(kind) {
 // arms built along +z, legs pointing down), so animZombies, hitboxes, corpses and the ink hull work unchanged.
 let pzKit = null;
 const PZ_LOOK = {
-  // top, sleeve, pants, shoes: colours; arm: 'sleeve' | 'fur' | 'white'; leg: 'pants' | 'fur' | 'grey'
-  walker: { top: 0xd6d2c2, sleeve: 0xd6d2c2, pants: 0x2b2f37, shoes: 0x5b3a22, arm: 'sleeve', leg: 'pants', tie: 0x24262c, glasses: true, hem: true },
-  runner: { top: 0x3a3c41, sleeve: 0x3a3c41, pants: 0x2c2f35, arm: 'sleeve', leg: 'grey', hood: true, lean: 0.48, hem: true },
-  brute: { top: 0x1d1f23, sleeve: 0x1d1f23, pants: 0x4b4a38, shoes: 0x141518, arm: 'white', leg: 'pants', badge: true, belt: true, boots: true, headS: 0.8, scar: true },
-  bloater: { top: 0x55534f, pants: 0x4a6d9a, arm: 'fur', leg: 'pants' },
-  bomber: { top: 0xdcd9cf, arm: 'fur', leg: 'fur', bare: true },
-  diamond: { top: 0xdcd9cf, arm: 'fur', leg: 'fur', bare: true }
+  // top, sleeve, pants, shoes: vivid FLIPSIDE colours; arm: 'sleeve' | 'fur' | 'white'; leg: 'pants' | 'fur' | 'grey'
+  walker: { top: 0xeae5d5, sleeve: 0xeae5d5, pants: 0x263248, shoes: 0x6b3f22, arm: 'sleeve', leg: 'pants', tie: 0xd33a2c, glasses: true, hem: true },
+  runner: { top: 0x2563eb, sleeve: 0x1d4ed8, pants: 0x1e293b, arm: 'sleeve', leg: 'grey', hood: true, lean: 0.48, hem: true },
+  brute: { top: 0x1e2028, sleeve: 0x1e2028, pants: 0x5c5838, shoes: 0x141518, arm: 'white', leg: 'pants', badge: true, belt: true, boots: true, headS: 0.82, scar: true },
+  bloater: { top: 0x55534f, pants: 0x3b6cb5, arm: 'fur', leg: 'pants' },
+  bomber: { top: 0xe8e4d8, arm: 'fur', leg: 'fur', bare: true },
+  diamond: { top: 0xe8e4d8, arm: 'fur', leg: 'fur', bare: true },
+  // 2026-12-10: bespoke vivid FLIPSIDE outfits for all specials + boss + 3 new panda types
+  boss: { top: 0x5b21b6, sleeve: 0x4c1d95, pants: 0x1e1b2e, shoes: 0x141518, arm: 'sleeve', leg: 'pants', tie: 0xdc2626, belt: true, boots: true, headS: 0.92, cape: 0x991b1b },
+  spitter: { top: 0xeab308, sleeve: 0xca8a04, pants: 0x365314, shoes: 0x1e293b, arm: 'sleeve', leg: 'pants', hem: true, lean: 0.35 },
+  screamer: { top: 0xdb2777, sleeve: 0xbe185d, pants: 0x1f2937, shoes: 0x111827, arm: 'sleeve', leg: 'pants', hem: true, mohawk: true },
+  charger: { top: 0xb91c1c, sleeve: 0x991b1b, pants: 0x1f242c, shoes: 0x141518, arm: 'white', leg: 'pants', belt: true, boots: true, headS: 0.86, horns: true },
+  jumper: { top: 0x7c3aed, sleeve: 0x6d28d9, pants: 0x1e1b4b, arm: 'sleeve', leg: 'pants', lean: 0.44, hem: true, cap: 0x22d3ee },
+  chef: { top: 0xf8fafc, sleeve: 0xf1f5f9, pants: 0x1e293b, shoes: 0x111827, arm: 'sleeve', leg: 'pants', apron: 0xd33a2c, toque: true, belt: true },
+  riot: { top: 0x1e3a8a, sleeve: 0x1e3a8a, pants: 0x172554, shoes: 0x111827, arm: 'sleeve', leg: 'pants', belt: true, boots: true, hivis: true, helmet: true },
+  pyro: { top: 0xdc2626, sleeve: 0xb91c1c, pants: 0x292524, shoes: 0x1c1917, arm: 'sleeve', leg: 'pants', headband: 0xfacc15, hem: true, lean: 0.34 }
 };
 function buildPandaZombieV1(kind) { // first pass, chibi proportions: kept for the CRAWLER only (its hitbox def.hb matches this body)
   const K = zombieKit, def = ZOMBIE_KINDS[kind];
@@ -4692,6 +4716,24 @@ function buildPandaZombie(kind) {
       add(Z.box, mat(0xb8a46a), -0.1 * w, 1.24, fz(1.24, 0.005), 0.07, 0.08, 0.015).rotation.x = lean; // security badge
       add(Z.box, mat(0x6f6340), -0.1 * w, 1.24, fz(1.24, 0.014), 0.035, 0.035, 0.01).rotation.x = lean;
     }
+    if (L.apron) {
+      add(Z.box, mat(L.apron), 0, 0.96, fz(0.96, 0.025), 0.36 * w, 0.44, 0.035).rotation.x = lean; // crimson butcher apron
+      add(Z.box, mat(L.apron), 0, 1.32, fz(1.32, 0.015), 0.14 * w, 0.06, 0.03).rotation.x = lean; // red neckerchief
+      [-0.07, 0.07].forEach(bx => [1.24, 1.15, 1.06].forEach(by => add(Z.cyl, mat(0x181b21), bx, by, fz(by, 0.03), 0.018, 0.01, 0.018).rotation.x = Math.PI / 2 + lean)); // double-breasted chef buttons
+    }
+    if (L.hivis) {
+      // vivid high-vis neon-yellow safety stripes + armored chest plate
+      const hv = mat(0xfacc15);
+      add(Z.box, mat(0x111827), 0, 1.1, fz(1.1, 0.03), 0.34 * w, 0.34, 0.05).rotation.x = lean; // kevlar carrier
+      [1.19, 1.01].forEach(hy => add(Z.box, hv, 0, hy, fz(hy, 0.058), 0.36 * w, 0.045, 0.015).rotation.x = lean); // bright reflective bands
+      [-1, 1].forEach(sd => add(Z.box, hv, sd * 0.12 * w, 1.27, fz(1.27, 0.02), 0.05, 0.16, 0.04).rotation.x = lean);
+    }
+    if (L.cape) {
+      // Rug Lord torn royal cape & gold chain
+      add(Z.box, mat(L.cape), 0, 0.96, -0.22 * w, 0.56 * w, 0.85, 0.045).rotation.x = -0.15;
+      add(Z.box, K.gold, 0, 1.24, fz(1.24, 0.03), 0.24 * w, 0.04, 0.025).rotation.x = lean; // gold chain bar
+      add(Z.box, K.gold, 0, 1.15, fz(1.15, 0.035), 0.08, 0.09, 0.025).rotation.x = lean; // gold medallion
+    }
     if (L.belt) {
       add(Z.pelvis, mat(0x111214), 0, 0.88, 0.0, w * 1.18, 0.22, w * 0.92);
       add(Z.box, mat(0x9b9a92), 0, 0.88, 0.17 * w + 0.01, 0.08, 0.055, 0.02); // buckle
@@ -4721,11 +4763,11 @@ function buildPandaZombie(kind) {
     H(Z.ear, Z.black, sd * 0.19, 0.19, -0.04, 1, torn ? 0.7 : 1, 0.6);
     if (torn) H(K.wound, gash, sd * 0.2, 0.23, -0.02, 0.4, 0.25, 0.3);
   });
-  const glow = def.boss || def.scream || def.bomb || def.charge ? K.bossEye : def.leap ? K.jumpM : def.spit || def.armored ? K.spitEye : P1.eyeW;
+  const glow = def.scream ? K.pinkEye : def.pyro || def.bomb || def.charge ? K.fireEye : def.shield ? K.cyanEye : def.boss ? K.bossEye : def.leap ? K.jumpM : def.spit || def.armored ? K.spitEye : def.cleave ? K.fireEye : P1.eyeW;
   [-1, 1].forEach(sd => {
     H(Z.patch, Z.black, sd * 0.092, 0.02, 0.19, 1.05, 1.45, 0.55).rotation.z = sd * 0.6; // teardrop patch
     H(Z.brow, Z.black, sd * 0.085, 0.105, 0.215, 1, 1, 1).rotation.z = sd * 0.42; // scowl
-    H(K.eye, glow, sd * 0.09, 0.03, 0.232, 0.7, 0.62, 0.5);
+    H(K.eye, glow, sd * 0.09, 0.03, 0.232, 0.72, 0.65, 0.5);
     if (glow === P1.eyeW) H(K.eye, Z.black, sd * 0.09, 0.028, 0.246, 0.22, 0.22, 0.2); // pinprick pupil
   });
   H(Z.snout, Z.cream, 0, -0.07, 0.2, 1.15, 0.85, 1.2); // bear snout
@@ -4750,6 +4792,39 @@ function buildPandaZombie(kind) {
     H(Z.hood, topM, 0, 0.02, -0.09, 1.06, 1.06, 1.06);
     [-1, 1].forEach(sd => H(Z.ear, Z.black, sd * 0.2, 0.22, -0.06, 0.8, 0.8, 0.5)); // ears poke through the hood
   }
+  if (L.toque) {
+    // tall pleated white chef toque hat with crimson headband
+    H(Z.cyl, mat(0xd33a2c), 0, 0.21, 0, 0.44, 0.07, 0.44);
+    H(Z.cyl, mat(0xf8fafc), 0, 0.34, 0, 0.46, 0.22, 0.46);
+    H(Z.skull, mat(0xf8fafc), 0, 0.46, 0, 1.15, 0.55, 1.15);
+  }
+  if (L.helmet) {
+    // tactical black riot helmet + bright cyan visor
+    H(Z.hood, mat(0x181b21), 0, 0.07, -0.01, 1.02, 0.92, 1.02);
+    H(Z.box, K.crystalM, 0, 0.04, 0.26, 0.34, 0.12, 0.06);
+  }
+  if (L.headband) {
+    // flaming yellow-gold street chef bandana + trailing tail
+    H(Z.cyl, mat(L.headband), 0, 0.14, 0.02, 0.56, 0.07, 0.56);
+    H(Z.box, mat(0xdc2626), 0, 0.14, 0.27, 0.1, 0.055, 0.02);
+    H(Z.box, mat(L.headband), 0.14, 0.09, -0.26, 0.05, 0.22, 0.02).rotation.set(0.5, 0, -0.35);
+  }
+  if (L.mohawk) {
+    // electric-pink punk mohawk spikes
+    for (let i = 0; i < 4; i++) H(K.spike, K.pinkEye, 0, 0.27 - i * 0.03, 0.09 - i * 0.09, 1.1, 1.35, 1.1).rotation.x = -0.25 * i;
+  }
+  if (L.horns) {
+    // Margin Caller curved bull horns (ivory + gold base rings)
+    [-1, 1].forEach(sd => {
+      H(Z.cyl, K.gold, sd * 0.22, 0.17, 0.04, 0.14, 0.06, 0.14).rotation.z = -sd * 0.75;
+      H(K.spike, K.toothM, sd * 0.34, 0.25, 0.09, 1.5, 1.9, 1.5).rotation.set(0.35, 0, -sd * 0.95);
+    });
+  }
+  if (L.cap) {
+    // Pump Jumper neon backwards snapback cap
+    H(Z.hood, mat(L.cap), 0, 0.11, -0.01, 0.92, 0.62, 0.92);
+    H(Z.box, mat(0x0f172a), 0, 0.1, -0.27, 0.28, 0.03, 0.2);
+  }
   if (L.scar || rnd() < 0.3) {
     H(Z.box, mat(0x6b2a2a), -0.06, 0.11, 0.235, 0.018, 0.13, 0.012).rotation.z = -0.45;
     for (let i = 0; i < 3; i++) H(Z.box, Z.black, -0.06 + (i - 1) * 0.027, 0.11 - (i - 1) * 0.052, 0.24, 0.045, 0.006, 0.008).rotation.z = -0.45 + Math.PI / 2; // stitches
@@ -4757,8 +4832,9 @@ function buildPandaZombie(kind) {
   if (rnd() < 0.4) H(K.wound, gore, (rnd() < 0.5 ? -1 : 1) * 0.14, -0.1, 0.17, 0.5, 0.4, 0.25);
   if (def.spit) [[0, -0.2, 0.22], [0.11, -0.15, 0.2], [-0.11, -0.15, 0.2]].forEach(([x, y, z]) => H(K.wart, K.wartM, x, y, z, 0.45, 0.45, 0.45));
   if (def.boss) {
-    H(K.crown, K.gold, 0, 0.27, 0, 0.8, 0.8, 0.8);
-    for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; H(K.spike, K.gold, Math.cos(a) * 0.22, 0.4, Math.sin(a) * 0.22, 0.8, 0.8, 0.8); }
+    H(K.crown, K.gold, 0, 0.27, 0, 0.85, 0.85, 0.85);
+    H(K.gem, K.tntM, 0, 0.29, 0.23, 0.55, 0.7, 0.4); // glowing ruby centerpiece
+    for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; H(K.spike, K.gold, Math.cos(a) * 0.23, 0.41, Math.sin(a) * 0.23, 0.85, 0.9, 0.85); }
   }
   // ---------- arms (along +z: animZombies swings rotation.x, +1.25 = hanging) ----------
   const armFur = L.arm === 'white' ? Z.white : pop ? Z.black : Z.black;
@@ -4768,7 +4844,7 @@ function buildPandaZombie(kind) {
     const sleeveM = L.arm === 'sleeve' ? mat(L.sleeve) : null;
     if (sleeveM) {
       add(Z.upper, sleeveM, 0, 0, 0.17, 1.25, 1.08, 1.25, g).rotation.x = Math.PI / 2;
-      const long = !!L.hood;
+      const long = !!L.hood || !!L.hivis || !!L.toque || !!L.cape;
       add(long ? Z.fore : Z.foreFur, long ? sleeveM : Z.greyFur, 0, -0.06, 0.52, long ? 1.25 : 1, 1, long ? 1.25 : 1, g).rotation.x = Math.PI / 2 + 0.3;
       if (!long) for (let i = 0; i < 6; i++) { // torn cuff at the elbow: strips lie along the arm, hanging past the cuff
         const a = (i / 6) * Math.PI * 2 + rnd() * 0.4, len = 0.5 + rnd() * 0.6;
@@ -4780,7 +4856,7 @@ function buildPandaZombie(kind) {
     } else {
       add(Z.upperFur, armFur, 0, 0, 0.17, big, 1.04, big, g).rotation.x = Math.PI / 2;
       add(Z.foreFur, armFur, 0, -0.06, 0.52, big * 0.98, 1, big * 0.98, g).rotation.x = Math.PI / 2 + 0.3;
-      if (kind === 'brute') {
+      if (kind === 'brute' || kind === 'charger') {
         add(Z.paw, Z.white, 0, 0.04, 0.17, 1.45, 1.3, 1.8, g); // bicep
         add(Z.paw, Z.white, 0, -0.02, 0.5, 1.5, 1.3, 1.9, g); // forearm bulk
         add(Z.upper, topM, 0, 0.005, 0.07, 1.55, 0.42, 1.55, g).rotation.x = Math.PI / 2; // tight tee sleeve
@@ -4796,7 +4872,7 @@ function buildPandaZombie(kind) {
   const legs = [-1, 1].map(sd => {
     const g = new THREE.Group();
     g.position.set(sd * Math.max(0.11, (pop ? 0.17 : 0.11) * w), hipY, 0);
-    const k = hipY / 0.76, lw = kind === 'brute' ? 1.3 : pop ? 1.6 : 1;
+    const k = hipY / 0.76, lw = kind === 'brute' || kind === 'charger' ? 1.3 : pop ? 1.6 : 1;
     const furLeg = L.leg === 'fur' || L.leg === 'grey';
     const legM = L.leg === 'grey' ? Z.greyFur : L.leg === 'fur' ? Z.black : pantsM;
     add(furLeg ? Z.thighFur : Z.thigh, legM, 0, -0.17 * k, 0, lw, k, lw, g);
@@ -4838,18 +4914,9 @@ function buildPandaZombie(kind) {
     add(K.eye, K.tntM, 0, -0.035, 0.765, 0.6, 0.6, 0.6, arms[1]); // red button
     add(Z.box, mat(0x2a2b2e), 0.02, 0.0, 0.74, 0.01, 0.14, 0.01, arms[1]); // antenna
   }
-  if (def.armored) {
+  if (def.armored && !def.shield) {
     // hexagonal crystal prisms in clusters: shoulders, forearms, fists, shins, spine. The head stays bare: the weak spot.
-    const crystal = (parent, x, y, z, s, rx, rz) => {
-      const g = new THREE.Group();
-      g.position.set(x, y, z);
-      g.rotation.set(rx, rnd() * Math.PI, rz);
-      add(Z.crystal, K.crystalM, 0, 0.13 * s, 0, s, s, s, g);
-      add(Z.tip, K.crystalM, 0, 0.32 * s, 0, s, s, s, g);
-      parent.add(g);
-    };
     const cluster = (parent, x, y, z, s, n, nx, ny, nz) => {
-      // n prisms fanning out around the surface normal (nx, ny, nz)
       const base = new THREE.Vector3(nx, ny, nz).normalize(), up = new THREE.Vector3(0, 1, 0), q = new THREE.Quaternion().setFromUnitVectors(up, base);
       for (let i = 0; i < n; i++) {
         const a = (i / n) * Math.PI * 2 + rnd() * 0.4, spread = i === 0 ? 0 : 0.45 + rnd() * 0.25;
@@ -4867,14 +4934,62 @@ function buildPandaZombie(kind) {
     arms.forEach((g, i) => { const sd = i ? 1 : -1; cluster(g, sd * 0.05, 0.05, 0.48, 0.75, 4, sd, 0.8, 0); cluster(g, 0, -0.06, 0.78, 0.8, 4, 0, 0.3, 1); });
     legs.forEach((g, i) => cluster(g, (i ? 1 : -1) * 0.04, -0.42, 0.07, 0.7, 3, i ? 0.5 : -0.5, 0, 1));
   }
-  if (def.charge) {
-    add(K.gem, K.tntM, 0, -0.12, 0.76, 2.2, 2.2, 2.2, arms[0]);
-    [[0.3, 1.38, 0.0], [-0.3, 1.38, 0.0], [0, 1.4, -0.2]].forEach(([x, y, z]) => add(K.spike, K.bossEye, x * w, y, z * w, 1.2, 1.4, 1.2));
+  if (def.shield) {
+    // Riot Bear: heavy bolted steel riot shield w/ yellow warning stripe & glowing cyan viewport on left arm
+    add(Z.box, mat(0x1f242c), -0.06, -0.06, 0.82, 0.56, 0.78, 0.07, arms[0]);
+    add(Z.box, mat(0x94a3b8), -0.06, 0.32, 0.84, 0.58, 0.05, 0.08, arms[0]); // steel top rim
+    add(Z.box, mat(0x94a3b8), -0.06, -0.44, 0.84, 0.58, 0.05, 0.08, arms[0]); // steel bottom rim
+    add(Z.box, mat(0xfacc15), -0.06, -0.2, 0.86, 0.5, 0.08, 0.02, arms[0]); // high-vis stripe
+    add(Z.box, K.crystalM, -0.06, 0.14, 0.86, 0.34, 0.12, 0.02, arms[0]); // cyan ballistic viewport
   }
-  if (def.leap) legs.forEach(g => { add(K.gem, K.jumpM, 0, -0.42, 0.02, 1.0, 1.8, 1.0, g); add(K.gem, K.jumpM, 0, -0.6, 0.05, 0.9, 1.3, 0.9, g); });
-  if (def.boss) [-1, 1].forEach(sd => add(K.spike, K.gold, sd * 0.36 * w, 1.38, -0.05, 1.6, 1.6, 1.6).rotation.z = -sd * 0.6);
+  if (def.cleave) {
+    // Wok Butcher: oversized gleaming steel Chinese butcher cleaver in right paw
+    add(Z.box, mat(0x5b3316), 0, -0.1, 0.76, 0.055, 0.065, 0.22, arms[1]); // wooden handle
+    add(Z.box, mat(0xd8e0ec), 0, -0.06, 1.06, 0.022, 0.24, 0.42, arms[1]); // heavy wide cleaver blade
+    add(Z.box, mat(0xf8fafc), 0, -0.175, 1.06, 0.014, 0.032, 0.42, arms[1]); // razor edge
+    add(Z.box, mat(0x7f1d1d), 0, -0.13, 1.15, 0.028, 0.09, 0.18, arms[1]); // splatter
+  }
+  if (def.pyro) {
+    // Hotpot Pyro: pressurized crimson-and-gold chili cauldron tank on back with glowing orange ember core & flame hose
+    add(Z.cyl, mat(0xdc2626), 0, 1.06, -0.24 * w, 0.36, 0.48, 0.36);
+    add(Z.cyl, K.gold, 0, 1.24, -0.24 * w, 0.38, 0.06, 0.38);
+    add(Z.cyl, K.gold, 0, 0.88, -0.24 * w, 0.38, 0.06, 0.38);
+    add(K.wart, K.fireM, 0, 1.34, -0.24 * w, 1.35, 0.9, 1.35); // glowing boiling chili top
+    add(K.wart, K.fireM, 0, -0.1, 0.78, 0.85, 0.85, 0.85, arms[1]); // fiery ladle/torch paw
+  }
+  if (def.spit) {
+    // Acid Spitter: glowing lime-green toxic sac on back + canister on hip
+    add(K.wart, K.wartM, 0, 1.12, -0.2 * w, 1.9, 2.2, 1.4);
+    add(Z.cyl, mat(0x1f2937), 0.22 * w, 0.86, 0.04, 0.14, 0.22, 0.14);
+  }
+  if (def.scream) {
+    // FOMO Screamer: red-and-white megaphone in right paw
+    add(Z.cyl, mat(0xf8fafc), 0, -0.08, 0.88, 0.16, 0.28, 0.16, arms[1]).rotation.x = Math.PI / 2;
+    add(Z.cyl, mat(0xdb2777), 0, -0.08, 0.98, 0.22, 0.08, 0.22, arms[1]).rotation.x = Math.PI / 2;
+  }
+  if (def.charge) {
+    // Margin Caller: forged furnace-iron gauntlet with glowing lava knuckles + spiked bull pauldrons
+    add(Z.box, mat(0x27272a), 0, -0.08, 0.68, 0.28, 0.26, 0.36, arms[0]);
+    add(K.wart, K.fireM, 0, -0.08, 0.88, 1.35, 1.25, 1.1, arms[0]); // glowing furnace fist
+    [-1, 1].forEach(sd => {
+      add(Z.box, mat(0x1f242c), sd * 0.33 * w, 1.32, 0.0, 0.16, 0.16, 0.22).rotation.z = -sd * 0.35;
+      add(K.spike, K.fireM, sd * 0.37 * w, 1.42, 0.0, 1.1, 1.4, 1.1).rotation.z = -sd * 0.45;
+    });
+  }
+  if (def.leap) {
+    // Pump Jumper: glowing neon-cyan/violet exo-spring coils on both shins
+    legs.forEach(g => {
+      add(Z.cyl, K.crystalM, 0, -0.4, 0.02, 0.22, 0.08, 0.22, g);
+      add(Z.cyl, K.jumpM, 0, -0.52, 0.02, 0.24, 0.08, 0.24, g);
+      add(Z.cyl, K.crystalM, 0, -0.63, 0.04, 0.21, 0.07, 0.21, g);
+    });
+  }
+  if (def.boss) [-1, 1].forEach(sd => {
+    add(Z.box, K.gold, sd * 0.34 * w, 1.33, -0.02, 0.22, 0.12, 0.26).rotation.z = -sd * 0.3; // royal gold pauldrons
+    add(K.spike, K.gold, sd * 0.4 * w, 1.42, -0.04, 1.5, 1.6, 1.5).rotation.z = -sd * 0.6;
+  });
   const headTilt = (rnd() - 0.5) * 0.45;
-  root.userData = { head, headTilt, arms, legs, limp: rnd() < 0.4 ? 0.5 + rnd() * 0.4 : 1, hang: rnd() < 0.35 ? (rnd() < 0.5 ? 0 : 1) : -1 };
+  root.userData = { head, headTilt, arms, legs, phase: rnd() * 6.28, limp: rnd() < 0.4 ? 0.5 + rnd() * 0.4 : 1, hang: rnd() < 0.35 && !def.shield && !def.cleave ? (rnd() < 0.5 ? 0 : 1) : -1 };
   const out = skinZombie(root);
   out.scale.setScalar(def.s);
   return out;
@@ -5893,6 +6008,70 @@ function buildGunModelFresh(key, view, dual = false) {
     }
     g.add(warhead);
     g.userData.warhead = warhead;
+  } else if ((key === 'ak' || key === 'golden') && !IS_TOUCH) {
+    // 2026-12-10 (laptop): showpiece custom AK-47 / Golden AK — lacquered cherry-mahogany wood furniture w/ brass
+    // ferrules & cooling vents, midnight gunmetal receiver w/ polished champagne-brass bevel trim & rivets, vibrant
+    // bakelite-crimson ribbed banana mag, cleaning rod, slant brake & glowing 3-dot tritium iron sights
+    const ebony = mat(0x191b22, { metalness: 0.25, roughness: 0.5 });
+    const cherry = gold ? ebony : mat(0x9a3622, { metalness: 0.08, roughness: 0.42 }); // rich lacquered cherry wood
+    const cherryD = gold ? mat(0x2a1c19, { metalness: 0.1, roughness: 0.5 }) : mat(0x6d2214, { metalness: 0.08, roughness: 0.5 });
+    const brass = mat(0xdfb24c, { metalness: 0.9, roughness: 0.24 });
+    const steel = gold ? goldMat : mat(0x232936, { metalness: 0.68, roughness: 0.36 });
+    const steelL = gold ? goldMat : mat(0x3a4354, { metalness: 0.78, roughness: 0.32 });
+    const wear = gold ? ebony : mat(0x9aa6b5, { metalness: 0.88, roughness: 0.28 });
+    const bake = gold ? ebony : mat(0xb83528, { metalness: 0.12, roughness: 0.44 }); // bakelite crimson mag
+    const greenDot = new THREE.MeshBasicMaterial({ color: 0x4ade80, depthTest: true, depthWrite: true, fog: false });
+    const redDot = new THREE.MeshBasicMaterial({ color: gold ? 0x38bdf8 : 0xff3b3b, depthTest: true, depthWrite: true, fog: false });
+    // lacquered stock w/ cheek contour, brass sling ring & rubber buttpad
+    part(0.072, 0.116, 0.31, 0, -0.042, 0.335, gold ? goldMat : cherry).rotation.x = 0.09;
+    part(0.076, 0.022, 0.28, 0, 0.018, 0.33, gold ? ebony : cherryD).rotation.x = 0.09; // stock comb accent
+    part(0.078, 0.152, 0.036, 0, -0.068, 0.495, ebony); // buttpad
+    part(0.082, 0.014, 0.04, 0, -0.068, 0.478, brass); // brass buttplate trim
+    // receiver + stamped dust cover + champagne-brass top bevels & receiver rivets
+    part(0.088, 0.122, 0.44, 0, 0.0, -0.02, steel);
+    part(0.072, 0.028, 0.4, 0, 0.074, -0.02, steelL); // dust cover
+    [-1, 1].forEach(sd => {
+      part(0.01, 0.01, 0.442, sd * 0.044, 0.061, -0.02, brass); // champagne-brass receiver bevel trim
+      [0.14, 0.02, -0.14].forEach(rz => part(0.008, 0.012, 0.012, sd * 0.046, -0.018, rz, brass)); // brass rivets
+    });
+    for (let i = 0; i < 5; i++) part(0.066, 0.008, 0.012, 0, 0.09, 0.1 - i * 0.06, gold ? ebony : brass); // dust-cover ribs
+    part(0.014, 0.032, 0.12, 0.046, 0.036, -0.08, wear); // silver bolt carrier
+    part(0.04, 0.015, 0.018, 0.065, 0.036, -0.048, brass); // hooked brass charging handle
+    part(0.008, 0.014, 0.16, 0.048, 0.004, 0.03, wear).rotation.x = 0.08; // fire selector
+    // sculpted lacquered wood handguard w/ vents & brass barrel bands + gas tube + cleaning rod
+    part(0.072, 0.068, 0.3, 0, -0.042, -0.4, cherry); // lower handguard
+    part(0.078, 0.042, 0.28, 0, 0.032, -0.4, cherryD); // upper handguard
+    [-1, 1].forEach(sd => {
+      for (let i = 0; i < 3; i++) part(0.008, 0.016, 0.048, sd * 0.038, -0.032, -0.32 - i * 0.075, ebony); // ventilation louvers
+    });
+    [-0.255, -0.545].forEach(fz => part(0.082, 0.084, 0.02, 0, -0.01, fz, brass)); // brass handguard ferrules
+    cylZ(0.017, 0.3, steelL, 0, 0.06, -0.42, 12); // gas tube
+    part(0.044, 0.072, 0.046, 0, 0.032, -0.57, steel); // gas block
+    cylZ(0.018, 0.43, steel, 0, 0.0, -0.635, 14); // barrel
+    cylZ(0.006, 0.36, wear, 0, -0.032, -0.64, 8); // underbarrel cleaning rod
+    cylZ(0.027, 0.082, brass, 0, 0.0, -0.845, 14, 0.024); // slant compensator muzzle brake
+    part(0.06, 0.014, 0.022, 0, 0.0, -0.855, ebony); // brake vent slot
+    cylZ(0.017, 0.04, ebony, 0, 0.0, -0.88, 10); // bore
+    // bakelite-crimson ribbed banana mag + pistol grip + trigger guard
+    [[-0.11, -0.04, 0.12], [-0.19, -0.075, 0.26], [-0.265, -0.122, 0.42]].forEach(([my, mz, mr]) => {
+      part(0.064, 0.12, 0.102, 0, my, mz - 0.07, bake).rotation.x = mr;
+      part(0.07, 0.014, 0.108, 0, my, mz - 0.07, brass).rotation.x = mr; // brass mag ribs
+    });
+    part(0.07, 0.02, 0.112, 0, -0.325, -0.222, brass).rotation.x = 0.44; // mag baseplate
+    part(0.052, 0.155, 0.076, 0, -0.11, 0.12, cherryD).rotation.x = -0.34; // pistol grip
+    part(0.056, 0.018, 0.082, 0, -0.185, 0.145, brass).rotation.x = -0.34; // grip pommel cap
+    part(0.02, 0.016, 0.1, 0, -0.088, 0.02, steel); // trigger guard
+    part(0.012, 0.042, 0.014, 0, -0.066, 0.032, brass).rotation.x = 0.28; // trigger
+    // precision 3-dot tritium iron sights + hooded front-sight ear wings
+    part(0.056, 0.018, 0.065, 0, 0.09, -0.2, steel);
+    [-0.022, 0.022].forEach(sx => {
+      part(0.014, 0.022, 0.02, sx, 0.105, -0.178, steel);
+      part(0.007, 0.007, 0.007, sx, 0.108, -0.166, greenDot);
+    });
+    part(0.024, 0.072, 0.032, 0, 0.05, -0.8, steel); // front sight tower
+    [-0.02, 0.02].forEach(sx => part(0.009, 0.048, 0.024, sx, 0.086, -0.8, brass)); // front sight ear wings
+    part(0.009, 0.024, 0.01, 0, 0.095, -0.8, steel);
+    part(0.009, 0.009, 0.009, 0, 0.108, -0.796, redDot); // glowing front sight bead
   } else if (key === 'ak' || key === 'golden') {
     // Golden AK gets rich dark ebony grip/handguard/mag contrast so it reads sharply
     const ebony = mat(0x1f1b18, { metalness: 0.1, roughness: 0.55 });
@@ -5917,27 +6096,9 @@ function buildGunModelFresh(key, view, dual = false) {
     part(0.02, 0.07, 0.03, 0, 0.05, -0.8, steel); // front sight post
     part(0.045, 0.02, 0.06, 0, 0.1, -0.2, steelL); // rear sight
     part(0.07, 0.11, 0.3, 0, -0.04, 0.33, gold ? goldMat : wood).rotation.x = 0.1; // stock
-    if (!IS_TOUCH) {
-      // 2026-12-10 laptop detail: stamped dust-cover ribs, bare-steel receiver bevels, charging handle, gas block,
-      // front-sight ear wings, handguard grooves & ribbed banana mag (standard + golden AK)
-      const ribM = gold ? ebony : steelL;
-      const trimM = gold ? ebony : mat(0x8e98a6, { metalness: 0.85, roughness: 0.32 });
-      for (let i = 0; i < 5; i++) part(0.062, 0.006, 0.01, 0, 0.089, 0.1 - i * 0.06, ribM);
-      [-1, 1].forEach(sd => {
-        part(0.009, 0.009, 0.44, sd * 0.043, 0.06, -0.02, trimM); // worn receiver top bevel strips
-        [-0.03, -0.055].forEach(gy => part(0.004, 0.008, 0.26, sd * 0.031, gy, -0.4, gold ? goldMat : woodD));
-      });
-      part(0.014, 0.032, 0.11, 0.044, 0.036, -0.08, trimM); // steel bolt carrier
-      part(0.038, 0.014, 0.018, 0.062, 0.036, -0.05, trimM); // hooked charging handle
-      part(0.008, 0.014, 0.15, 0.046, 0.005, 0.03, trimM).rotation.x = 0.08; // side fire selector
-      part(0.042, 0.068, 0.045, 0, 0.032, -0.57, steel); // gas block collar
-      [-0.018, 0.018].forEach(sx => part(0.008, 0.042, 0.024, sx, 0.082, -0.8, trimM)); // front sight ear wings
-      cylA(0.016, 0.016, 0.04, 0.0, -0.875, ebony); // muzzle bore
-    }
     part(0.075, 0.15, 0.03, 0, -0.07, 0.49, gold ? ebony : steel); // buttplate
     const magM = gold ? ebony : mat(0x24262b, { metalness: 0.6, roughness: 0.5 });
     [[-0.11, -0.04, 0.12], [-0.19, -0.075, 0.26], [-0.26, -0.12, 0.42]].forEach(([y, z, r]) => { part(0.062, 0.12, 0.1, 0, y, z - 0.07, magM).rotation.x = r; }); // curved banana mag
-    if (!IS_TOUCH) [[-0.11, -0.04, 0.12], [-0.19, -0.075, 0.26], [-0.26, -0.12, 0.42]].forEach(([y, z, r]) => { part(0.068, 0.014, 0.104, 0, y, z - 0.07, steelL).rotation.x = r; });
     part(0.05, 0.14, 0.07, 0, -0.1, 0.12, woodD).rotation.x = -0.35; // pistol grip
     part(0.02, 0.05, 0.05, 0, -0.065, -0.02, steel); // trigger guard
   } else if (key === 'smg' && !IS_TOUCH) {
@@ -6052,7 +6213,7 @@ function buildGunModelFresh(key, view, dual = false) {
   g.add(muzzle);
   g.userData.muzzle = muzzle;
   if (g.userData.melee) g.rotation.set(0.8, 0.22, key === 'knife' || key === 'machete' || key === 'katana' ? 1.2 : key === 'axe' ? -1.25 : 0);
-  g.userData.sightY = key === 'revolver' ? (IS_TOUCH ? 0.07 : 0.106) : key === 'flamer' ? (IS_TOUCH ? 0.1 : 0.18) : key === 'pistol' ? (IS_TOUCH ? 0.03 : 0.09) : key === 'shotgun' ? (IS_TOUCH ? 0.04 : 0.098) : key === 'sniper' ? (IS_TOUCH ? 0.12 : 0.172) : key === 'ak' || key === 'golden' ? 0.1 : key === 'rpg' ? (IS_TOUCH ? 0.1 : 0.112) : key === 'gatling' ? (IS_TOUCH ? 0.3 : 0.33) : key === 'mgl' ? (IS_TOUCH ? 0.16 : 0.27) : key === 'auto12' ? (IS_TOUCH ? 0.14 : 0.182) : key === 'smg' ? (IS_TOUCH ? 0.165 : 0.146) : (IS_TOUCH ? 0.165 : 0.158);
+  g.userData.sightY = key === 'revolver' ? (IS_TOUCH ? 0.07 : 0.106) : key === 'flamer' ? (IS_TOUCH ? 0.1 : 0.18) : key === 'pistol' ? (IS_TOUCH ? 0.03 : 0.09) : key === 'shotgun' ? (IS_TOUCH ? 0.04 : 0.098) : key === 'sniper' ? (IS_TOUCH ? 0.12 : 0.172) : key === 'ak' || key === 'golden' ? (IS_TOUCH ? 0.1 : 0.108) : key === 'rpg' ? (IS_TOUCH ? 0.1 : 0.112) : key === 'gatling' ? (IS_TOUCH ? 0.3 : 0.33) : key === 'mgl' ? (IS_TOUCH ? 0.16 : 0.27) : key === 'auto12' ? (IS_TOUCH ? 0.14 : 0.182) : key === 'smg' ? (IS_TOUCH ? 0.165 : 0.146) : (IS_TOUCH ? 0.165 : 0.158);
   mergeStaticParts(g);
   return g;
 }
@@ -6341,7 +6502,15 @@ function buildShootoutMap(scene, cinematic, zmap = false, venue = 'town') {
   scene.fog = new THREE.Fog(0xcfe6f3, 70, 230);
 
   // worn concrete lot (UVs in metres so slabs keep their real size)
-  const GROUND_C = { town: [0xb9b4c4, 0xf6f0e6, 0x8f8c86, 0xb3a994], docks: [0x9ea6b8, 0xd9dde2, 0x7d8288, 0xa3a7aa], campus: [0xbcb39c, 0xece0c4, 0x8f8670, 0xc4b48e] }[V];
+  const GROUND_C = {
+    town: [0xb9b4c4, 0xf6f0e6, 0x8f8c86, 0xb3a994],
+    docks: [0x9ea6b8, 0xd9dde2, 0x7d8288, 0xa3a7aa],
+    campus: [0xbcb39c, 0xece0c4, 0x8f8670, 0xc4b48e],
+    sunnybank: [0xbeb4a4, 0xf3eadb, 0x93897a, 0xc9beac],
+    marketsq: [0xada397, 0xeae0d1, 0x857c71, 0xbfb4a3],
+    gardencity: [0xb4b8be, 0xeeeae3, 0x8b8e93, 0xc3c0b9],
+    brisbane: [0xa6b0be, 0xe4e8ee, 0x808996, 0xb8c0ca]
+  }[V] || [0xb9b4c4, 0xf6f0e6, 0x8f8c86, 0xb3a994];
   const groundMat = new THREE.MeshStandardMaterial({ color: FLIP_ART ? (zmap ? GROUND_C[0] : GROUND_C[1]) : zmap ? GROUND_C[2] : GROUND_C[3], map: surfTex('pavement'), roughness: 0.95 });
   if (FLIP_ART) groundMat.userData.noFlip = true;
   const ground = new THREE.Mesh(scaleUV(new THREE.PlaneGeometry(500, 500), 500 / SURF_TILE.pavement, 500 / SURF_TILE.pavement), groundMat);
@@ -6396,11 +6565,12 @@ function buildShootoutMap(scene, cinematic, zmap = false, venue = 'town') {
   // ---- perimeter wall + invisible tall colliders ----
   const L = zmap ? 86 : 62;
   [[0, -L, 2 * L + 2, 1.4], [0, L, 2 * L + 2, 1.4], [-L, 0, 1.4, 2 * L + 2], [L, 0, 1.4, 2 * L + 2]].forEach(([x, z, w, d]) => {
-    box(x, z, w, 3, d, 0, { mat: surf('block', 0xb8b4ac), noCollide: true });
+    const wh = V === 'brisbane' && z === -L ? 1.3 : 3;
+    box(x, z, w, wh, d, 0, { mat: surf('block', 0xb8b4ac), noCollide: true });
     colliders.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2, bottom: 0, top: 60 });
   });
   for (let i = -L; i <= L; i += 8) {
-    [[i, -L], [i, L], [-L, i], [L, i]].forEach(([x, z]) => box(x, z, 0.5, 3.4, 0.5, 0, { mat: copingMat, noCollide: true, noEdge: true }));
+    [[i, -L], [i, L], [-L, i], [L, i]].forEach(([x, z]) => box(x, z, 0.5, V === 'brisbane' && z === -L ? 1.55 : 3.4, 0.5, 0, { mat: copingMat, noCollide: true, noEdge: true }));
   }
 
   // ---- zombie mode: walk-in buildings with rooms, doors and roof ladders ----
@@ -6831,8 +7001,348 @@ function buildShootoutMap(scene, cinematic, zmap = false, venue = 'town') {
     vd.zspawns = [[-82, -40], [-82, 40], [82, -40], [82, 40], [-40, -82], [40, -82], [-40, 82], [40, 82], [-82, -82], [82, 82], [82, -82], [-82, 82], [-56, -56], [60, -60], [-60, 60], [56, 56], [-84, -20], [20, 84]];
   };
 
+  // ======== SUNNYBANK PLAZA: Brisbane's iconic Mains Rd shopping centre (atrium skylight, boba kiosk, Hoyts & yum cha) ========
+  const buildSunnybank = () => {
+    const tileC = FLIP_ART ? (zmap ? 0x7b756a : 0xebe0ce) : (zmap ? 0x6b6458 : 0xdfd3be);
+    const laneC = FLIP_ART ? (zmap ? 0x93402a : 0xd97757) : (zmap ? 0x7c3420 : 0xc66444);
+    flatPaint(68, 68, 0, 0, tileC, 0.022);
+    flatPaint(6, 76, 0, 0, laneC, 0.026);
+    flatPaint(76, 6, 0, 0, laneC, 0.028);
+    // Mains Rd crosswalk stripes at the four plaza entrances
+    for (let i = -2; i <= 2; i++) {
+      flatPaint(0.7, 3.2, i * 1.3, -33, FLIP.paper, 0.03);
+      flatPaint(0.7, 3.2, i * 1.3, 33, FLIP.paper, 0.03);
+    }
+    // central Sunnybank Boba & Milk Tea kiosk pavilion (solid base + bright sign + roof overhang)
+    const kioskM = surf('block', 0xf2ebdf);
+    box(0, 0, 6.2, 3.6, 6.2, 0, { mat: kioskM });
+    box(0, 0, 7.6, 0.45, 7.6, 0xd33a2c, { y: 3.6, noCollide: true });
+    plane(5.8, 1.3, signMat('SUNNYBANK PLAZA 🍜', '#1c1b21', '#fbbf24', 5.8, 1.3), 0, 4.6, 3.25, 0);
+    plane(5.8, 1.3, signMat('SUNNYBANK PLAZA 🍜', '#1c1b21', '#fbbf24', 5.8, 1.3), 0, 4.6, -3.25, Math.PI);
+    // overhead glass-and-steel shopping centre skylight arches (high at y=10.5 so bridges & sightlines stay open)
+    const archC = FLIP_ART ? FLIP.navy : 0x334155;
+    const glassSk = new THREE.MeshBasicMaterial({ color: zmap ? 0x38bdf8 : 0xbae6fd, transparent: true, opacity: zmap ? 0.22 : 0.34, side: THREE.DoubleSide });
+    glassSk.userData.noFlip = true;
+    [-20, 0, 20].forEach(az => {
+      [-14, 14].forEach(ax => box(ax, az, 0.7, 10.5, 0.7, archC));
+      box(0, az, 28.8, 0.6, 0.7, archC, { y: 10.5, noCollide: true, noDeco: true });
+      const sk = new THREE.Mesh(new THREE.PlaneGeometry(27.5, 6), glassSk);
+      sk.rotation.x = -Math.PI / 2;
+      sk.position.set(0, 10.9, az);
+      sk.raycast = noRay;
+      scene.add(sk);
+    });
+    // low food-court planters & subtropical palm trees
+    const plM = surf('block', 0xd9c49a), leaf = new THREE.MeshStandardMaterial({ color: FLIP_ART ? 0x4f7a4c : 0x3d6a34, roughness: 0.95 });
+    [[-10, -10], [10, 10], [-10, 10], [10, -10]].forEach(([x, z]) => {
+      box(x, z, 3.4, 1.0, 3.4, 0, { mat: plM });
+      box(x, z, 0.55, 3.2, 0.55, 0x6b4423, { y: 1.0, noCollide: true });
+      const cr = new THREE.Mesh(new THREE.ConeGeometry(2.4, 2.4, 7), leaf);
+      cr.position.set(x, 4.8, z);
+      scene.add(cr);
+    });
+    [[0, -14, 5.2, 1.1], [0, 14, 5.2, 1.1], [-14, 0, 1.1, 5.2], [14, 0, 1.1, 5.2]].forEach(([x, z, w, d]) => box(x, z, w, 1.0, d, 0, { mat: plM }));
+    // Sunnybank Plaza entrance totem pylon on Mains Rd corner
+    box(29, -29, 3.2, 16, 2.2, 0xd33a2c);
+    plane(3.4, 12, signMat('SUNNYBANK PLAZA', '#d33a2c', '#f2ebdf', 3.4, 12), 29, 9.5, -27.8, 0);
+    plane(3.4, 12, signMat('SUNNYBANK PLAZA', '#d33a2c', '#f2ebdf', 3.4, 12), 29, 9.5, -30.2, Math.PI);
+    // main shopping centre buildings around the courtyard
+    [
+      [0, -44, 28, 12, 10, 0xf2ebdf, 0x93402a, 'SUNNYBANK PLAZA', 'z+', '#d33a2c', '#ffffff', { doors: [['z+', -7], ['z+', 7]], split: { axis: 'x', at: [0], door: true }, ladder: ['z-', 0], props: 'shelves' }],
+      [0, 44, 26, 12, 10, 0x233a70, 0x14234a, 'HOYTS CINEMA', 'z-', '#d33a2c', '#fde68a', { doors: [['z-', -6], ['z-', 6], ['x+', 0]], split: { axis: 'x', at: [0], door: true }, ladder: ['z+', 0] }],
+      [-44, 0, 12, 26, 9, 0xd33a2c, 0x7f1d1d, 'COLES MARKET', 'x+', '#ffffff', '#d33a2c', { doors: [['x+', -7], ['x+', 7]], split: { axis: 'z', at: [0], door: true }, ladder: ['x-', 0], props: 'shelves' }],
+      [44, 0, 14, 22, 9, 0x3f5fa8, 0x1e2f5a, 'KMART', 'x-', '#d33a2c', '#ffffff', { doors: [['x-', -6], ['x-', 6]], split: { axis: 'z', at: [0], door: true }, ladder: ['x+', 0], props: 'cargo' }],
+      [-42, -40, 16, 12, 8, 0xe4bd2c, 0x8a6a10, 'YUM CHA PALACE', 'z+', '#7f1d1d', '#fde68a', { doors: [['z+', 0], ['x+', 2]], ladder: ['x-', 0], props: 'desks' }],
+      [42, -40, 14, 12, 8, 0xe9a6a3, 0x9a4a46, 'SUNNYBANK BAKERY', 'z+', '#1c1b21', '#fde68a', { doors: [['z+', 0], ['x-', 2]], ladder: ['x+', 0] }],
+      [-42, 40, 14, 14, 9, 0xfacc15, 0x854d0e, 'CHEMIST WAREHOUSE ➕', 'z-', '#1e3a8a', '#facc15', { doors: [['z-', 0], ['x+', -2]], ladder: ['x-', 0], props: 'shelves' }],
+      [42, 40, 16, 14, 9, 0x93402a, 0x5a2416, 'MAINS RD ARCADE', 'z-', '#1c1b21', '#f2ebdf', { doors: [['z-', -4], ['x-', 2]], ladder: ['x+', 0] }]
+    ].forEach(place);
+    if (zmap) {
+      [
+        [-74, 0, 14, 24, 6, 0x37b9a8, 0x14675d, 'ASIAN GROCER', 'x+', '#0f172a', '#fde68a', { doors: [['x+', -7], ['x+', 7]], split: { axis: 'z', at: [0], door: true }, ladder: ['x-', 0], props: 'shelves' }],
+        [74, 0, 14, 22, 6, 0xf2913d, 0x9a4a12, 'NOODLE HOUSE', 'x-', '#1c1b21', '#fde68a', { doors: [['x-', -6], ['x-', 6]], split: { axis: 'z', at: [0], door: true }, ladder: ['x+', 0], props: 'desks' }],
+        [0, -74, 22, 12, 6, 0x233a70, 0x14234a, 'SUNNYBANK HOTEL', 'z+', '#fde68a', '#1c1b21', { doors: [['z+', -5], ['z+', 5]], split: { axis: 'x', at: [0], door: true }, ladder: ['z-', 0] }],
+        [0, 74, 26, 14, 6, 0x64748b, 0x334155, 'ROOFTOP CARPARK', 'z-', '#1c1b21', '#facc15', { doors: [['z-', -7], ['z-', 7], ['x+', 0]], ladder: ['z+', 0], props: 'cargo', h: 6 }],
+        [-70, -70, 16, 12, 6, 0xec4899, 0x831843, 'BUBBLE TEA HQ', 'x+', '#4a044e', '#fbcfe8', { doors: [['x+', 0], ['z+', 0]], ladder: ['x-', 0] }],
+        [70, 70, 14, 12, 6, 0x4ade80, 0x166534, 'PLAZA CLINIC ➕', 'x-', '#14532d', '#ffffff', { doors: [['x-', 0], ['z-', 0]], ladder: ['z+', 0], props: 'shelves' }]
+      ].forEach(place);
+    }
+    vd.lamps = [[-16, -31], [16, 31], [-31, 16], [31, -16], [-16, 31], [16, -31]];
+    if (zmap) vd.lamps.push([-60, -42], [60, 42], [-42, 60], [42, -60], [-60, 42], [60, -42]);
+    vd.spawns = [[-24, -22], [24, 22], [-24, 22], [24, -22], [-18, -32], [18, 32], [-6, -24], [6, 24], [-26, 0], [26, 0], [-20, 12], [20, -12], [-56, -20]];
+    vd.pickups = [[-8, -18, 'ak'], [8, 18, 'ak'], [18, 0, 'gatling'], [-18, 0, 'gatling'], [-6, -34, 'rpg'], [6, 34, 'rpg'], [-32, -6, 'smg'], [32, 6, 'smg'], [-18, -18, 'shotgun'], [18, 18, 'shotgun'], [-28, 28, 'burger'], [26, -34, 'burger'], [-8, 6, 'burger'], [-22, -30, 'sniper'], [-22, 30, 'flamer'], [20, -20, 'flamer'], [-32, 20, 'revolver'], [32, -20, 'revolver']];
+    if (zmap) vd.pickups.push(
+      [-24, -4, 'knife'], [24, 10, 'machete'], [18, -8, 'bat'], [-30, 8, 'shovel'], [4, -22, 'crowbar'], [30, -8, 'axe'], [-6, 12, 'katana'], [30, 48, 'sledge'], [-58, 22, 'bat'], [58, -22, 'shovel'],
+      [-42, 38, 'medkit'], [42, -38, 'medkit'], [34, -10, 'nade'], [0, 72, 'rpg'], [8, 72, 'nade'], [-4, -74, 'medkit'], [4, -72, 'sniper'], [74, -6, 'burger'], [74, 6, 'flamer'], [-70, -70, 'gatling'], [70, 70, 'medkit'], [-74, 8, 'medkit'], [-46, -30, 'nade'], [44, 24, 'medkit']
+    );
+    vd.zspawns = [[-82, -40], [-82, 40], [82, -40], [82, 40], [-40, -82], [40, -82], [-40, 82], [40, 82], [-82, -82], [82, 82], [82, -82], [-82, 82], [-58, -56], [58, -56], [-58, 56], [58, 56], [-84, -20], [20, 84]];
+  };
+
+  // ======== MARKET SQUARE: Sunnybank's famous lantern-lit night-market hawker precinct ========
+  const buildMarketSq = () => {
+    const paveC = FLIP_ART ? (zmap ? 0x605b54 : 0xdccbb4) : (zmap ? 0x524c45 : 0xcfbda6);
+    const redLane = FLIP_ART ? (zmap ? 0x7c2520 : 0xc83e32) : (zmap ? 0x6a1d19 : 0xb53228);
+    flatPaint(70, 70, 0, 0, paveC, 0.022);
+    flatPaint(7, 74, 0, 0, redLane, 0.026);
+    flatPaint(74, 7, 0, 0, redLane, 0.028);
+    flatPaint(24, 24, 0, 0, FLIP_ART ? (zmap ? 0x7c6a4a : 0xe4bd2c) : 0xc9a84a, 0.029); // golden central square
+    // iconic ornate Red & Gold Market Square Paifang Archway spanning the main promenade at z = -16 (10 m wide clear span)
+    const archRed = 0xc92a2a, archGold = 0xe4bd2c, archDark = 0x1c1b21;
+    [-6, 6].forEach(px => {
+      box(px, -16, 1.1, 7.6, 1.1, archRed);
+      box(px, -16, 1.5, 0.8, 1.5, archGold, { noCollide: true, noDeco: true });
+    });
+    box(0, -16, 14.5, 1.0, 1.4, archRed, { y: 7.4, noCollide: true, noDeco: true });
+    box(0, -16, 15.8, 0.45, 2.2, archGold, { y: 8.4, noCollide: true, noDeco: true });
+    box(0, -16, 11.2, 0.9, 1.8, archRed, { y: 8.85, noCollide: true, noDeco: true });
+    box(0, -16, 12.6, 0.4, 2.0, archGold, { y: 9.75, noCollide: true, noDeco: true });
+    plane(8.5, 1.4, signMat('MARKET SQUARE 🏮', '#7f1d1d', '#fde68a', 8.5, 1.4), 0, 7.9, -15.2, 0);
+    plane(8.5, 1.4, signMat('MARKET SQUARE 🏮', '#7f1d1d', '#fde68a', 8.5, 1.4), 0, 7.9, -16.8, Math.PI);
+    // crisscrossing overhead strings of glowing red & gold Chinese lanterns across the entire courtyard!
+    const lanR = new THREE.MeshBasicMaterial({ color: 0xff3b30 });
+    const lanG = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+    const lanCap = new THREE.MeshBasicMaterial({ color: 0x1c1b21 });
+    lanR.userData.noFlip = lanG.userData.noFlip = lanCap.userData.noFlip = true;
+    const lanGeo = new THREE.SphereGeometry(0.46, 8, 6);
+    const capGeo = new THREE.CylinderGeometry(0.22, 0.22, 0.14, 6);
+    const addLantern = (lx, ly, lz, gold) => {
+      const sp = new THREE.Mesh(lanGeo, gold ? lanG : lanR);
+      sp.scale.set(1, 1.25, 1);
+      sp.position.set(lx, ly, lz);
+      sp.raycast = noRay;
+      scene.add(sp);
+      const cp = new THREE.Mesh(capGeo, lanCap);
+      cp.position.set(lx, ly + 0.56, lz);
+      cp.raycast = noRay;
+      scene.add(cp);
+    };
+    [-26, -12, 2, 16, 28].forEach((lz, ri) => {
+      box(0, lz, 58, 0.06, 0.06, archDark, { y: 7.4, noCollide: true, noDeco: true });
+      const off = lz === -12 ? 3 : 0; // keep centre of Market Square Paifang sign completely clear
+      for (let lx = -24 + off; lx <= 24 - off; lx += 6) addLantern(lx, 7.0 - Math.abs(lx) * 0.015, lz, (ri + lx) % 2 === 0);
+    });
+    // central hawker dining pergola & courtyard tables for low cover
+    const tblM = surf('wood', 0x9a5b2a);
+    [[-10, -4], [10, -4], [-10, 8], [10, 8], [-22, -4], [22, 4], [0, 16]].forEach(([x, z]) => box(x, z, 3.2, 1.0, 2.0, 0, { mat: tblM }));
+    // vibrant hawker eateries surrounding the courtyard
+    [
+      [0, -44, 28, 12, 9, 0xd33a2c, 0x7f1d1d, 'HOTPOT KING 🍲', 'z+', '#1c1b21', '#facc15', { doors: [['z+', -7], ['z+', 7]], split: { axis: 'x', at: [0], door: true }, ladder: ['z-', 0], props: 'desks' }],
+      [0, 44, 26, 12, 9, 0xe4bd2c, 0x8a6a10, 'BBQ DUCK HOUSE', 'z-', '#7f1d1d', '#fde68a', { doors: [['z-', -6], ['z-', 6], ['x+', 0]], split: { axis: 'x', at: [0], door: true }, ladder: ['z+', 0], props: 'desks' }],
+      [-44, 0, 12, 26, 9, 0x233a70, 0x14234a, 'RAMEN & GYOZA', 'x+', '#f2ebdf', '#d33a2c', { doors: [['x+', -7], ['x+', 7]], split: { axis: 'z', at: [0], door: true }, ladder: ['x-', 0], props: 'desks' }],
+      [44, 0, 14, 22, 9, 0xec4899, 0x831843, 'TARO BOBA BAR', 'x-', '#1c1b21', '#fbcfe8', { doors: [['x-', -6], ['x-', 6]], split: { axis: 'z', at: [0], door: true }, ladder: ['x+', 0], props: 'shelves' }],
+      [-42, -40, 16, 12, 8, 0xf2913d, 0x9a4a12, 'KOREAN CHICKEN', 'z+', '#1c1b21', '#fde68a', { doors: [['z+', 0], ['x+', 2]], ladder: ['x-', 0] }],
+      [42, -40, 14, 12, 8, 0x93402a, 0x5a2416, 'DIM SUM EXPRESS', 'z+', '#fde68a', '#7f1d1d', { doors: [['z+', 0], ['x-', 2]], ladder: ['x+', 0] }],
+      [-42, 40, 14, 14, 8, 0x8b5cf6, 0x4c1d95, 'MIDNIGHT DESSERT', 'z-', '#1c1b21', '#f0abfc', { doors: [['z-', 0], ['x+', -2]], ladder: ['x-', 0] }],
+      [42, 40, 16, 14, 8, 0x4ade80, 0x166534, 'NIGHT PHARMACY ➕', 'z-', '#14532d', '#ffffff', { doors: [['z-', -4], ['x-', 2]], ladder: ['x+', 0] }]
+    ].forEach(place);
+    if (zmap) {
+      [
+        [-74, 0, 14, 24, 6, 0xd33a2c, 0x7f1d1d, 'MALA TANG', 'x+', '#1c1b21', '#fde68a', { doors: [['x+', -7], ['x+', 7]], split: { axis: 'z', at: [0], door: true }, ladder: ['x-', 0], props: 'desks' }],
+        [74, 0, 14, 22, 6, 0xf2ebdf, 0x8a5a3a, 'BREADTOP BAKERY', 'x-', '#93402a', '#fde68a', { doors: [['x-', -6], ['x-', 6]], split: { axis: 'z', at: [0], door: true }, ladder: ['x+', 0], props: 'shelves' }],
+        [0, -74, 22, 12, 6, 0x3b0764, 0x1e1b4b, 'KARAOKE LOUNGE', 'z+', '#f472b6', '#ffffff', { doors: [['z+', -5], ['z+', 5]], split: { axis: 'x', at: [0], door: true }, ladder: ['z-', 0] }],
+        [0, 74, 26, 14, 6, 0x64748b, 0x334155, 'CARPARK DECK', 'z-', '#1c1b21', '#facc15', { doors: [['z-', -7], ['z-', 7], ['x+', 0]], ladder: ['z+', 0], props: 'cargo', h: 6 }],
+        [-70, -70, 16, 12, 6, 0x37b9a8, 0x14675d, 'STEAMBOAT HALL', 'x+', '#0f172a', '#5eead4', { doors: [['x+', 0], ['z+', 0]], ladder: ['x-', 0] }],
+        [70, 70, 14, 12, 6, 0xe4bd2c, 0x8a6a10, 'MARKET OFFICE', 'x-', '#1c1b21', '#fde68a', { doors: [['x-', 0], ['z-', 0]], ladder: ['z+', 0] }]
+      ].forEach(place);
+    }
+    vd.lamps = [[-16, -31], [16, 31], [-31, 16], [31, -16], [-16, 31], [16, -31]];
+    if (zmap) vd.lamps.push([-60, -42], [60, 42], [-42, 60], [42, -60], [-60, 42], [60, -42]);
+    vd.spawns = [[0, 0], [-20, -24], [20, 24], [-20, 24], [20, -24], [-18, -8], [18, 8], [-6, -28], [6, 28], [-28, 0], [28, 0], [-20, 16], [-56, -20]];
+    vd.pickups = [[-8, -10, 'ak'], [8, 12, 'ak'], [18, 0, 'gatling'], [-18, 0, 'gatling'], [-6, -34, 'rpg'], [6, 34, 'rpg'], [-32, -8, 'smg'], [32, 8, 'smg'], [-16, -22, 'shotgun'], [16, 22, 'shotgun'], [-28, 28, 'burger'], [28, -28, 'burger'], [0, 6, 'burger'], [-22, -30, 'sniper'], [-22, 30, 'flamer'], [20, -20, 'flamer'], [-32, 18, 'revolver'], [32, -18, 'revolver']];
+    if (zmap) vd.pickups.push(
+      [-26, -6, 'knife'], [26, 10, 'machete'], [16, -12, 'bat'], [-30, 8, 'shovel'], [4, -24, 'crowbar'], [30, -8, 'axe'], [0, -8, 'katana'], [30, 48, 'sledge'], [-58, 22, 'bat'], [58, -22, 'shovel'],
+      [42, 38, 'medkit'], [-42, -38, 'medkit'], [40, -10, 'nade'], [0, 72, 'rpg'], [8, 72, 'nade'], [-4, -74, 'medkit'], [4, -72, 'sniper'], [74, -6, 'burger'], [74, 6, 'flamer'], [-70, -70, 'gatling'], [70, 70, 'revolver'], [-74, 8, 'medkit'], [-46, -30, 'nade'], [44, 24, 'medkit']
+    );
+    vd.zspawns = [[-82, -40], [-82, 40], [82, -40], [82, 40], [-40, -82], [40, -82], [-40, 82], [40, 82], [-82, -82], [82, 82], [82, -82], [-82, 82], [-58, -56], [58, -56], [-58, 56], [58, 56], [-84, -20], [20, 84]];
+  };
+
+  // ======== WESTFIELD GARDEN CITY (Mt Gravatt): Town Square outdoor amphitheatre, fountain deck & giant mall wings ========
+  const buildGardenCity = () => {
+    const stoneC = FLIP_ART ? (zmap ? 0x7a7874 : 0xe8e2d8) : (zmap ? 0x6a6864 : 0xdcd5ca);
+    const deckC = FLIP_ART ? (zmap ? 0x7a5436 : 0xc99362) : (zmap ? 0x6b472b : 0xb8814f);
+    flatPaint(68, 68, 0, 0, stoneC, 0.022);
+    flatPaint(26, 26, 0, 0, deckC, 0.026); // Town Square timber boardwalk deck
+    flatPaint(6, 74, 0, 0, deckC, 0.027);
+    flatPaint(74, 6, 0, 0, deckC, 0.028);
+    // central Town Square glowing water feature & sculpted fountain spire
+    const rimM = surf('block', 0xe6dccb);
+    box(0, 0, 7.4, 0.75, 7.4, 0, { mat: rimM });
+    flatPaint(6.2, 6.2, 0, 0, FLIP_ART ? 0x38bdf8 : 0x2589bd, 0.79);
+    box(0, 0, 1.4, 2.8, 1.4, 0, { mat: rimM });
+    const jetM = new THREE.MeshBasicMaterial({ color: 0xbae6fd });
+    jetM.userData.noFlip = true;
+    const jet = new THREE.Mesh(new THREE.ConeGeometry(0.9, 2.4, 8), jetM);
+    jet.position.set(0, 4.0, 0);
+    scene.add(jet);
+    // iconic towering crimson Westfield "W" monolith sign pylon
+    box(28, -28, 3.6, 19, 2.4, 0xd33a2c);
+    box(28, -28, 4.0, 0.6, 2.8, 0xf2ebdf, { y: 19, noCollide: true, noDeco: true });
+    plane(3.6, 12, signMat('WESTFIELD', '#d33a2c', '#ffffff', 3.6, 12), 28, 11, -26.7, 0);
+    plane(3.6, 12, signMat('WESTFIELD', '#d33a2c', '#ffffff', 3.6, 12), 28, 11, -29.3, Math.PI);
+    // subtropical Brisbane fig trees & tiered Town Square dining benches
+    const leaf = new THREE.MeshStandardMaterial({ color: FLIP_ART ? 0x3d7a47 : 0x2f6a38, roughness: 0.95 });
+    [[-15, -15], [15, 15], [-15, 15], [15, -15]].forEach(([x, z]) => {
+      box(x, z, 3.2, 0.9, 3.2, 0, { mat: rimM });
+      box(x, z, 0.7, 3.4, 0.7, 0x5a3e2a, { y: 0.9, noCollide: true });
+      const cr = new THREE.Mesh(new THREE.SphereGeometry(3.2, 10, 8), leaf);
+      cr.position.set(x, 5.8, z);
+      cr.scale.y = 0.78;
+      scene.add(cr);
+    });
+    [[0, -14, 6.2, 1.1], [0, 14, 6.2, 1.1], [-14, 0, 1.1, 6.2], [14, 0, 1.1, 6.2]].forEach(([x, z, w, d]) => box(x, z, w, 1.0, d, 0, { mat: rimM }));
+    // big Westfield mall wings around Town Square
+    [
+      [0, -44, 30, 12, 11, 0xf2ebdf, 0x334155, 'WESTFIELD MALL', 'z+', '#d33a2c', '#ffffff', { doors: [['z+', -7], ['z+', 7]], split: { axis: 'x', at: [0], door: true }, ladder: ['z-', 0], props: 'shelves' }],
+      [0, 44, 26, 12, 11, 0x1e293b, 0x0f172a, 'EVENT CINEMAS', 'z-', '#d33a2c', '#facc15', { doors: [['z-', -6], ['z-', 6], ['x+', 0]], split: { axis: 'x', at: [0], door: true }, ladder: ['z+', 0] }],
+      [-44, 0, 12, 26, 10, 0x233a70, 0x14234a, 'MYER', 'x+', '#1c1b21', '#ffffff', { doors: [['x+', -7], ['x+', 7]], split: { axis: 'z', at: [0], door: true }, ladder: ['x-', 0], props: 'shelves' }],
+      [44, 0, 14, 22, 10, 0xe6dccb, 0x64748b, 'DAVID JONES', 'x-', '#1c1b21', '#f2ebdf', { doors: [['x-', -6], ['x-', 6]], split: { axis: 'z', at: [0], door: true }, ladder: ['x+', 0], props: 'shelves' }],
+      [-42, -40, 16, 12, 8, 0xf2913d, 0x9a4a12, 'FOOD COURT', 'z+', '#1c1b21', '#fde68a', { doors: [['z+', 0], ['x+', 2]], ladder: ['x-', 0], props: 'desks' }],
+      [42, -40, 14, 12, 8, 0xfacc15, 0x854d0e, 'JB HI-FI', 'z+', '#1c1b21', '#facc15', { doors: [['z+', 0], ['x-', 2]], ladder: ['x+', 0], props: 'shelves' }],
+      [-42, 40, 14, 14, 9, 0x38bdf8, 0x0369a1, 'TECH ZONE', 'z-', '#0f172a', '#bae6fd', { doors: [['z-', 0], ['x+', -2]], ladder: ['x-', 0] }],
+      [42, 40, 16, 14, 9, 0xec4899, 0x831843, 'PRICELINE ➕', 'z-', '#ec4899', '#ffffff', { doors: [['z-', -4], ['x-', 2]], ladder: ['x+', 0] }]
+    ].forEach(place);
+    if (zmap) {
+      [
+        [-74, 0, 14, 24, 6, 0x3f5fa8, 0x1e2f5a, 'BUSWAY STATION', 'x+', '#facc15', '#1c1b21', { doors: [['x+', -7], ['x+', 7]], split: { axis: 'z', at: [0], door: true }, ladder: ['x-', 0] }],
+        [74, 0, 14, 22, 6, 0x64748b, 0x334155, 'LEVEL 2 CARPARK', 'x-', '#1c1b21', '#facc15', { doors: [['x-', -6], ['x-', 6]], split: { axis: 'z', at: [0], door: true }, ladder: ['x+', 0], props: 'cargo' }],
+        [0, -74, 22, 12, 6, 0xd33a2c, 0x7f1d1d, 'TARGET PAVILION', 'z+', '#ffffff', '#d33a2c', { doors: [['z+', -5], ['z+', 5]], split: { axis: 'x', at: [0], door: true }, ladder: ['z-', 0], props: 'shelves' }],
+        [0, 74, 26, 14, 6, 0x37b9a8, 0x14675d, 'KMART WING', 'z-', '#1c1b21', '#5eead4', { doors: [['z-', -7], ['z-', 7], ['x+', 0]], ladder: ['z+', 0], props: 'cargo', h: 6 }],
+        [-70, -70, 16, 12, 6, 0x93402a, 0x5a2416, 'FITNESS FIRST', 'x+', '#1c1b21', '#f2ebdf', { doors: [['x+', 0], ['z+', 0]], ladder: ['x-', 0] }],
+        [70, 70, 14, 12, 6, 0x4ade80, 0x166534, 'GARDEN TERRACE ➕', 'x-', '#14532d', '#ffffff', { doors: [['x-', 0], ['z-', 0]], ladder: ['z+', 0], props: 'shelves' }]
+      ].forEach(place);
+    }
+    vd.lamps = [[-18, -31], [18, 31], [-31, 18], [31, -18], [-18, 31], [18, -31]];
+    if (zmap) vd.lamps.push([-60, -42], [60, 42], [-42, 60], [42, -60], [-60, 42], [60, -42]);
+    vd.spawns = [[-24, -22], [24, 22], [-24, 22], [24, -22], [-18, -32], [18, 32], [-8, -8], [8, 8], [-26, 0], [26, 0], [-20, 12], [20, -12], [-56, -20]];
+    vd.pickups = [[-8, -18, 'ak'], [8, 18, 'ak'], [18, 0, 'gatling'], [-18, 0, 'gatling'], [-6, -34, 'rpg'], [6, 34, 'rpg'], [-32, -6, 'smg'], [32, 6, 'smg'], [-18, -22, 'shotgun'], [18, 22, 'shotgun'], [-28, 28, 'burger'], [28, -34, 'burger'], [-8, 0, 'burger'], [-22, -30, 'sniper'], [-22, 30, 'flamer'], [20, -20, 'flamer'], [-32, 20, 'revolver'], [32, -20, 'revolver']];
+    if (zmap) vd.pickups.push(
+      [-26, -4, 'knife'], [26, 10, 'machete'], [18, -8, 'bat'], [-30, 8, 'shovel'], [4, -22, 'crowbar'], [30, -8, 'axe'], [8, -8, 'katana'], [30, 48, 'sledge'], [-58, 22, 'bat'], [58, -22, 'shovel'],
+      [42, 38, 'medkit'], [-42, -38, 'medkit'], [40, -10, 'nade'], [0, 72, 'rpg'], [8, 72, 'nade'], [-4, -74, 'medkit'], [4, -72, 'sniper'], [74, -6, 'burger'], [74, 6, 'flamer'], [-70, -70, 'gatling'], [70, 70, 'medkit'], [-74, 8, 'medkit'], [-46, -30, 'nade'], [44, 24, 'medkit']
+    );
+    vd.zspawns = [[-82, -40], [-82, 40], [82, -40], [82, 40], [-40, -82], [40, -82], [-40, 82], [40, 82], [-82, -82], [82, 82], [82, -82], [-82, 82], [-58, -56], [58, -56], [-58, 56], [58, 56], [-84, -20], [20, 84]];
+  };
+
+  // ======== BRISBANE CBD: Queen St Mall, City Hall Clock Tower, Brisbane River, Story Bridge & CityCat ferry ========
+  const buildBrisbane = () => {
+    const Q = -L;
+    // Brisbane River along the -Z riverwalk + glowing Story Bridge cantilever skyline + moored CityCat ferry!
+    const water = flatPaint(700, 320, 0, Q - 160.7, FLIP_ART ? (zmap ? 0x162b4d : 0x2d6da8) : (zmap ? 0x0f1d33 : 0x245d8c), 0.05);
+    water.renderOrder = -1;
+    // Story Bridge cantilever truss silhouette spanning across the river (scenery at z = Q - 48)
+    const sbZ = Q - 48, sbSteel = FLIP_ART ? 0x3b4d6b : 0x475569;
+    const sbGlow = new THREE.MeshBasicMaterial({ color: zmap ? 0xff4d6d : 0xd33a2c, fog: false });
+    const sbTeal = new THREE.MeshBasicMaterial({ color: zmap ? 0x2dd4bf : 0x0d9488, fog: false });
+    sbGlow.userData.noFlip = sbTeal.userData.noFlip = true;
+    box(0, sbZ, 260, 2.2, 8, sbSteel, { y: 12, noCollide: true, noDeco: true }); // bridge road deck
+    [-55, 55].forEach(px => {
+      box(px, sbZ, 6, 38, 10, 0xc9bca4, { y: -2, noCollide: true, noDeco: true }); // stone river piers
+      box(px, sbZ, 3.6, 22, 8.5, sbSteel, { y: 14, noCollide: true, noDeco: true }); // steel cantilever towers
+      const gTop = new THREE.Mesh(new THREE.BoxGeometry(4.4, 1.4, 9.2), sbGlow);
+      gTop.position.set(px, 36.2, sbZ);
+      gTop.raycast = noRay;
+      scene.add(gTop);
+      // angled cantilever truss arms descending toward center & banks
+      [-1, 1].forEach(dir => {
+        for (let k = 0; k < 5; k++) {
+          const ax = px + dir * (9 + k * 9.5), ay = 33 - k * 3.8;
+          box(ax, sbZ, 9.6, 1.2, 7.6, sbSteel, { y: ay, noCollide: true, noDeco: true });
+          const gl = new THREE.Mesh(new THREE.BoxGeometry(1.0, ay - 13, 0.8), k % 2 ? sbTeal : sbGlow);
+          gl.position.set(ax, 13 + (ay - 13) / 2, sbZ + 4.1);
+          gl.raycast = noRay;
+          scene.add(gl);
+        }
+      });
+    });
+    // far bank South Bank / Kangaroo Point cliffs skyline
+    box(0, Q - 175, 700, 14, 30, 0x2a3b55, { y: -2, noCollide: true });
+    // moored Brisbane CityCat blue-and-yellow ferry beside the riverwalk
+    box(-30, Q - 14, 24, 3.2, 7.5, 0xf2ebdf, { y: 0.4, noCollide: true });
+    box(-30, Q - 14, 24.4, 1.1, 7.7, 0x1d4ed8, { y: 0.4, noCollide: true });
+    box(-30, Q - 14, 15, 2.2, 6.2, 0xfacc15, { y: 3.6, noCollide: true });
+    plane(14, 1.6, signMat('CITYCAT FERRY', '#1e3a8a', '#facc15', 14, 1.6), -30, 2.1, Q - 10.1, 0);
+    // iconic colorful 3D "BRISBANE" landmark sign along the riverwalk quay!
+    const bCols = [0xe11d48, 0xf97316, 0xeab308, 0x22c55e, 0x0ea5e9, 0x6366f1, 0xec4899, 0x14b8a6];
+    const bHex = ['#e11d48', '#f97316', '#eab308', '#22c55e', '#0ea5e9', '#6366f1', '#ec4899', '#14b8a6'];
+    'BRISBANE'.split('').forEach((ch, idx) => {
+      const lx = -10.5 + idx * 3.0;
+      box(lx, Q + 3.2, 2.2, 3.4, 0.9, bCols[idx]);
+      const lm = signMat(ch, bHex[idx], '#ffffff', 2.1, 3.2);
+      lm.fog = false;
+      plane(2.1, 3.2, lm, lx, 1.8, Q + 3.72, 0);
+    });
+    flatPaint(2 * L - 2, 0.5, 0, Q + 1.5, FLIP.mustard, 0.03);
+    // Queen Street Mall pedestrian promenade + overhead Brisbane shade sails
+    const mallC = FLIP_ART ? (zmap ? 0x706c68 : 0xe4dcd0) : (zmap ? 0x5c5854 : 0xd5cdc0);
+    flatPaint(22, 82, 0, 8, mallC, 0.024);
+    flatPaint(76, 12, 0, 0, mallC, 0.025);
+    const sailM = new THREE.MeshBasicMaterial({ color: zmap ? 0x2dd4bf : 0xf2ebdf, transparent: true, opacity: zmap ? 0.55 : 0.82, side: THREE.DoubleSide });
+    sailM.userData.noFlip = true;
+    [-16, 0, 16].forEach(sz => {
+      [-9, 9].forEach(sx => box(sx, sz, 0.45, 7.6, 0.45, 0x334155));
+      const sail = new THREE.Mesh(new THREE.PlaneGeometry(17.5, 7.5), sailM);
+      sail.rotation.set(-Math.PI / 2, 0, 0.12);
+      sail.position.set(0, 7.8, sz);
+      sail.raycast = noRay;
+      scene.add(sail);
+    });
+    // cafe kiosks & sandstone planters along Queen St Mall
+    const plM = surf('block', 0xd9c49a);
+    [[-13, -10], [13, 10], [-13, 12], [13, -10]].forEach(([x, z]) => box(x, z, 3.6, 1.1, 2.2, 0, { mat: plM }));
+    // Brisbane City Hall Clock Tower landmark overlooking King George Square!
+    const tx = 29, tz = -29;
+    box(tx, tz, 6.2, 26, 6.2, 0, { mat: surf('block', 0xdcc8a0) });
+    box(tx, tz, 6.8, 0.7, 6.8, 0, { mat: copingMat, y: 26, noCollide: true });
+    const dome = new THREE.Mesh(new THREE.ConeGeometry(4.2, 7.5, 8), new THREE.MeshStandardMaterial({ color: FLIP_ART ? 0x2dd4bf : 0x2f7a6c, roughness: 0.6 }));
+    dome.position.set(tx, 30.2, tz);
+    scene.add(dome);
+    const clkM = new THREE.MeshBasicMaterial({ map: cachedTex('brisbane_clock', () => {
+      const c = document.createElement('canvas'); c.width = c.height = 128;
+      const g = c.getContext('2d'); g.fillStyle = '#f2ebdf'; g.beginPath(); g.arc(64, 64, 60, 0, 6.28); g.fill();
+      g.lineWidth = 6; g.strokeStyle = '#1c1b21'; g.stroke();
+      g.lineWidth = 4;
+      for (let i = 0; i < 12; i++) { const an = i * Math.PI / 6; g.beginPath(); g.moveTo(64 + Math.sin(an) * 46, 64 - Math.cos(an) * 46); g.lineTo(64 + Math.sin(an) * 54, 64 - Math.cos(an) * 54); g.stroke(); }
+      g.lineWidth = 6; g.beginPath(); g.moveTo(64, 64); g.lineTo(64, 24); g.stroke();
+      g.beginPath(); g.moveTo(64, 64); g.lineTo(94, 72); g.stroke();
+      return srgbTex(new THREE.CanvasTexture(c));
+    }), transparent: true });
+    clkM.userData.noFlip = true;
+    [['z+', 0, 3.16], ['z-', 0, -3.16], ['x+', 3.16, 0], ['x-', -3.16, 0]].forEach(([f, ox, oz]) => {
+      const m = plane(3.8, 3.8, clkM, tx + ox, 22.5, tz + oz, ROT[f]);
+      m.raycast = noRay;
+    });
+    // walk-in Brisbane CBD landmarks & glass skyscraper facades
+    [
+      [-42, -32, 16, 14, 15, 0x233a70, 0x14234a, 'EAGLE ST PIER', 'x+', '#2dd4bf', '#0f172a', { doors: [['x+', 0], ['z+', 2]], ladder: ['x-', 0] }],
+      [44, -22, 14, 14, 14, 0xdcc8a0, 0x8a5a3a, 'CITY HALL', 'x-', '#1c1b21', '#fde68a', { doors: [['x-', 0], ['z+', -2]], ladder: ['x+', 0] }],
+      [-44, 4, 14, 24, 13, 0x3f5fa8, 0x1e2f5a, 'QUEENSPLAZA', 'x+', '#f2ebdf', '#1e3a8a', { doors: [['x+', -6], ['x+', 6]], split: { axis: 'z', at: [0], door: true }, ladder: ['x-', 0], props: 'shelves' }],
+      [44, 8, 14, 24, 13, 0xd33a2c, 0x7f1d1d, 'MYER CENTRE', 'x-', '#facc15', '#1c1b21', { doors: [['x-', -6], ['x-', 6]], split: { axis: 'z', at: [0], door: true }, ladder: ['x+', 0], props: 'shelves' }],
+      [0, 44, 28, 12, 12, 0x93402a, 0x5a2416, 'TREASURY CASINO', 'z-', '#fde68a', '#7f1d1d', { doors: [['z-', -7], ['z-', 7], ['x+', 0]], split: { axis: 'x', at: [0], door: true }, ladder: ['z+', 0] }],
+      [-42, 42, 16, 14, 11, 0x37b9a8, 0x14675d, 'WINTERGARDEN', 'z-', '#0f172a', '#5eead4', { doors: [['z-', 0], ['x+', -2]], ladder: ['x-', 0], props: 'desks' }],
+      [42, 42, 16, 14, 10, 0x4ade80, 0x166534, 'CBD CHEMIST ➕', 'z-', '#14532d', '#ffffff', { doors: [['z-', -3], ['x-', 2]], ladder: ['x+', 0] }]
+    ].forEach(place);
+    if (zmap) {
+      [
+        [-74, -22, 14, 22, 6, 0x38bdf8, 0x0369a1, 'SOUTH BANK FERRY', 'x+', '#0f172a', '#bae6fd', { doors: [['x+', -6], ['x+', 6]], split: { axis: 'z', at: [0], door: true }, ladder: ['x-', 0] }],
+        [74, -22, 14, 22, 6, 0xe4bd2c, 0x8a6a10, 'RIVERWALK BAR', 'x-', '#1c1b21', '#fde68a', { doors: [['x-', -6], ['x-', 6]], split: { axis: 'z', at: [0], door: true }, ladder: ['x+', 0], props: 'desks' }],
+        [-74, 34, 14, 22, 6, 0x64748b, 0x334155, 'CENTRAL STATION', 'x+', '#facc15', '#1c1b21', { doors: [['x+', -6], ['x+', 6]], split: { axis: 'z', at: [0], door: true }, ladder: ['x-', 0], props: 'cargo' }],
+        [74, 34, 14, 22, 6, 0x8b5cf6, 0x4c1d95, 'ANZAC ARCADE', 'x-', '#1c1b21', '#f0abfc', { doors: [['x-', -6], ['x-', 6]], split: { axis: 'z', at: [0], door: true }, ladder: ['x+', 0] }],
+        [0, 74, 28, 14, 6, 0x233a70, 0x14234a, 'ALBERT ST MALL', 'z-', '#f2ebdf', '#233a70', { doors: [['z-', -7], ['z-', 7], ['x+', 0]], ladder: ['z+', 0], props: 'shelves', h: 6 }],
+        [-42, 72, 14, 12, 6, 0x4ade80, 0x166534, 'BOTANIC KIOSK', 'z-', '#14532d', '#bbf7d0', { doors: [['z-', 0]], ladder: ['x-', 0] }]
+      ].forEach(place);
+    }
+    vd.lamps = [[-16, -24], [16, 24], [-24, 16], [24, -16], [-16, 26], [16, -26], [-18, -56], [18, -56]];
+    if (zmap) vd.lamps.push([-60, -44], [60, -44], [-58, 62], [58, 62], [20, 60], [-30, -68], [30, -68]);
+    vd.spawns = [[0, 0], [-24, -18], [24, 18], [-24, 18], [24, -18], [-18, -36], [18, 32], [-6, -24], [6, 24], [-28, 4], [28, 4], [-56, 8], [56, 8]];
+    vd.pickups = [[-8, -14, 'ak'], [8, 14, 'ak'], [18, 0, 'gatling'], [-18, 0, 'gatling'], [-10, -40, 'rpg'], [10, 32, 'rpg'], [-28, -4, 'smg'], [28, 4, 'smg'], [-18, -22, 'shotgun'], [18, 22, 'shotgun'], [-28, 28, 'burger'], [28, -36, 'burger'], [0, -28, 'burger'], [-20, -34, 'sniper'], [-22, 28, 'flamer'], [22, -18, 'flamer'], [-30, 18, 'revolver'], [30, -18, 'revolver']];
+    if (zmap) vd.pickups.push(
+      [-24, -6, 'knife'], [24, 10, 'machete'], [16, -8, 'bat'], [-30, 12, 'shovel'], [4, -22, 'crowbar'], [30, -4, 'axe'], [0, -12, 'katana'], [28, 48, 'sledge'], [-58, 18, 'bat'], [58, -10, 'shovel'],
+      [42, 40, 'medkit'], [-42, -32, 'medkit'], [40, -6, 'nade'], [0, 72, 'rpg'], [8, 72, 'nade'], [-74, -20, 'sniper'], [-74, 34, 'gatling'], [74, 34, 'revolver'], [74, -22, 'burger'], [-42, 72, 'medkit'], [0, -62, 'medkit'], [-46, -42, 'nade'], [44, 24, 'medkit'], [-44, 4, 'flamer']
+    );
+    vd.zspawns = [[-82, -46], [-82, 8], [-82, 62], [82, -46], [82, 8], [82, 62], [-60, -78], [60, -78], [0, -78], [-82, -80], [82, 82], [82, -80], [-82, 82], [-58, 82], [58, 82], [30, 82], [-58, -50], [58, -50]];
+  };
+
   // ---- buildings ----
-  if (!TOWN) (V === 'docks' ? buildDocks : buildCampus)();
+  if (!TOWN) ({ docks: buildDocks, campus: buildCampus, sunnybank: buildSunnybank, marketsq: buildMarketSq, gardencity: buildGardenCity, brisbane: buildBrisbane }[V] || buildCampus)();
   if (TOWN) {
   building(-40, -38, 22, 9, 12, 0xef6a86, 0x9b2c46, 'BARRACKS', 'z+', '#1f2937', '#fde68a', 'x+');
   building(38, -40, 20, 8, 12, 0x5b8def, 0x223f8a, 'MOON EDEN MARKET', 'z+', '#fef3c7', '#1e3a8a');
@@ -6941,7 +7451,7 @@ function buildShootoutMap(scene, cinematic, zmap = false, venue = 'town') {
   const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4f3d2c, roughness: 0.95 });
   for (let i = 0; i < 70; i++) {
     const a = (i / 70) * Math.PI * 2 + Math.random() * 0.05;
-    if (V === 'docks' && Math.sin(a) < -0.15) continue; // the harbour side is open water
+    if ((V === 'docks' || V === 'brisbane') && Math.sin(a) < -0.15) continue; // the harbour / river side is open water
     const r = (zmap ? 100 : 72) + Math.random() * 38;
     const t = new THREE.Group();
     const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.5, 2.5, 6), trunkMat);
@@ -7175,7 +7685,7 @@ function buildShootoutMap(scene, cinematic, zmap = false, venue = 'town') {
     });
     colliders.bridges = bridges;
   }
-  if (!TOWN) return { colliders, solids, spawns: vd.spawns, pickupSpots: vd.pickups, clouds, pads, rooms, portals, ladders, zspawns: zmap ? vd.zspawns : null, lamps, bound: L, venue: V, sunset: V === 'docks' && !zmap, bridges: colliders.bridges || [] };
+  if (!TOWN) return { colliders, solids, spawns: vd.spawns, pickupSpots: vd.pickups, clouds, pads, rooms, portals, ladders, zspawns: zmap ? vd.zspawns : null, lamps, bound: L, venue: V, sunset: (V === 'docks' || V === 'brisbane') && !zmap, bridges: colliders.bridges || [] };
   return { colliders, solids, spawns, pickupSpots, clouds, pads, rooms, portals, ladders, zspawns, lamps, bound: L, venue: V, bridges: colliders.bridges || [] };
 }
 
@@ -8529,7 +9039,9 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     me.yaw = 0;
     squadLead = me;
     me.pitch = 0;
-    me.weapons = [{ key: 'ak', mag: SHOOT_WEAPONS.ak.mag }, { key: 'pistol', mag: SHOOT_WEAPONS.pistol.mag }];
+    me.weapons = !IS_TOUCH
+      ? [{ key: 'ak', mag: SHOOT_WEAPONS.ak.mag }, { key: 'pistol', mag: SHOOT_WEAPONS.pistol.mag }, { key: 'katana', mag: SHOOT_WEAPONS.katana.mag }]
+      : [{ key: 'ak', mag: SHOOT_WEAPONS.ak.mag }, { key: 'pistol', mag: SHOOT_WEAPONS.pistol.mag }];
     me.grenades = NADE_MAX;
     me.nadeCd = 0;
     me.medkits = zombie ? 1 : 0;
@@ -8547,7 +9059,10 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       me.pos.set(x, 0, z);
       me.vel.set(0, 0, 0);
       me.yaw = Math.atan2(x, z); // face the centre
-      if (zombie && map.venue && map.venue !== 'town') me.yaw += Math.PI; // new venues have a landmark at the centre (fountain, forklift): face out into the open instead
+      if (zombie && map.venue && map.venue !== 'town') {
+        if (map.venue === 'marketsq' || map.venue === 'brisbane') me.yaw = 0; // face -Z toward Paifang Archway / Brisbane River & Story Bridge
+        else me.yaw += Math.PI; // central landmark (fountain, forklift, boba kiosk): face out into the open
+      }
       me.pitch = 0;
       me.hp = 100;
       me.armor = zombie ? ARMOR_START : 0;
@@ -10099,11 +10614,16 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       const w = zd.wave, r = Math.random();
       if (horde) {
         if (w >= 4 && (zd.bombers || 0) < 2 + Math.floor(w / 4) && r < 0.06) { zd.bombers = (zd.bombers || 0) + 1; return 'bomber'; }
+        if (w >= 3 && (zd.pyros || 0) < 2 + Math.floor(w / 3) && r < 0.12) { zd.pyros = (zd.pyros || 0) + 1; return 'pyro'; }
         if (w >= 4 && r > 0.93) return 'jumper';
+        if (w >= 2 && r > 0.86) return 'chef';
         return r < 0.5 ? 'runner' : r < 0.62 && w >= 3 ? 'crawler' : 'walker';
       }
       let t = 0;
       if (w >= 3 && (zd.bombers || 0) < 1 + Math.floor(w / 3) && r < (t += 0.05 + w * 0.006)) { zd.bombers = (zd.bombers || 0) + 1; return 'bomber'; }
+      if (w >= 2 && (zd.pyros || 0) < 2 + Math.floor(w / 3) && r < (t += 0.055 + w * 0.005)) { zd.pyros = (zd.pyros || 0) + 1; return 'pyro'; }
+      if (w >= 3 && (zd.riots || 0) < 1 + Math.floor(w / 3) && r < (t += 0.05 + w * 0.005)) { zd.riots = (zd.riots || 0) + 1; return 'riot'; }
+      if (w >= 2 && (zd.chefs || 0) < 2 + Math.floor(w / 2) && r < (t += 0.06 + w * 0.006)) { zd.chefs = (zd.chefs || 0) + 1; return 'chef'; }
       if (w >= 4 && (zd.diamonds || 0) < 1 + Math.floor(w / 3) && r < (t += 0.05 + w * 0.005)) { zd.diamonds = (zd.diamonds || 0) + 1; return 'diamond'; }
       if (w >= 5 && (zd.chargers || 0) < Math.floor(w / 4) && r < (t += 0.035 + w * 0.004)) { zd.chargers = (zd.chargers || 0) + 1; return 'charger'; }
       if (w >= 3 && (zd.jumpers || 0) < 2 + Math.floor(w / 2) && r < (t += 0.06 + w * 0.006)) { zd.jumpers = (zd.jumpers || 0) + 1; return 'jumper'; }
@@ -10112,7 +10632,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       if (w >= 3 && zd.screamers < (w >= 7 ? 2 : 1) && r < (t += 0.045)) { zd.screamers += 1; return 'screamer'; }
       if (w >= 2 && zd.brutes < 1 + Math.floor(w / 2) && r < (t += 0.05 + w * 0.009)) return 'brute';
       if (w >= 3 && r < (t += 0.06 + w * 0.008)) return 'crawler';
-      return r < t + 0.12 + w * 0.04 ? 'runner' : 'walker';
+      return r < t + 0.14 + w * 0.04 ? 'runner' : 'walker';
     };
     const spawnZ = (kind, x, z, hp) => {
       const [fx, fz] = freeSpot(x + rnd() * 6, z + rnd() * 6);
@@ -10480,6 +11000,29 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         if (d < 5.5 && Math.abs(o.pos.y - pos.y) < 3 && hasLOS(p, new THREE.Vector3(o.pos.x, o.pos.y + o.s * 0.9, o.pos.z))) applyZDamage(o, 90 * (1 - d / 5.5) + 20, false, null, '', true);
       });
     };
+    const pyroBurst = (pos, auth) => {
+      const p = new THREE.Vector3(pos.x, pos.y + 1.0, pos.z);
+      const bm = takeBoom(0xff5722);
+      bm.ring.position.set(pos.x, pos.y + 0.15, pos.z);
+      bm.ring.userData.base = 1.1;
+      bm.glow.position.copy(p);
+      bm.t = 0;
+      bm.s = 0.95;
+      booms.push(bm);
+      spawnFx({ pos: p, size: 2.0, grow: 7, life: 0.28, color: 0xff7a1a, add: true, opacity: 0.9 });
+      for (let i = 0; i < 14; i++) spawnFx({ pos: p, size: 0.18, life: 0.65 + Math.random() * 0.4, color: i % 2 ? 0xff5722 : 0xfacc15, add: true, vx: rnd() * 14, vy: 4 + Math.random() * 8, vz: rnd() * 14, g: 14, drag: 0.8 });
+      const dme = me.pos.distanceTo(p);
+      sfx.play('explode', Math.max(0.1, 0.55 - dme / 75), 1.25);
+      if (!auth) return;
+      zombies.slice().forEach(o => {
+        if (o.dead || o.hp <= 0 || o.def.pyro) return;
+        const d = Math.hypot(o.pos.x - p.x, o.pos.z - p.z);
+        if (d < 5.2 && Math.abs(o.pos.y - pos.y) < 3) {
+          o.burnT = Math.max(o.burnT || 0, 3.2);
+          applyZDamage(o, 55 * (1 - d / 5.2) + 15, false, null, '', false);
+        }
+      });
+    };
     const slamFx = (x, y, z) => {
       const point = new THREE.Vector3(x, y + 0.2, z);
       const bm = takeBoom(0xc084fc);
@@ -10612,7 +11155,8 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         if (src && src.isMe) {
           const nowT = performance.now();
           if (nowT - (world.gemPing || 0) > 140) { world.gemPing = nowT; sfx.play('graze', 0.5, 1.3); }
-          showTip('diamond', '💎 DIAMOND HANDS shrug off body shots · aim for the HEAD (or blow them up)');
+          if (zz.def.shield) showTip('riot', '🛡️ RIOT BEAR blocks body shots with its shield · aim for the HEAD or use blasts!');
+          else showTip('diamond', '💎 DIAMOND HANDS shrug off body shots · aim for the HEAD (or blow them up)');
         }
       }
       // ARMORY (2026-12-01 owner: "more powerful weapons"): your guns hit 15 % harder in zombie mode, +7 % per wave
@@ -10636,7 +11180,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       const k = fighters.find(f => f.id === kid);
       if (!k) return;
       if (k.isMe || k.isBot) k.kills += 1; // remote players report their own totals
-      if (def.boss || def.pop || def.spit || def.scream || def.bomb || def.armored || def.charge || def.leap || def === ZOMBIE_KINDS.brute) pushFeed(`${k.name} ${def.boss ? '👑' : '💀'} ${def.name}`, k.isMe ? '#4ade80' : '#d9f99d');
+      if (def.boss || def.pop || def.spit || def.scream || def.bomb || def.armored || def.charge || def.leap || def.cleave || def.pyro || def === ZOMBIE_KINDS.brute) pushFeed(`${k.name} ${def.boss ? '👑' : '💀'} ${def.name}`, k.isMe ? '#4ade80' : '#d9f99d');
       if (!k.isMe) return;
       me.headshots = (me.headshots || 0) + (head ? 1 : 0);
       showHit(head, true);
@@ -10658,7 +11202,10 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         if (clipRef.current) clipRef.current.highlight('RUG LORD SLAIN');
       } else if (def === ZOMBIE_KINDS.brute) announceNow('💀 BAG HOLDER DOWN', '#d9f99d');
       else if (def.scream) announceNow('📣 SCREAMER SILENCED', '#f9a8d4');
+      else if (def.shield) announceNow('🛡️ RIOT BEAR BROKEN', '#facc15');
       else if (def.armored) announceNow('💎 DIAMOND HANDS CRACKED', '#67e8f9');
+      else if (def.cleave) announceNow('🔪 WOK BUTCHER DOWN', '#f87171');
+      else if (def.pyro) announceNow('🔥 HOTPOT PYRO POPPED', '#fb923c');
     };
     const bossDown = () => {
       const left = zombies.filter(o => o.def.boss && !o.dead && o.hp > 0).length;
@@ -10693,6 +11240,9 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       toCorpse(zz, head, gib || zz.def.pop || zz.def.bomb);
       if (zz.def.pop) bloaterPop(pos, true);
       if (zz.def.bomb) { zd.bombers = Math.max(0, (zd.bombers || 0) - 1); bomberBoom(pos, true); }
+      if (zz.def.pyro) { zd.pyros = Math.max(0, (zd.pyros || 0) - 1); pyroBurst(pos, true); }
+      if (zz.def.shield) zd.riots = Math.max(0, (zd.riots || 0) - 1);
+      if (zz.def.cleave) zd.chefs = Math.max(0, (zd.chefs || 0) - 1);
       if (zz.def.spit) zd.spitters = Math.max(0, zd.spitters - 1);
       if (zz.def.scream) zd.screamers = Math.max(0, zd.screamers - 1);
       if (zz.def.boss) bossDown();
@@ -12175,6 +12725,9 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       zd.diamonds = 0;
       zd.chargers = 0;
       zd.jumpers = 0;
+      zd.chefs = 0;
+      zd.riots = 0;
+      zd.pyros = 0;
       zd.hordeN = 0;
       zd.hordes = hordesFor(w); // 2026-12-02 owner: 3-4 hordes every wave (3 on waves 1-3, 4 from wave 4), each one bigger than the last
       setPhase('wave', 1.2);
@@ -12301,7 +12854,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
               for (const f of fighters) if (!f.dead) threat = Math.min(threat, Math.hypot(zz.pos.x - f.pos.x, zz.pos.z - f.pos.z));
               const za = Math.atan2(zz.pos.x - D.ax, zz.pos.z - D.az);
               const off = Math.abs(Math.atan2(Math.sin(za - ang), Math.cos(za - ang)));
-              const score = threat + d * 0.25 + (off > 1.1 ? 12 : 0) - (zz.def.bomb ? 22 : 0) - (zz.def.scream ? 14 : 0) - (zz.def.spit ? 6 : 0) - (zz.def.boss ? 4 : 0);
+              const score = threat + d * 0.25 + (off > 1.1 ? 12 : 0) - (zz.def.bomb ? 22 : 0) - (zz.def.scream ? 14 : 0) - (zz.def.pyro ? 12 : 0) - (zz.def.spit ? 6 : 0) - (zz.def.boss ? 4 : 0);
               cand.push([score, zz]);
             }
             cand.sort((p, q) => p[0] - q[0]);
@@ -12429,7 +12982,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       zd.hpMul = 1 + (w - 1) * 0.15;
       zd.dmgMul = 1 + (w - 1) * 0.07;
       zd.spdMul = 1 + Math.min(0.3, (w - 1) * 0.03);
-      zd.brutes = zd.spitters = zd.screamers = zd.bombers = zd.diamonds = zd.chargers = zd.jumpers = 0;
+      zd.brutes = zd.spitters = zd.screamers = zd.bombers = zd.diamonds = zd.chargers = zd.jumpers = zd.chefs = zd.riots = zd.pyros = 0;
     };
     const pickLZ = () => {
       // an open spot well away from the squad, so the last 30 s are a fighting run
@@ -12929,9 +13482,9 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           g.arc(x, y, 5 + Math.sin(now * 0.01) * 1.5, 0, Math.PI * 2);
           g.stroke();
         }
-        g.fillStyle = big ? '#c084fc' : zz.def.scream ? '#f472b6' : zz.def.bomb ? '#fb923c' : zz.def.armored ? '#67e8f9' : zz.def.charge ? '#f97316' : zz.def.leap ? '#c084fc' : zz.def.spit ? '#bef264' : zz.def.pop ? '#facc15' : zz.kind === 'brute' ? '#ef4444' : '#f87171';
+        g.fillStyle = big ? '#c084fc' : zz.def.scream ? '#f472b6' : zz.def.bomb ? '#fb923c' : zz.def.pyro ? '#ff5722' : zz.def.shield ? '#facc15' : zz.def.armored ? '#67e8f9' : zz.def.cleave ? '#fb7185' : zz.def.charge ? '#f97316' : zz.def.leap ? '#c084fc' : zz.def.spit ? '#bef264' : zz.def.pop ? '#fde047' : zz.kind === 'brute' ? '#ef4444' : '#f87171';
         g.beginPath();
-        g.arc(x, y, big ? (out ? 4 : 6) : zz.kind === 'brute' ? 3.4 : 2.2, 0, Math.PI * 2);
+        g.arc(x, y, big ? (out ? 4 : 6) : zz.kind === 'brute' || zz.def.shield || zz.def.cleave ? 3.4 : 2.2, 0, Math.PI * 2);
         g.fill();
       });
       fighters.forEach(f => {
@@ -13190,10 +13743,11 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           ud.arms[0].rotation.x = -0.3 + Math.sin(zz.walk) * 0.9;
           ud.arms[1].rotation.x = -0.3 - Math.sin(zz.walk) * 0.9;
           ud.head.rotation.x = -0.25 + zz.flinch * -0.8;
+          ud.head.rotation.y = !IS_TOUCH ? Math.sin(zz.walk + (ud.phase || 0)) * 0.25 : 0;
           ud.head.rotation.z = ud.headTilt || 0;
-          m.rotation.set(1.3 - zz.flinch * 0.6, zz.face, Math.sin(zz.walk) * 0.1);
+          m.rotation.set(1.3 - zz.flinch * 0.6, zz.face, Math.sin(zz.walk) * 0.14);
           m.position.set(zz.pos.x, zz.pos.y + riseOff, zz.pos.z);
-        } else {
+        } else if (IS_TOUCH) {
           ud.legs[0].rotation.x = Math.sin(zz.walk) * 0.75 * gait * ud.limp;
           ud.legs[1].rotation.x = -Math.sin(zz.walk) * 0.75 * gait;
           let armX = -0.12 + Math.sin(zz.walk * 0.5) * 0.12 * gait;
@@ -13208,6 +13762,107 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           m.rotation.set(lean, zz.face, Math.sin(zz.walk * 0.5) * 0.06 * gait);
           m.position.set(zz.pos.x, zz.pos.y + riseOff + Math.abs(Math.sin(zz.walk)) * 0.06 * s0 * gait, zz.pos.z);
           if (zz.tumbleT > 0 && !def.boss) {
+            zz.tumbleT = Math.max(0, zz.tumbleT - dt);
+            const pr = 1 - zz.tumbleT / 0.75, e = 1 - Math.pow(1 - pr, 2);
+            m.rotation.x += Math.sign(zz.tumbleS) * Math.PI * 2 * e;
+            m.rotation.z += Math.sin(pr * Math.PI) * 0.5 * Math.sign(zz.tumbleS);
+            m.position.y += Math.sin(pr * Math.PI) * s0 * 1.1;
+            ud.arms[0].rotation.x = -2.2 + Math.sin(pr * 18) * 0.6;
+            ud.arms[1].rotation.x = -2.0 - Math.sin(pr * 18) * 0.6;
+          }
+        } else {
+          // Laptop vivid & expressive panda zombie animation: per-zombie phase offset,
+          // lively head scanning, distinct per-kind postures, swagger roll, and action poses.
+          const ph = ud.phase || 0;
+          const w = zz.walk + ph;
+          const sprinter = zz.kind === 'runner' || def.bomb || def.pyro || zz.rush;
+          const charging = def.charge && (zz.chargeWind > 0 || zz.chargeT > 0);
+          const leaping = def.leap && zz.leapT > 0;
+          const legAmp = def.pop ? 0.52 : sprinter ? 0.95 : charging ? 1.05 : 0.78;
+          if (leaping) {
+            ud.legs[0].rotation.x = 0.65;
+            ud.legs[1].rotation.x = 0.45;
+          } else {
+            ud.legs[0].rotation.x = Math.sin(zz.walk) * legAmp * gait * ud.limp;
+            ud.legs[1].rotation.x = -Math.sin(zz.walk) * legAmp * gait;
+          }
+          // Base reaching zombie arm posture (+Z is straight forward; +1.25 hangs down; negative raises overhead)
+          let armL = 0.06 + Math.sin(w * 0.65) * 0.22 * (0.35 + 0.65 * gait);
+          let armR = 0.06 - Math.sin(w * 0.65 + 0.6) * 0.22 * (0.35 + 0.65 * gait);
+          let armLY = 0, armRY = 0;
+          let armLZ = 0.08 + Math.sin(w * 0.5) * 0.06, armRZ = -0.08 - Math.sin(w * 0.5) * 0.06;
+          if (sprinter) {
+            // Frantic pumping hustle at chest/waist level
+            armL = 0.42 + Math.sin(zz.walk) * 0.62 * gait;
+            armR = 0.42 - Math.sin(zz.walk) * 0.62 * gait;
+            armLZ = 0.12; armRZ = -0.12;
+          } else if (def.pop) {
+            // Wide heavy belly waddle
+            armL = 0.28 + Math.sin(w * 0.5) * 0.22 * gait;
+            armR = 0.28 - Math.sin(w * 0.5) * 0.22 * gait;
+            armLZ = 0.26; armRZ = -0.26;
+          } else if (def.shield) {
+            // Riot Bear: holds bolted riot shield upright directly across chest & face!
+            armL = 0.04 + Math.sin(w * 0.5) * 0.05;
+            armLY = 0.26;
+            armLZ = 0;
+            armR = 0.35 + Math.sin(zz.walk) * 0.42 * gait;
+          } else if (def.cleave) {
+            // Wok Butcher: holds gleaming cleaver cocked at shoulder height, eager to chop
+            armL = 0.12 + Math.sin(w * 0.6) * 0.22 * gait;
+            armR = -0.32 + Math.sin(w * 0.8) * 0.16;
+            armRZ = -0.14;
+          }
+          if (def.pyro) {
+            // Hotpot Pyro: thrusts fiery chili ladle forward while hustling
+            armR = -0.18 + Math.sin(w * 1.1) * 0.22;
+            armRZ = -0.12;
+          }
+          if (charging) {
+            // Margin Caller: head-down bull ram, arms swept low & back
+            armL = 0.85 + Math.sin(zz.walk * 1.5) * 0.2;
+            armR = 0.72 - Math.sin(zz.walk * 1.5) * 0.2;
+            armLZ = 0.22; armRZ = -0.22;
+          } else if (leaping) {
+            // Pump Jumper: mid-air pounce with both claws stretched ahead
+            armL = -0.45; armR = -0.45;
+            armLZ = 0.22; armRZ = -0.22;
+          }
+          if (zz.swing > 0) {
+            const sw = Math.sin(zz.swing * Math.PI);
+            if (def.cleave) {
+              // Dramatic overhead cleaver chop!
+              armR = -1.45 + sw * 2.1;
+              armL = 0.1 - sw * 0.35;
+            } else if (def.shield) {
+              armR = 0.2 - sw * 1.3;
+              armL = -0.08 - sw * 0.15;
+            } else {
+              armL = -0.1 - sw * 1.25;
+              armR = -0.1 - sw * 1.15;
+            }
+          }
+          if (def.boss && zz.act === 2) { armL = -2.1; armR = -2.1; armLZ = 0.28; armRZ = -0.28; }
+          if (def.scream && zz.act === 5) { armL = -1.55; armR = -1.55; armLZ = 0.36; armRZ = -0.36; }
+          ud.arms[0].rotation.set(ud.hang === 0 && zz.swing <= 0 && !def.shield && !charging ? 1.25 : armL, armLY, armLZ);
+          ud.arms[1].rotation.set(def.boss && zz.act === 3 ? -2.75 : ud.hang === 1 && zz.swing <= 0 && !def.cleave && !charging ? 1.25 : armR, armRY, armRZ);
+          // Expressive head scanning, bobbing, and roar/stun reactions
+          const headY = def.scream && zz.act === 5 ? Math.sin(now * 0.045) * 0.36
+            : zz.stunT > 0 ? Math.sin(now * 0.022) * 0.42
+            : Math.sin(w * 0.55) * (sprinter ? 0.22 : 0.16) * (0.4 + 0.6 * gait);
+          const headX = zz.act === 4 ? -0.55
+            : def.scream && zz.act === 5 ? -0.8
+            : charging ? 0.52
+            : zz.stunT > 0 ? 0.42
+            : 0.16 + Math.sin(w * 1.0) * 0.08 * gait + zz.flinch * -1.25;
+          const headZ = (ud.headTilt || 0) + Math.sin(w * 0.5) * (def.pop ? 0.18 : 0.12) * (0.4 + 0.6 * gait);
+          ud.head.rotation.set(headX, headY, headZ);
+          const lean = (charging ? 0.48 : sprinter ? 0.34 : def.pop ? 0.08 : 0.16) * (charging ? 1 : gait) - zz.flinch * 1.3;
+          const swagger = (def.pop ? 0.17 : def.boss || zz.kind === 'brute' ? 0.11 : sprinter ? 0.1 : 0.085) * Math.sin(zz.walk) * gait;
+          const bounce = (def.leap ? 0.12 : sprinter ? 0.1 : 0.085) * Math.abs(Math.sin(zz.walk)) * s0 * gait;
+          m.rotation.set(lean, zz.face, swagger);
+          m.position.set(zz.pos.x, zz.pos.y + riseOff + bounce, zz.pos.z);
+          if (zz.tumbleT > 0 && !def.boss) {
             // survived a blast: one full backflip/frontflip in the air (always lands exactly upright)
             zz.tumbleT = Math.max(0, zz.tumbleT - dt);
             const pr = 1 - zz.tumbleT / 0.75, e = 1 - Math.pow(1 - pr, 2);
@@ -13219,6 +13874,9 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           }
         }
         if (zz.rise > 0 && Math.random() < dt * 14) puff(new THREE.Vector3(zz.pos.x + rnd() * 1.2, 0.2, zz.pos.z + rnd() * 1.2), '#5b4a3a', 2, 3);
+        if (!IS_TOUCH && def.pyro && dt > 0 && zz.rise <= 0 && Math.random() < dt * 8) {
+          spawnFx({ pos: new THREE.Vector3(zz.pos.x + rnd() * s0 * 0.45, zz.pos.y + s0 * 1.25, zz.pos.z + rnd() * s0 * 0.45), size: 0.16 * s0, grow: 0.8, life: 0.42, color: Math.random() < 0.5 ? 0xff5722 : 0xfacc15, add: true, opacity: 0.9, vy: 2.6, drag: 1 });
+        }
         if (zz.burnT > 0 && Math.random() < dt * 20) spawnFx({ pos: new THREE.Vector3(zz.pos.x + rnd() * s0 * 0.6, zz.pos.y + Math.random() * s0 * 1.5, zz.pos.z + rnd() * s0 * 0.6), size: 0.25 * s0, grow: 1.2, life: 0.4, color: Math.random() < 0.5 ? 0xff7a1a : 0xffc04a, add: true, opacity: 0.9, vy: 3, drag: 1 });
         if (def.boss && zz.enraged && !zz.enrageShown) {
           zz.enrageShown = true;
@@ -13826,6 +14484,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           toCorpse(zz, !!d.hs, !!d.g || kdef.pop || kdef.bomb);
           if (kdef.pop) bloaterPop(pos, false);
           if (kdef.bomb) bomberBoom(pos, false);
+          if (kdef.pyro) pyroBurst(pos, false);
         }
         if (kdef.boss) bossDown();
         creditZombieKill(d.k, kdef, !!d.hs);
@@ -14889,7 +15548,10 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           if (!me.dead) zombies.forEach(o => {
             if (!o.dead && !(o.rise > 0) && Math.hypot(o.pos.x - me.pos.x, o.pos.z - me.pos.z) < 40) {
               if (o.def.bomb) { zmarks.push({ k: '🧨', c: '#fb923c', name: 'BOMBER', ...proj(o.pos.x, o.pos.y + o.s * 2, o.pos.z) }); showTip('bomber', '🧨 LEVERAGE BOMBER: runs at you and explodes. Shoot it from range — the blast shreds the zombies around it.'); }
+              else if (o.def.pyro) { zmarks.push({ k: '🔥', c: '#ff5722', name: 'PYRO', ...proj(o.pos.x, o.pos.y + o.s * 2, o.pos.z) }); showTip('pyro', '🔥 HOTPOT PYRO erupts in flames when killed — pop them inside a pack to torch nearby zombies!'); }
+              else if (o.def.shield) showTip('riot', '🛡️ RIOT BEAR carries a heavy riot shield · aim for the HEAD or use blasts & fire!');
               else if (o.def.armored) showTip('diamond', '💎 DIAMOND HANDS shrug off body shots · aim for the HEAD (or blow them up)');
+              else if (o.def.cleave) showTip('chef', '🔪 WOK BUTCHER swings a heavy cleaver up close · keep moving and aim high!');
               else if (o.def.charge) showTip('charger', 'MARGIN CALLER roars, then charges in a straight line · SIDESTEP it (it stuns itself on walls)');
               else if (o.def.leap) showTip('jumper', 'PUMP JUMPER leaps onto roofs and bridges · shoot it before it lands');
             }
@@ -19183,7 +19845,7 @@ function App() {
                 </p>
                 <div className="tagline flex flex-wrap justify-center gap-1.5 mt-4 max-w-xl mx-auto">
                   {(mode === 'shootout'
-                    ? ['🧟 Zombie co-op', '🗺️ 3 venues', '🔫 19 weapons', '🏰 Siege mode', '📱 Plays on phone']
+                    ? ['🧟 Zombie co-op', '🗺️ 7 venues', '🔫 21 weapons', '🏰 Siege mode', '📱 Plays on phone']
                     : ['🌕 Moon arena', '👥 Up to 8 players', '💥 %-knockback', '🤖 AI fills empty slots', '📱 Plays on phone']
                   ).map(c => <span key={c} className="chip">{c}</span>)}
                   {(CLIP_OK || CODEC_OK) && (
@@ -19198,7 +19860,7 @@ function App() {
                   <div className="grid grid-cols-2 gap-3">
                     {[
                       { id: 'beatdown', icon: '🥊', title: 'BEATDOWN', kicker: 'MOON ARENA · 3RD PERSON', sub: 'Gang brawl · pump their % · ring them out', bg: 'radial-gradient(circle at 78% 70%, #7c3aed77, transparent 60%), linear-gradient(135deg, #0a1f2e, #140b30)', ring: '#34d399', tag: 'STORY MODE' },
-                      { id: 'shootout', icon: '🔫', title: 'SHOOTOUT', kicker: 'FPS · FFA · SIEGE · ZOMBIES', sub: 'Zombie co-op, 3 venues, snipers & flamethrowers', bg: 'radial-gradient(circle at 78% 70%, #fb718577, transparent 60%), linear-gradient(135deg, #2a0d1a, #2b1607)', ring: '#fb7185', tag: 'NEW VENUES' }
+                      { id: 'shootout', icon: '🔫', title: 'SHOOTOUT', kicker: 'FPS · FFA · SIEGE · ZOMBIES', sub: '7 venues (Brisbane!), katana, snipers & zombies', bg: 'radial-gradient(circle at 78% 70%, #fb718577, transparent 60%), linear-gradient(135deg, #2a0d1a, #2b1607)', ring: '#fb7185', tag: 'BRISBANE NEW' }
                     ].map(g => (
                       <button
                         key={g.id}
@@ -19322,10 +19984,10 @@ function App() {
                       {soVariant !== 'siege' && (
                         <>
                           {stepHead(3, 'PICK A VENUE')}
-                          <div className="grid grid-cols-3 gap-2">
+                          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                             {Object.entries(SHOOT_VENUES).map(([id, vn]) => (
                               <button key={id} onClick={() => { sfx.unlock(); if (soVenue !== id) sfx.play('pop', 0.4); setSoVenue(id); }} className="relative text-left rounded-xl border-2 px-2.5 py-2 cursor-pointer transition bg-slate-950/90 backdrop-blur" style={soVenue === id ? { borderColor: vn.col, background: `${vn.col}1f`, boxShadow: `0 0 0 1px ${vn.col}` } : { borderColor: '#1e293b' }}>
-                                {id !== 'town' && <span className="absolute right-1.5 top-1.5 text-[8px] font-black px-1 py-0.5 rounded bg-amber-300 text-slate-900">NEW</span>}
+                                {['sunnybank', 'marketsq', 'gardencity', 'brisbane'].includes(id) && <span className="absolute right-1.5 top-1.5 text-[8px] font-black px-1 py-0.5 rounded bg-amber-300 text-slate-900">NEW</span>}
                                 <div className="text-2xl leading-none">{vn.icon}</div>
                                 <div className="font-game text-[12px] md:text-sm text-white mt-1 leading-tight">{vn.name}</div>
                               </button>
