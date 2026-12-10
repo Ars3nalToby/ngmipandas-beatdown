@@ -4000,10 +4000,10 @@ const SHOOT_VENUES = {
   town: { name: 'CARTOON TOWN', icon: '🏙️', sub: 'Crossroads, rooftops & a water tower', col: '#fbbf24' },
   docks: { name: 'RUG PULL DOCKS', icon: '⚓', sub: 'Container maze, gantry cranes & a cargo ship', col: '#38bdf8' },
   campus: { name: 'NGMI UNI', icon: '🎓', sub: 'Great Court, sandstone cloisters & a clock tower', col: '#c084fc' },
-  sunnybank: { name: 'SUNNYBANK PLAZA', icon: '🍜', sub: 'Mains Rd shopping centre, atrium skylights, Hoyts & yum cha', col: '#fb923c' },
-  marketsq: { name: 'MARKET SQUARE', icon: '🏮', sub: 'Lantern-lit Sunnybank night market, archway & hawker stalls', col: '#f43f5e' },
-  gardencity: { name: 'GARDEN CITY', icon: '🛍️', sub: 'Westfield Mt Gravatt Town Square, mall wings & fountain deck', col: '#60a5fa' },
-  brisbane: { name: 'BRISBANE CBD', icon: '🌉', sub: 'Queen St Mall, City Hall tower, Story Bridge & CityCat riverfront', col: '#2dd4bf' }
+  sunnybank: { name: 'SUNNYBANK PLAZA', icon: '🍜', sub: 'Cyan-lit Mains Rd facade, Hakataya Ramen, Landmark tower & sunburst pylon', col: '#38bdf8' },
+  marketsq: { name: 'MARKET SQUARE', icon: '🏮', sub: 'Mint-green neon facade, bronze V-lattice, 3-bay courtyard & skewer stalls', col: '#f472b6' },
+  gardencity: { name: 'GARDEN CITY', icon: '🛍️', sub: 'Westfield Town Square LED pond, glowing orbs, The Palms & Event Cinemas', col: '#60a5fa' },
+  brisbane: { name: 'BRISBANE CBD', icon: '🌉', sub: 'Queen St Mall arch, City Hall tower, rainbow Story Bridge & Wheel of Brisbane', col: '#2dd4bf' }
 };
 const cleanVenue = v => (SHOOT_VENUES[v] ? v : 'town');
 // reloads are ~45% quicker and every mag holds about 50% more than launch day
@@ -7001,135 +7001,404 @@ function buildShootoutMap(scene, cinematic, zmap = false, venue = 'town') {
     vd.zspawns = [[-82, -40], [-82, 40], [82, -40], [82, 40], [-40, -82], [40, -82], [-40, 82], [40, 82], [-82, -82], [82, 82], [82, -82], [-82, 82], [-56, -56], [60, -60], [-60, 60], [56, 56], [-84, -20], [20, 84]];
   };
 
-  // ======== SUNNYBANK PLAZA: Brisbane's iconic Mains Rd shopping centre (atrium skylight, boba kiosk, Hoyts & yum cha) ========
-  const buildSunnybank = () => {
-    const tileC = FLIP_ART ? (zmap ? 0x7b756a : 0xebe0ce) : (zmap ? 0x6b6458 : 0xdfd3be);
-    const laneC = FLIP_ART ? (zmap ? 0x93402a : 0xd97757) : (zmap ? 0x7c3420 : 0xc66444);
-    flatPaint(68, 68, 0, 0, tileC, 0.022);
-    flatPaint(6, 76, 0, 0, laneC, 0.026);
-    flatPaint(76, 6, 0, 0, laneC, 0.028);
-    // Mains Rd crosswalk stripes at the four plaza entrances
-    for (let i = -2; i <= 2; i++) {
-      flatPaint(0.7, 3.2, i * 1.3, -33, FLIP.paper, 0.03);
-      flatPaint(0.7, 3.2, i * 1.3, 33, FLIP.paper, 0.03);
+  // ======== REAL-PHOTO BRISBANE ARCHITECTURAL HELPERS (preserve true Brisbane colours via noFlip) ========
+  const brisM = (col, rough = 0.82, metal = 0.06, op = 1) => {
+    const m = new THREE.MeshStandardMaterial({ color: col, roughness: rough, metalness: metal, transparent: op < 1, opacity: op });
+    m.userData.noFlip = true;
+    return m;
+  };
+  const glowM = (col, op = 1, dbl = false) => {
+    const m = new THREE.MeshBasicMaterial({ color: col, fog: false, transparent: op < 1, opacity: op, side: dbl ? THREE.DoubleSide : THREE.FrontSide });
+    m.userData.noFlip = true;
+    m.userData.noInk = true;
+    return m;
+  };
+  const neonPlane = (key, drawFn, w, h, x, y, z, ry = 0, cw = 512, ch = 128, noFog = true, polyOff = false) => {
+    const tex = cachedTex(key, () => {
+      const c = document.createElement('canvas'); c.width = cw; c.height = ch;
+      drawFn(c.getContext('2d'), cw, ch);
+      return srgbTex(new THREE.CanvasTexture(c));
+    });
+    const mat = new THREE.MeshBasicMaterial({ map: tex, fog: !noFog, transparent: true, polygonOffset: polyOff, polygonOffsetFactor: polyOff ? -2 : 0 });
+    mat.userData.noFlip = true;
+    mat.userData.noInk = true;
+    const m = plane(w, h, mat, x, y, z, ry);
+    m.raycast = noRay;
+    return m;
+  };
+  const glowBanner = (key, text, bg, fg, glowCol, w, h, x, y, z, ry = 0, italic = false) => neonPlane(
+    `gb2_${key}`,
+    (g, cw, ch) => {
+      if (bg && bg !== 'transparent') { g.fillStyle = bg; g.fillRect(0, 0, cw, ch); }
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      let fs = Math.round(ch * 0.68);
+      const setF = sz => { g.font = `${italic ? 'italic ' : ''}900 ${Math.max(18, Math.round(sz))}px Georgia, serif`; };
+      setF(fs);
+      const mw = g.measureText(text).width;
+      if (mw > cw * 0.88) { fs = fs * (cw * 0.88) / mw; setF(fs); }
+      if (glowCol) { g.shadowColor = glowCol; g.shadowBlur = 22; }
+      g.lineWidth = Math.max(3, fs * 0.08);
+      g.strokeStyle = glowCol || '#000000';
+      g.strokeText(text, cw / 2, ch / 2 + 2);
+      g.fillStyle = fg;
+      g.fillText(text, cw / 2, ch / 2 + 2);
+    },
+    w, h, x, y, z, ry, 1024, Math.max(128, Math.round(1024 * h / w))
+  );
+  // Real Brisbane Bangalow / Royal palm tree (slender ringed trunk + radiating drooping fronds)
+  const palmTrunkM = brisM(0x8c8275, 0.92), palmCrownM = brisM(0x3f6e34, 0.85), palmFrondM = brisM(0x2f6b36, 0.85);
+  palmFrondM.side = THREE.DoubleSide;
+  const palmTree = (x, z, h = 7.6, solid = true) => {
+    const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.34, h, 7), palmTrunkM);
+    tr.position.set(x, h / 2, z);
+    scene.add(tr);
+    if (solid) colliders.push({ minX: x - 0.38, maxX: x + 0.38, minZ: z - 0.38, maxZ: z + 0.38, bottom: 0, top: h });
+    const cs = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.25, 1.0, 6), palmCrownM);
+    cs.position.set(x, h + 0.4, z);
+    cs.raycast = noRay;
+    scene.add(cs);
+    const frondGeo = new THREE.BoxGeometry(0.55, 0.08, 2.6);
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2 + (i % 2) * 0.2;
+      const tier = i % 2 ? 0.35 : 0.72;
+      const fr = new THREE.Mesh(frondGeo, palmFrondM);
+      fr.position.set(x + Math.sin(a) * 1.15, h + 0.85 - (tier - 0.35) * 0.4, z + Math.cos(a) * 1.15);
+      fr.rotation.set(tier, a, 0, 'YXZ');
+      fr.raycast = noRay;
+      scene.add(fr);
     }
-    // central Sunnybank Boba & Milk Tea kiosk pavilion (solid base + bright sign + roof overhang)
-    const kioskM = surf('block', 0xf2ebdf);
-    box(0, 0, 6.2, 3.6, 6.2, 0, { mat: kioskM });
-    box(0, 0, 7.6, 0.45, 7.6, 0xd33a2c, { y: 3.6, noCollide: true });
-    plane(5.8, 1.3, signMat('SUNNYBANK PLAZA 🍜', '#1c1b21', '#fbbf24', 5.8, 1.3), 0, 4.6, 3.25, 0);
-    plane(5.8, 1.3, signMat('SUNNYBANK PLAZA 🍜', '#1c1b21', '#fbbf24', 5.8, 1.3), 0, 4.6, -3.25, Math.PI);
-    // overhead glass-and-steel shopping centre skylight arches (high at y=10.5 so bridges & sightlines stay open)
-    const archC = FLIP_ART ? FLIP.navy : 0x334155;
-    const glassSk = new THREE.MeshBasicMaterial({ color: zmap ? 0x38bdf8 : 0xbae6fd, transparent: true, opacity: zmap ? 0.22 : 0.34, side: THREE.DoubleSide });
-    glassSk.userData.noFlip = true;
-    [-20, 0, 20].forEach(az => {
-      [-14, 14].forEach(ax => box(ax, az, 0.7, 10.5, 0.7, archC));
-      box(0, az, 28.8, 0.6, 0.7, archC, { y: 10.5, noCollide: true, noDeco: true });
-      const sk = new THREE.Mesh(new THREE.PlaneGeometry(27.5, 6), glassSk);
-      sk.rotation.x = -Math.PI / 2;
-      sk.position.set(0, 10.9, az);
-      sk.raycast = noRay;
-      scene.add(sk);
+  };
+  // Illuminated Brisbane CBD skyscraper with procedural lit window grid + crown (fog:false so distant skyline glows at night!)
+  const towerTex = (key, bodyHex, w1, w2) => cachedTex(`tw2_${key}`, () => {
+    const c = document.createElement('canvas'); c.width = 256; c.height = 512;
+    const g = c.getContext('2d');
+    g.fillStyle = bodyHex; g.fillRect(0, 0, 256, 512);
+    g.strokeStyle = 'rgba(148,163,184,0.22)'; g.lineWidth = 4; g.strokeRect(2, 2, 252, 508);
+    let s = 0; for (let i = 0; i < key.length; i++) s = (s * 31 + key.charCodeAt(i)) | 0;
+    const nr = () => { s = (s * 1664525 + 1013904223) | 0; return ((s >>> 0) % 1000) / 1000; };
+    for (let ry = 12; ry < 496; ry += 14) {
+      const band = nr() < 0.28;
+      for (let rx = 10; rx < 246; rx += 16) {
+        const v = nr();
+        g.fillStyle = band || v < 0.42 ? (v < 0.22 ? w1 : w2) : 'rgba(148,163,184,0.14)';
+        g.fillRect(rx, ry, 11, 8);
+      }
+    }
+    return srgbTex(new THREE.CanvasTexture(c));
+  });
+  const litTower = (x, z, w, h, d, bodyHex, w1, w2, crownHex, style = 'box') => {
+    const tex = towerTex(`${bodyHex}_${w1}_${w2}_${style}`, bodyHex, w1, w2);
+    const mat = new THREE.MeshBasicMaterial({ map: tex, fog: false });
+    mat.userData.noFlip = true;
+    mat.userData.noInk = true;
+    if (style === 'cyl') {
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(w / 2, w / 2, h, 14), mat);
+      m.position.set(x, h / 2, z); m.raycast = noRay; scene.add(m);
+      if (crownHex) {
+        const cr = new THREE.Mesh(new THREE.CylinderGeometry(w / 2 + 0.25, w / 2 + 0.25, 1.3, 14), glowM(crownHex));
+        cr.position.set(x, h - 0.8, z); cr.raycast = noRay; scene.add(cr);
+      }
+    } else {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      m.position.set(x, h / 2, z); m.raycast = noRay; scene.add(m);
+      if (crownHex) {
+        const cr = new THREE.Mesh(new THREE.BoxGeometry(w + 0.35, 1.3, d + 0.35), glowM(crownHex));
+        cr.position.set(x, h - 0.8, z); cr.raycast = noRay; scene.add(cr);
+      }
+      if (style === 'slant') {
+        const sp = new THREE.Mesh(new THREE.ConeGeometry(w * 0.48, 12, 4), mat);
+        sp.position.set(x, h + 6, z); sp.rotation.y = Math.PI / 4; sp.raycast = noRay; scene.add(sp);
+        const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.25, 10, 6), glowM(crownHex || 0x38bdf8));
+        ant.position.set(x, h + 15, z); ant.raycast = noRay; scene.add(ant);
+      }
+    }
+  };
+  // Stacked real-life shopping centre pylon directory sign board
+  const pylonBoard = (key, rows, w, h, x, y, z, ry) => neonPlane(
+    `py_${key}`,
+    (g, cw, ch) => {
+      g.fillStyle = '#e6e8ec'; g.fillRect(0, 0, cw, ch);
+      const rh = ch / rows.length;
+      rows.forEach(([txt, bg, fg, italic], i) => {
+        const y0 = i * rh;
+        g.fillStyle = bg; g.fillRect(6, y0 + 4, cw - 12, rh - 8);
+        g.strokeStyle = '#1f2937'; g.lineWidth = 3; g.strokeRect(6, y0 + 4, cw - 12, rh - 8);
+        g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle';
+        const fs = Math.min(rh * 0.56, (cw * 1.3) / Math.max(4, txt.length));
+        g.font = `${italic ? 'italic ' : ''}900 ${Math.round(fs)}px sans-serif`;
+        g.fillText(txt, cw / 2, y0 + rh / 2 + 1);
+      });
+    },
+    w, h, x, y, z, ry, 384, 768
+  );
+
+  // ======== 1. SUNNYBANK PLAZA (358 Mains Rd — based on real Google Maps photos!) ========
+  // Iconic pale-cream curved entrance parapet w/ glowing electric-cyan "SUNNYBANK PLAZA" + cyan neon roof tube,
+  // mustard-yellow colonnade & bollards, Hakataya Ramen dark-slatted pod, Cafe Pegasus twin white tent roofs,
+  // Pepper Lunch & Omupapa, yellow-curbed drop-off roundabout, Landmark coral-red tower + carpark ramp,
+  // iconic golden-sunburst Mains Rd pylon sign, striped Hoyts curved block & yellow/blue Chemist Warehouse!
+  const buildSunnybank = () => {
+    const asph = FLIP_ART ? (zmap ? 0x30343e : 0x565b66) : (zmap ? 0x262932 : 0x4b505a);
+    const walkC = FLIP_ART ? (zmap ? 0x7a7468 : 0xe5dccb) : (zmap ? 0x6b6559 : 0xd8cebc);
+    flatPaint(74, 74, 0, 0, asph, 0.022); // real dark asphalt forecourt & carpark driveway
+    flatPaint(60, 14, 0, -32, walkC, 0.026); // tiled front walkway beneath colonnade
+    flatPaint(12, 54, -33, 2, walkC, 0.025);
+    flatPaint(12, 54, 33, 2, walkC, 0.025);
+    // bright yellow painted curbs along the drop-off lane & red NO PARKING road stencils (real photo!)
+    flatPaint(48, 0.72, 0, -25.2, 0xfacc15, 0.032);
+    [-14, 0, 14].forEach(nx => {
+      const np = neonPlane(`sb_np2_${nx}`, (g, cw, ch) => {
+        g.fillStyle = '#c92a2a'; g.fillRect(0, 0, cw, ch);
+        g.fillStyle = '#ffffff'; g.font = '900 44px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+        g.fillText('NO PARKING', cw / 2, ch / 2 + 2);
+      }, 6.6, 1.5, nx, 0.055, -23.0, 0, 256, 64, false, true);
+      np.rotation.set(-Math.PI / 2, 0, 0);
     });
-    // low food-court planters & subtropical palm trees
-    const plM = surf('block', 0xd9c49a), leaf = new THREE.MeshStandardMaterial({ color: FLIP_ART ? 0x4f7a4c : 0x3d6a34, roughness: 0.95 });
-    [[-10, -10], [10, 10], [-10, 10], [10, -10]].forEach(([x, z]) => {
-      box(x, z, 3.4, 1.0, 3.4, 0, { mat: plM });
-      box(x, z, 0.55, 3.2, 0.55, 0x6b4423, { y: 1.0, noCollide: true });
-      const cr = new THREE.Mesh(new THREE.ConeGeometry(2.4, 2.4, 7), leaf);
-      cr.position.set(x, 4.8, z);
-      scene.add(cr);
+    // red-and-white raised pedestrian crossing leading from forecourt to main entrance!
+    flatPaint(6.8, 7.6, 0, -17.5, 0xb91c1c, 0.029);
+    for (let i = -2; i <= 2; i++) flatPaint(0.7, 6.8, i * 1.35, -17.5, 0xf8fafc, 0.034);
+    // central yellow-curbed landscaped roundabout island at (0, 6) + tall white central carpark floodlight mast!
+    const curbY = brisM(0xfacc15, 0.7), hedgeM = brisM(0x2d6a33, 0.92), creamM = brisM(0xf2ece1, 0.8), tealM = brisM(0x1f8ea8, 0.65);
+    const mustM = brisM(0xdca938, 0.78), darkChar = brisM(0x1f232a, 0.75), coralM = brisM(0xd65e4c, 0.8), warmWin = glowM(0xfde68a, 0.88);
+    box(0, 6, 7.4, 0.45, 7.4, 0, { mat: curbY });
+    box(0, 6, 6.2, 1.35, 6.2, 0, { mat: hedgeM, y: 0.45 });
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.58, 18, 10), brisM(0xe5e7eb, 0.5));
+    mast.position.set(0, 9.5, 6); mast.raycast = noRay; scene.add(mast);
+    box(0, 6, 3.2, 0.5, 1.2, 0, { mat: glowM(0xfffbeb), y: 18.4, noCollide: true, noDeco: true });
+    // HERO NORTH FACADE: thin pale-cream upper parapet (leaves roof behind it open-air!) + ELECTRIC-CYAN NEON ROOF TUBE + GIANT CYAN LETTERS!
+    box(0, -39.0, 52, 4.4, 1.4, 0, { mat: creamM, y: 5.05, noCollide: true, noDeco: true });
+    box(0, -38.3, 52.4, 0.42, 0.5, 0, { mat: tealM, y: 9.42, noCollide: true, noDeco: true }); // teal metal roof coping
+    box(0, -38.05, 52.8, 0.24, 0.24, 0, { mat: glowM(0x00d8ff), y: 9.72, noCollide: true, noDeco: true }); // electric cyan LED tube!
+    glowBanner('sb_hero', 'SUNNYBANK PLAZA', 'transparent', '#38e8ff', '#00aaff', 34, 3.2, 0, 7.42, -38.22, 0);
+    glowBanner('sb_rej', 'THE REJECT SHOP', '#c92a2a', '#fde047', '#ef4444', 6.8, 1.2, -21.2, 7.38, -38.22, 0);
+    // signature MUSTARD-YELLOW colonnade fascia beam + square yellow columns + yellow curb bollards!
+    box(0, -37.2, 50, 1.15, 2.6, 0, { mat: mustM, y: 4.15, noCollide: true, noDeco: true });
+    [-22, -14.5, -5.5, 5.5, 14.5, 22].forEach(cx => box(cx, -36.1, 0.55, 4.2, 0.55, 0, { mat: mustM, noCollide: true, noDeco: true }));
+    [-12, -8, -4, 4, 8, 12].forEach(bx => box(bx, -25.6, 0.16, 0.9, 0.16, 0, { mat: curbY, noCollide: true, noDeco: true }));
+    // REAL STOREFRONTS along the colonnade: Pepper Lunch (left), Omupapa (orange portal), Hakataya Ramen pod & Cafe Pegasus twin white tents!
+    glowBanner('sb_pep', 'Pepper Lunch', '#14171c', '#4ade80', '#22c55e', 7.2, 1.1, -18, 3.55, -37.9, 0);
+    box(-10.2, -37.8, 4.6, 3.8, 0.4, 0, { mat: brisM(0xf97316, 0.65), noCollide: true, noDeco: true }); // Omupapa orange frame
+    glowBanner('sb_omu', 'Omupapa', '#1c1917', '#fb923c', '#f97316', 4.0, 0.9, -10.2, 3.35, -37.55, 0);
+    // Protruding Hakataya Ramen dark-charcoal slatted outdoor dining pod (x = 4, z = -32.2) w/ warm lit interior glass & cedar slats!
+    box(4, -32.2, 6.2, 3.3, 4.0, 0, { mat: darkChar });
+    box(4, -32.2, 6.8, 0.35, 4.6, 0, { mat: darkChar, y: 3.35, noCollide: true, noDeco: true });
+    box(4, -30.14, 5.2, 1.75, 0.12, 0, { mat: warmWin, y: 0.95, noCollide: true, noDeco: true }); // glowing ramen bar interior!
+    for (let sl = -2.2; sl <= 2.2; sl += 0.88) box(4 + sl, -30.06, 0.14, 1.85, 0.12, 0, { mat: brisM(0x9a5b32, 0.7), y: 0.9, noCollide: true, noDeco: true });
+    glowBanner('sb_hak', 'Hakataya Ramen', '#14171c', '#ff8c69', '#ff6b35', 5.9, 0.95, 4, 3.15, -30.06, 0);
+    // Protruding Cafe Pegasus outdoor pod w/ TWIN WHITE PYRAMID/CONICAL TENT ROOFS & warm cafe window glow!
+    box(12.2, -32.2, 6.4, 2.9, 4.0, 0, { mat: darkChar });
+    box(12.2, -30.14, 5.4, 1.55, 0.12, 0, { mat: glowM(0xfff1cc, 0.82), y: 0.85, noCollide: true, noDeco: true });
+    const tentM = brisM(0xf8fafc, 0.7);
+    [10.6, 13.8].forEach(tx => {
+      const cn = new THREE.Mesh(new THREE.ConeGeometry(2.35, 2.1, 4), tentM);
+      cn.position.set(tx, 3.95, -32.2); cn.rotation.y = Math.PI / 4; cn.raycast = noRay; scene.add(cn);
     });
-    [[0, -14, 5.2, 1.1], [0, 14, 5.2, 1.1], [-14, 0, 1.1, 5.2], [14, 0, 1.1, 5.2]].forEach(([x, z, w, d]) => box(x, z, w, 1.0, d, 0, { mat: plM }));
-    // Sunnybank Plaza entrance totem pylon on Mains Rd corner
-    box(29, -29, 3.2, 16, 2.2, 0xd33a2c);
-    plane(3.4, 12, signMat('SUNNYBANK PLAZA', '#d33a2c', '#f2ebdf', 3.4, 12), 29, 9.5, -27.8, 0);
-    plane(3.4, 12, signMat('SUNNYBANK PLAZA', '#d33a2c', '#f2ebdf', 3.4, 12), 29, 9.5, -30.2, Math.PI);
-    // main shopping centre buildings around the courtyard
+    glowBanner('sb_peg', 'CAFE PEGASUS', '#1f232a', '#ffffff', '#94a3b8', 5.6, 0.85, 12.2, 2.75, -30.06, 0);
+    // SOUTH-EAST LANDMARK CHINESE RESTAURANT CORAL-RED 2-STOREY TOWER (set behind playable roof!) + SUPPORTED CARPARK RAMP (real photo step_28_shot_1!)
+    box(44, -46.5, 14, 16.5, 9.5, 0, { mat: coralM, y: 0, noCollide: true, noDeco: true });
+    box(44, -46.5, 14.4, 0.65, 10.0, 0, { mat: tealM, y: 16.4, noCollide: true, noDeco: true }); // teal parapet top
+    [[-2.8, 12.8], [2.8, 12.8], [-2.8, 10.0], [2.8, 10.0]].forEach(([ox, oy]) => {
+      box(44 + ox, -41.68, 2.8, 1.9, 0.18, 0, { mat: darkChar, y: oy, noCollide: true, noDeco: true });
+      box(44 + ox, -41.62, 2.3, 1.4, 0.12, 0, { mat: glowM(0xfef08a, 0.5), y: oy + 0.25, noCollide: true, noDeco: true });
+    });
+    glowBanner('sb_lmk', 'LANDMARK 楓林大酒樓', '#291512', '#fbbf24', '#f59e0b', 11.4, 1.65, 44, 7.6, -41.6, 0);
+    // Grounded concrete carpark ramp climbing beside Landmark with concrete parapet & support piers
+    const rampM = brisM(0xd6d3d1, 0.85);
+    const ramp = new THREE.Mesh(new THREE.BoxGeometry(3.8, 1.2, 13.5), rampM);
+    ramp.position.set(33.2, 2.2, -37.5); ramp.rotation.x = 0.28; ramp.raycast = noRay; scene.add(ramp);
+    [[-42.0, 3.3], [-37.5, 2.1], [-33.0, 0.9]].forEach(([rz, rh]) => box(33.2, rz, 3.6, rh, 0.7, 0, { mat: brisM(0x9ca3af, 0.88), noCollide: true, noDeco: true }));
+    // ICONIC SUNNYBANK PLAZA MAINS RD PYLON SIGN (real photo step_73_shot_3!): twin black posts, curved white fins, golden half-sunburst box, stacked tenant boards + red fire hydrant booster!
+    const px = -26, pz = -23;
+    [-1.4, 1.4].forEach(ox => box(px + ox, pz, 0.36, 14.5, 0.42, 0, { mat: darkChar })); // twin black steel posts
+    [-1.85, 1.85].forEach(ox => box(px + ox, pz, 0.42, 11.2, 0.75, 0, { mat: creamM, y: 1.8, noCollide: true, noDeco: true })); // off-white side fins
+    box(px, pz, 2.6, 2.6, 0.9, 0, { mat: brisM(0xd99b18, 0.5), y: 13.6, noCollide: true, noDeco: true }); // golden sunburst top box
+    neonPlane('sb_sun', (g, cw, ch) => {
+      g.fillStyle = '#d99b18'; g.fillRect(0, 0, cw, ch);
+      g.fillStyle = '#ffffff'; g.beginPath(); g.arc(cw / 2, ch, cw * 0.28, Math.PI, 0); g.fill();
+      g.strokeStyle = '#ffffff'; g.lineWidth = 12;
+      for (let i = 0; i < 9; i++) { const a = Math.PI + (i / 8) * Math.PI; g.beginPath(); g.moveTo(cw / 2 + Math.cos(a) * cw * 0.31, ch + Math.sin(a) * cw * 0.31); g.lineTo(cw / 2 + Math.cos(a) * cw * 0.44, ch + Math.sin(a) * cw * 0.44); g.stroke(); }
+    }, 2.5, 2.5, px, 14.9, pz + 0.48, 0, 256, 256);
+    glowBanner('sb_pyh', 'sunnybank plaza', '#e5e7eb', '#0d9488', '#38bdf8', 3.9, 0.95, px, 13.1, pz + 0.5, 0);
+    const sbRows = [['Kmart', '#e5e7eb', '#dc2626', true], ['coles', '#ffffff', '#dc2626', false], ['HOYTS', '#dc2626', '#ffffff', false], ['HSBC', '#f1f5f9', '#111827', false], ['楓林大酒樓', '#f8fafc', '#7f1d1d', false], ['POST', '#b91c1c', '#ffffff', false], ['CommBank', '#111827', '#facc15', false]];
+    pylonBoard('sb_dir', sbRows, 2.7, 9.2, px, 7.6, pz + 0.48, 0);
+    pylonBoard('sb_dir', sbRows, 2.7, 9.2, px, 7.6, pz - 0.48, Math.PI);
+    box(px - 2.8, pz + 0.3, 2.1, 1.35, 0.85, 0, { mat: brisM(0xdc2626, 0.55) }); // iconic bright red fire hydrant booster cabinet!
+    // HOYTS ribbed white cinema block with 5 stacked corner red stripes (set behind HOYTS roof!)
+    box(0, 54.5, 30, 14.0, 7.5, 0, { mat: brisM(0xebedf0, 0.78), y: 0, noCollide: true, noDeco: true });
+    box(0, 50.65, 30.2, 1.0, 0.25, 0, { mat: brisM(0xb91c1c, 0.65), y: 7.4, noCollide: true, noDeco: true });
+    for (let s = 0; s < 5; s++) box(-13.2, 50.6, 3.6, 0.55, 0.28, 0, { mat: brisM(0xb91c1c, 0.65), y: 9.0 + s * 0.95, noCollide: true, noDeco: true });
+    glowBanner('sb_hoy', 'HOYTS', '#dc2626', '#ffffff', '#ef4444', 9.5, 2.2, 0, 11.2, 50.52, Math.PI);
+    // CHEMIST WAREHOUSE loud yellow & dark royal-blue strip on West side (behind playable roof!)
+    box(-53.5, 0, 6.5, 10.5, 26, 0, { mat: brisM(0xfacc15, 0.6), y: 0, noCollide: true, noDeco: true });
+    glowBanner('sb_cw', 'CHEMIST WAREHOUSE', '#1e3a8a', '#facc15', '#facc15', 18, 2.4, -50.1, 7.8, 0, Math.PI / 2);
+    // Tall Brisbane Royal Palms lining the forecourt & Mains Rd
+    [[-16, -24], [18, -24], [-18, 12], [18, 12], [-20, 26], [20, 26]].forEach(([x, z]) => palmTree(x, z, 8.2));
+    // Playable walk-in buildings (preserving full doors, ladders & rooftop bridges!)
     [
-      [0, -44, 28, 12, 10, 0xf2ebdf, 0x93402a, 'SUNNYBANK PLAZA', 'z+', '#d33a2c', '#ffffff', { doors: [['z+', -7], ['z+', 7]], split: { axis: 'x', at: [0], door: true }, ladder: ['z-', 0], props: 'shelves' }],
-      [0, 44, 26, 12, 10, 0x233a70, 0x14234a, 'HOYTS CINEMA', 'z-', '#d33a2c', '#fde68a', { doors: [['z-', -6], ['z-', 6], ['x+', 0]], split: { axis: 'x', at: [0], door: true }, ladder: ['z+', 0] }],
-      [-44, 0, 12, 26, 9, 0xd33a2c, 0x7f1d1d, 'COLES MARKET', 'x+', '#ffffff', '#d33a2c', { doors: [['x+', -7], ['x+', 7]], split: { axis: 'z', at: [0], door: true }, ladder: ['x-', 0], props: 'shelves' }],
-      [44, 0, 14, 22, 9, 0x3f5fa8, 0x1e2f5a, 'KMART', 'x-', '#d33a2c', '#ffffff', { doors: [['x-', -6], ['x-', 6]], split: { axis: 'z', at: [0], door: true }, ladder: ['x+', 0], props: 'cargo' }],
-      [-42, -40, 16, 12, 8, 0xe4bd2c, 0x8a6a10, 'YUM CHA PALACE', 'z+', '#7f1d1d', '#fde68a', { doors: [['z+', 0], ['x+', 2]], ladder: ['x-', 0], props: 'desks' }],
-      [42, -40, 14, 12, 8, 0xe9a6a3, 0x9a4a46, 'SUNNYBANK BAKERY', 'z+', '#1c1b21', '#fde68a', { doors: [['z+', 0], ['x-', 2]], ladder: ['x+', 0] }],
-      [-42, 40, 14, 14, 9, 0xfacc15, 0x854d0e, 'CHEMIST WAREHOUSE ➕', 'z-', '#1e3a8a', '#facc15', { doors: [['z-', 0], ['x+', -2]], ladder: ['x-', 0], props: 'shelves' }],
-      [42, 40, 16, 14, 9, 0x93402a, 0x5a2416, 'MAINS RD ARCADE', 'z-', '#1c1b21', '#f2ebdf', { doors: [['z-', -4], ['x-', 2]], ladder: ['x+', 0] }]
+      [0, -44, 34, 12, 9, 0xf2ece1, 0x1f8ea8, 'PLAZA ENTRY', 'z+', '#0f172a', '#38e8ff', { doors: [['z+', 0], ['z+', -9], ['z+', 9]], split: { axis: 'x', at: [0], door: true }, ladder: ['z-', 0], props: 'shelves' }],
+      [0, 44, 30, 12, 9, 0xebedf0, 0xb91c1c, 'HOYTS CINEMA', 'z-', '#dc2626', '#ffffff', { doors: [['z-', -6], ['z-', 6], ['x+', 0]], split: { axis: 'x', at: [0], door: true }, ladder: ['z+', 0] }],
+      [-44, 0, 12, 26, 9, 0xfacc15, 0x1e3a8a, 'CHEMIST WAREHOUSE ➕', 'x+', '#1e3a8a', '#facc15', { doors: [['x+', -7], ['x+', 7]], split: { axis: 'z', at: [0], door: true }, ladder: ['x-', 0], props: 'shelves' }],
+      [44, 0, 14, 24, 9, 0xe5e7eb, 0xdc2626, 'KMART & COLES', 'x-', '#dc2626', '#ffffff', { doors: [['x-', -6], ['x-', 6]], split: { axis: 'z', at: [0], door: true }, ladder: ['x+', 0], props: 'cargo' }],
+      [-42, -40, 16, 12, 8, 0xf2ece1, 0x1f8ea8, 'COLES MARKET', 'z+', '#dc2626', '#ffffff', { doors: [['z+', 0], ['x+', 2]], ladder: ['x-', 0] }],
+      [42, -38, 14, 12, 8, 0xd65e4c, 0x1f8ea8, 'LANDMARK YUM CHA', 'z+', '#291512', '#fbbf24', { doors: [['z+', 0], ['x-', 2]], ladder: ['x+', 0], props: 'desks' }],
+      [-42, 40, 14, 14, 8, 0xf8fafc, 0x1e3a8a, 'MILKSHA & POLICE', 'z-', '#1e3a8a', '#ffffff', { doors: [['z-', 0], ['x+', -2]], ladder: ['x-', 0] }],
+      [42, 40, 16, 14, 8, 0xd65e4c, 0x7f1d1d, 'MAINS RD MEDICAL', 'z-', '#1c1b21', '#f2ebdf', { doors: [['z-', -4], ['x-', 2]], ladder: ['x+', 0] }]
     ].forEach(place);
     if (zmap) {
       [
-        [-74, 0, 14, 24, 6, 0x37b9a8, 0x14675d, 'ASIAN GROCER', 'x+', '#0f172a', '#fde68a', { doors: [['x+', -7], ['x+', 7]], split: { axis: 'z', at: [0], door: true }, ladder: ['x-', 0], props: 'shelves' }],
-        [74, 0, 14, 22, 6, 0xf2913d, 0x9a4a12, 'NOODLE HOUSE', 'x-', '#1c1b21', '#fde68a', { doors: [['x-', -6], ['x-', 6]], split: { axis: 'z', at: [0], door: true }, ladder: ['x+', 0], props: 'desks' }],
+        [-74, 0, 14, 24, 6, 0x37b9a8, 0x14675d, 'YUEN MARKET', 'x+', '#0f172a', '#fde68a', { doors: [['x+', -7], ['x+', 7]], split: { axis: 'z', at: [0], door: true }, ladder: ['x-', 0], props: 'shelves' }],
+        [74, 0, 14, 22, 6, 0xf2913d, 0x9a4a12, 'TIMES SQUARE', 'x-', '#1c1b21', '#fde68a', { doors: [['x-', -6], ['x-', 6]], split: { axis: 'z', at: [0], door: true }, ladder: ['x+', 0], props: 'desks' }],
         [0, -74, 22, 12, 6, 0x233a70, 0x14234a, 'SUNNYBANK HOTEL', 'z+', '#fde68a', '#1c1b21', { doors: [['z+', -5], ['z+', 5]], split: { axis: 'x', at: [0], door: true }, ladder: ['z-', 0] }],
-        [0, 74, 26, 14, 6, 0x64748b, 0x334155, 'ROOFTOP CARPARK', 'z-', '#1c1b21', '#facc15', { doors: [['z-', -7], ['z-', 7], ['x+', 0]], ladder: ['z+', 0], props: 'cargo', h: 6 }],
-        [-70, -70, 16, 12, 6, 0xec4899, 0x831843, 'BUBBLE TEA HQ', 'x+', '#4a044e', '#fbcfe8', { doors: [['x+', 0], ['z+', 0]], ladder: ['x-', 0] }],
-        [70, 70, 14, 12, 6, 0x4ade80, 0x166534, 'PLAZA CLINIC ➕', 'x-', '#14532d', '#ffffff', { doors: [['x-', 0], ['z-', 0]], ladder: ['z+', 0], props: 'shelves' }]
+        [0, 74, 26, 14, 6, 0x64748b, 0x334155, 'MCCULLOUGH CARPARK', 'z-', '#1c1b21', '#facc15', { doors: [['z-', -7], ['z-', 7], ['x+', 0]], ladder: ['z+', 0], props: 'cargo', h: 6 }],
+        [-70, -70, 16, 12, 6, 0xec4899, 0x831843, 'BUBBLE TEA HUB', 'x+', '#4a044e', '#fbcfe8', { doors: [['x+', 0], ['z+', 0]], ladder: ['x-', 0] }],
+        [70, 70, 14, 12, 6, 0x4ade80, 0x166534, 'PLAZA CLINIC ➕', 'x-', '#14532d', '#ffffff', { doors: [['x-', 0], ['z-', 0]], ladder: ['z+', 0] }]
       ].forEach(place);
     }
-    vd.lamps = [[-16, -31], [16, 31], [-31, 16], [31, -16], [-16, 31], [16, -31]];
+    vd.lamps = [[-16, -12], [16, 18], [-28, 16], [28, -16], [-16, 31], [16, -12]];
     if (zmap) vd.lamps.push([-60, -42], [60, 42], [-42, 60], [42, -60], [-60, 42], [60, -42]);
-    vd.spawns = [[-24, -22], [24, 22], [-24, 22], [24, -22], [-18, -32], [18, 32], [-6, -24], [6, 24], [-26, 0], [26, 0], [-20, 12], [20, -12], [-56, -20]];
-    vd.pickups = [[-8, -18, 'ak'], [8, 18, 'ak'], [18, 0, 'gatling'], [-18, 0, 'gatling'], [-6, -34, 'rpg'], [6, 34, 'rpg'], [-32, -6, 'smg'], [32, 6, 'smg'], [-18, -18, 'shotgun'], [18, 18, 'shotgun'], [-28, 28, 'burger'], [26, -34, 'burger'], [-8, 6, 'burger'], [-22, -30, 'sniper'], [-22, 30, 'flamer'], [20, -20, 'flamer'], [-32, 20, 'revolver'], [32, -20, 'revolver']];
+    vd.spawns = [[0, -6], [-14, 0], [14, 0], [-22, -16], [22, 16], [-22, 18], [22, -16], [-6, 18], [6, 18], [-26, 4], [26, 4], [-56, -20], [56, -20]];
+    vd.pickups = [[-8, -14, 'ak'], [8, 16, 'ak'], [18, 0, 'gatling'], [-18, 0, 'gatling'], [-6, -22, 'rpg'], [6, 30, 'rpg'], [-30, -6, 'smg'], [30, 6, 'smg'], [-16, -16, 'shotgun'], [12, 20, 'shotgun'], [-26, 26, 'burger'], [26, -24, 'burger'], [0, -10, 'burger'], [-22, -30, 'sniper'], [-22, 28, 'flamer'], [20, -18, 'flamer'], [-30, 20, 'revolver'], [30, -20, 'revolver']];
     if (zmap) vd.pickups.push(
-      [-24, -4, 'knife'], [24, 10, 'machete'], [18, -8, 'bat'], [-30, 8, 'shovel'], [4, -22, 'crowbar'], [30, -8, 'axe'], [-6, 12, 'katana'], [30, 48, 'sledge'], [-58, 22, 'bat'], [58, -22, 'shovel'],
-      [-42, 38, 'medkit'], [42, -38, 'medkit'], [34, -10, 'nade'], [0, 72, 'rpg'], [8, 72, 'nade'], [-4, -74, 'medkit'], [4, -72, 'sniper'], [74, -6, 'burger'], [74, 6, 'flamer'], [-70, -70, 'gatling'], [70, 70, 'medkit'], [-74, 8, 'medkit'], [-46, -30, 'nade'], [44, 24, 'medkit']
+      [-24, -4, 'knife'], [24, 10, 'machete'], [18, -8, 'bat'], [-30, 8, 'shovel'], [0, -22, 'crowbar'], [30, -8, 'axe'], [-6, 14, 'katana'], [30, 48, 'sledge'], [-58, 22, 'bat'], [58, -22, 'shovel'],
+      [-42, 38, 'medkit'], [42, -38, 'medkit'], [32, -10, 'nade'], [0, 72, 'rpg'], [8, 72, 'nade'], [-4, -74, 'medkit'], [4, -72, 'sniper'], [74, -6, 'burger'], [74, 6, 'flamer'], [-70, -70, 'gatling'], [70, 70, 'medkit'], [-74, 8, 'medkit'], [-46, -28, 'nade'], [44, 24, 'medkit']
     );
     vd.zspawns = [[-82, -40], [-82, 40], [82, -40], [82, 40], [-40, -82], [40, -82], [-40, 82], [40, 82], [-82, -82], [82, 82], [82, -82], [-82, 82], [-58, -56], [58, -56], [-58, 56], [58, 56], [-84, -20], [20, 84]];
   };
 
-  // ======== MARKET SQUARE: Sunnybank's famous lantern-lit night-market hawker precinct ========
+  // ======== 2. MARKET SQUARE SUNNYBANK (341 Mains Rd — based on real Google Maps & ADCO night photos!) ========
+  // Iconic redeveloped 4-storey MINT-GREEN/SEAFOAM main building, glowing PINK/MAGENTA LED roofline strip,
+  // illuminated red "Market Square" arched parapet signs, dark glass escalator atrium w/ black eyebrow roof,
+  // signature INVERTED-V BRONZE GEOMETRIC DIAMOND LATTICEWORK SCREEN, giant 3-bay TIERED STEEL COURTYARD CANOPY
+  // w/ ceiling fans, tropical charcoal planters, red cafe tables, neon orange marquee skewer kiosk, Sugar Puff,
+  // Half Time Food, and perpendicular glowing RED lightbox blade signs!
   const buildMarketSq = () => {
-    const paveC = FLIP_ART ? (zmap ? 0x605b54 : 0xdccbb4) : (zmap ? 0x524c45 : 0xcfbda6);
-    const redLane = FLIP_ART ? (zmap ? 0x7c2520 : 0xc83e32) : (zmap ? 0x6a1d19 : 0xb53228);
-    flatPaint(70, 70, 0, 0, paveC, 0.022);
-    flatPaint(7, 74, 0, 0, redLane, 0.026);
-    flatPaint(74, 7, 0, 0, redLane, 0.028);
-    flatPaint(24, 24, 0, 0, FLIP_ART ? (zmap ? 0x7c6a4a : 0xe4bd2c) : 0xc9a84a, 0.029); // golden central square
-    // iconic ornate Red & Gold Market Square Paifang Archway spanning the main promenade at z = -16 (10 m wide clear span)
-    const archRed = 0xc92a2a, archGold = 0xe4bd2c, archDark = 0x1c1b21;
-    [-6, 6].forEach(px => {
-      box(px, -16, 1.1, 7.6, 1.1, archRed);
-      box(px, -16, 1.5, 0.8, 1.5, archGold, { noCollide: true, noDeco: true });
+    const paveC = FLIP_ART ? (zmap ? 0x6c685e : 0xe4dccb) : (zmap ? 0x5c5850 : 0xd6cebd);
+    flatPaint(74, 74, 0, 0, paveC, 0.022);
+    flatPaint(38, 34, 0, 0, FLIP_ART ? (zmap ? 0x7c7464 : 0xede4d3) : 0x746d5f, 0.025); // central dining courtyard pavers
+    const mintM = brisM(0x70d6c2, 0.65), creamM = brisM(0xf2ede4, 0.78), darkChar = brisM(0x1b1f27, 0.68);
+    const glassM = brisM(0x163144, 0.25, 0.45), bronzeM = brisM(0xb88952, 0.45, 0.35), roofCream = brisM(0xdfe2d2, 0.8);
+    const pinkGlow = glowM(0xff52dc), warmGlow = glowM(0xffcf6b, 0.85);
+    // HERO NORTH 4-STOREY MINT-GREEN MAIN BUILDING (real photo step_54_shot_1!): set right behind playable terrace roof so roof stays open-air!
+    const msZ = -55, msF = msZ + 4.6; // front face at z = -50.4
+    box(0, msZ, 66, 21.0, 9.0, 0, { mat: mintM, y: 0, noCollide: true, noDeco: true }); // levels 1-4 bright mint-green cladding
+    box(0, msF, 66.6, 0.4, 0.36, 0, { mat: pinkGlow, y: 21.1, noCollide: true, noDeco: true }); // continuous glowing magenta roofline LED!
+    // Left mint-green bay architectural horizontal louver/restaurant glazing bands & crisp vertical panel seams!
+    for (let fl = 0; fl < 3; fl++) {
+      const wy = 7.4 + fl * 4.1;
+      box(-23.5, msF, 15.2, 1.9, 0.22, 0, { mat: darkChar, y: wy, noCollide: true, noDeco: true });
+      box(-23.5, msF + 0.14, 14.4, 1.35, 0.1, 0, { mat: glowM(fl === 0 ? 0xfde68a : 0xbae6fd, 0.65), y: wy + 0.25, noCollide: true, noDeco: true });
+    }
+    [-31, -23.5, -16].forEach(vx => box(vx, msF, 0.28, 16.0, 0.28, 0, { mat: brisM(0x4cb29e, 0.7), y: 5.0, noCollide: true, noDeco: true }));
+    // Two arched curved parapet bays with bright high-contrast illuminated RED "Market Square" signage!
+    [-21, 6].forEach((bx, bi) => {
+      box(bx, msF - 0.1, 14.5, 2.2, 1.0, 0, { mat: mintM, y: 20.8, noCollide: true, noDeco: true });
+      box(bx, msF + 0.1, 15.0, 0.32, 0.34, 0, { mat: pinkGlow, y: 23.0, noCollide: true, noDeco: true });
+      glowBanner(`ms_sign2_${bi}`, 'Market Square', '#181c24', '#ff4d6d', '#ff1e56', 12.6, 1.75, bx, 21.85, msF + 0.45, 0);
     });
-    box(0, -16, 14.5, 1.0, 1.4, archRed, { y: 7.4, noCollide: true, noDeco: true });
-    box(0, -16, 15.8, 0.45, 2.2, archGold, { y: 8.4, noCollide: true, noDeco: true });
-    box(0, -16, 11.2, 0.9, 1.8, archRed, { y: 8.85, noCollide: true, noDeco: true });
-    box(0, -16, 12.6, 0.4, 2.0, archGold, { y: 9.75, noCollide: true, noDeco: true });
-    plane(8.5, 1.4, signMat('MARKET SQUARE 🏮', '#7f1d1d', '#fde68a', 8.5, 1.4), 0, 7.9, -15.2, 0);
-    plane(8.5, 1.4, signMat('MARKET SQUARE 🏮', '#7f1d1d', '#fde68a', 8.5, 1.4), 0, 7.9, -16.8, Math.PI);
-    // crisscrossing overhead strings of glowing red & gold Chinese lanterns across the entire courtyard!
-    const lanR = new THREE.MeshBasicMaterial({ color: 0xff3b30 });
-    const lanG = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
-    const lanCap = new THREE.MeshBasicMaterial({ color: 0x1c1b21 });
-    lanR.userData.noFlip = lanG.userData.noFlip = lanCap.userData.noFlip = true;
-    const lanGeo = new THREE.SphereGeometry(0.46, 8, 6);
-    const capGeo = new THREE.CylinderGeometry(0.22, 0.22, 0.14, 6);
-    const addLantern = (lx, ly, lz, gold) => {
-      const sp = new THREE.Mesh(lanGeo, gold ? lanG : lanR);
-      sp.scale.set(1, 1.25, 1);
-      sp.position.set(lx, ly, lz);
-      sp.raycast = noRay;
-      scene.add(sp);
-      const cp = new THREE.Mesh(capGeo, lanCap);
-      cp.position.set(lx, ly + 0.56, lz);
-      cp.raycast = noRay;
-      scene.add(cp);
-    };
-    [-26, -12, 2, 16, 28].forEach((lz, ri) => {
-      box(0, lz, 58, 0.06, 0.06, archDark, { y: 7.4, noCollide: true, noDeco: true });
-      const off = lz === -12 ? 3 : 0; // keep centre of Market Square Paifang sign completely clear
-      for (let lx = -24 + off; lx <= 24 - off; lx += 6) addLantern(lx, 7.0 - Math.abs(lx) * 0.015, lz, (ri + lx) % 2 === 0);
+    // Left-center Dark-Tinted Glass ESCALATOR ATRIUM BAY + black curved eyebrow bulkhead + crisscrossing glowing escalators!
+    box(-8, msF - 0.1, 11.4, 16.0, 0.7, 0, { mat: glassM, y: 5.0, noCollide: true, noDeco: true });
+    box(-8, msF - 0.1, 14.2, 2.6, 2.5, 0, { mat: darkChar, y: 21.0, noCollide: true, noDeco: true }); // raised black eyebrow bulkhead
+    for (let fl = 0; fl < 3; fl++) {
+      const esc = new THREE.Mesh(new THREE.BoxGeometry(8.6, 0.44, 0.35), glowM(0xfff5d6));
+      esc.position.set(-8, 8.2 + fl * 4.3, msF + 0.35); esc.rotation.z = fl % 2 ? 0.38 : -0.38; esc.raycast = noRay; scene.add(esc);
+      box(-8, msF + 0.25, 11.6, 0.38, 0.4, 0, { mat: darkChar, y: 6.0 + fl * 4.3, noCollide: true, noDeco: true });
+    }
+    // Right-center curved glazed bay (x = 6) with glowing warm-white interior floors
+    box(6, msF - 0.1, 11.4, 15.6, 0.7, 0, { mat: glassM, y: 5.0, noCollide: true, noDeco: true });
+    for (let fl = 0; fl < 3; fl++) box(6, msF + 0.32, 10.8, 2.1, 0.16, 0, { mat: glowM(0xe0f2fe, 0.8), y: 7.0 + fl * 4.3, noCollide: true, noDeco: true });
+    // SIGNATURE INVERTED-V BRONZE GEOMETRIC DIAMOND LATTICEWORK SCREEN (real photo step_54_shot_1, x = 21.5!)
+    box(21.5, msF - 0.1, 15.0, 15.2, 0.5, 0, { mat: darkChar, y: 5.4, noCollide: true, noDeco: true });
+    const goldLat = glowM(0xe0ab63, 0.92);
+    for (let k = 0; k < 5; k++) {
+      const yy = 7.2 + k * 2.65, span = 2.0 + k * 2.4;
+      box(21.5, msF + 0.28, span, 0.34, 0.32, 0, { mat: goldLat, y: yy, noCollide: true, noDeco: true });
+      [-1, 1].forEach(sd => {
+        const d1 = new THREE.Mesh(new THREE.BoxGeometry(2.9, 0.28, 0.3), bronzeM);
+        d1.position.set(21.5 + sd * (span * 0.34), yy + 0.7, msF + 0.32); d1.rotation.z = sd * 0.78; d1.raycast = noRay; scene.add(d1);
+      });
+    }
+    [-1, 1].forEach(sd => {
+      const vLed = new THREE.Mesh(new THREE.BoxGeometry(0.42, 15.8, 0.36), pinkGlow);
+      vLed.position.set(21.5 + sd * 3.8, 13.4, msF + 0.42); vLed.rotation.z = -sd * 0.44; vLed.raycast = noRay; scene.add(vLed);
     });
-    // central hawker dining pergola & courtyard tables for low cover
-    const tblM = surf('wood', 0x9a5b2a);
-    [[-10, -4], [10, -4], [-10, 8], [10, 8], [-22, -4], [22, 4], [0, 16]].forEach(([x, z]) => box(x, z, 3.2, 1.0, 2.0, 0, { mat: tblM }));
-    // vibrant hawker eateries surrounding the courtyard
+    // Rooftop carpark light masts above mint building + red Westpac W sign on far right
+    [-25, -6, 12, 27].forEach(lx => {
+      box(lx, msZ + 1.5, 0.32, 5.4, 0.32, 0, { mat: brisM(0x94a3b8), y: 21.0, noCollide: true, noDeco: true });
+      box(lx, msZ + 1.5, 1.1, 0.45, 0.6, 0, { mat: glowM(0xffffff), y: 26.4, noCollide: true, noDeco: true });
+    });
+    glowBanner('ms_wp', 'W', '#dc2626', '#ffffff', '#ef4444', 2.8, 2.5, 31.0, 15.8, msF + 0.4, 0);
+    // MASSIVE CENTRAL 3-BAY TIERED STEEL COURTYARD CANOPY (real photo step_28_shot_1!): raised center clerestory + 2 pitched wings!
+    [-15, -6, 6, 15].forEach(cx => [-12, 0, 12].forEach(cz => {
+      const colH = Math.abs(cx) < 10 ? 9.1 : 7.0;
+      box(cx, cz, 0.34, colH, 0.34, 0, { mat: darkChar });
+    }));
+    const cRoof = new THREE.Mesh(new THREE.BoxGeometry(14.6, 0.28, 28), roofCream);
+    cRoof.position.set(0, 9.3, 0); cRoof.raycast = noRay; scene.add(cRoof);
+    [-12, -4, 4, 12].forEach(rz => box(0, rz, 14.2, 0.28, 0.22, 0, { mat: darkChar, y: 9.0, noCollide: true, noDeco: true }));
+    [-1, 1].forEach(sd => {
+      const wRoof = new THREE.Mesh(new THREE.BoxGeometry(10.5, 0.24, 28), roofCream);
+      wRoof.position.set(sd * 11.2, 7.45, 0); wRoof.rotation.z = -sd * 0.14; wRoof.raycast = noRay; scene.add(wRoof);
+      [-12, 0, 12].forEach(rz => {
+        const bm = new THREE.Mesh(new THREE.BoxGeometry(10.2, 0.24, 0.2), darkChar);
+        bm.position.set(sd * 11.2, 7.2, rz); bm.rotation.z = -sd * 0.14; bm.raycast = noRay; scene.add(bm);
+      });
+    });
+    // Suspended industrial ceiling fans + warm linear glow lights beneath the canopy!
+    [-6, 6].forEach(fz => {
+      box(0, fz, 0.15, 0.9, 0.15, 0, { mat: darkChar, y: 8.2, noCollide: true, noDeco: true });
+      box(0, fz, 2.8, 0.08, 0.32, 0, { mat: darkChar, y: 8.15, noCollide: true, noDeco: true });
+      box(0, fz, 0.32, 0.08, 2.8, 0, { mat: darkChar, y: 8.15, noCollide: true, noDeco: true });
+      box(0, fz, 0.9, 0.14, 0.9, 0, { mat: warmGlow, y: 8.95, noCollide: true, noDeco: true });
+    });
+    // GLOWING STREET-FOOD KIOSKS & AL-FRESCO COURTYARD FURNITURE (real photo step_43_shot_3!)
+    // Neon Orange-Red Skewer Kiosk (x = -21, z = 4) w/ dual-sided glowing counter windows, marquee bulbs & stainless exhaust!
+    box(-21, 4, 4.4, 3.6, 6.4, 0, { mat: brisM(0xdc4a28, 0.72) });
+    box(-21, 4, 4.7, 0.26, 6.7, 0, { mat: glowM(0xff922b), y: 3.55, noCollide: true, noDeco: true });
+    box(-18.74, 4, 0.14, 1.35, 4.6, 0, { mat: glowM(0xffe8a3, 0.9), y: 1.05, noCollide: true, noDeco: true }); // courtyard serving window
+    box(-21, 7.24, 3.2, 1.35, 0.14, 0, { mat: glowM(0xffe8a3, 0.9), y: 1.05, noCollide: true, noDeco: true }); // front serving window
+    glowBanner('ms_skw', 'SKEWER KING', '#9a2010', '#fde047', '#ff6b00', 5.8, 1.05, -18.72, 2.9, 4, Math.PI / 2);
+    glowBanner('ms_skw_f', 'BBQ SKEWERS', '#9a2010', '#fde047', '#ff6b00', 4.0, 0.95, -21, 2.9, 7.26, 0);
+    const exh = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.55, 1.8, 8), brisM(0xd1d5db, 0.3, 0.7));
+    exh.position.set(-21, 4.5, 4); exh.raycast = noRay; scene.add(exh);
+    // Pastel-Pink SUGAR PUFF Dessert Kiosk (x = 21, z = 4) w/ warm glowing pastry windows & glowing pink fascia!
+    box(21, 4, 4.4, 3.6, 6.4, 0, { mat: brisM(0xfdf2f8, 0.75) });
+    box(21, 4, 4.7, 0.26, 6.7, 0, { mat: pinkGlow, y: 3.55, noCollide: true, noDeco: true });
+    box(18.74, 4, 0.14, 1.35, 4.6, 0, { mat: glowM(0xfff1f2, 0.92), y: 1.05, noCollide: true, noDeco: true });
+    box(21, 7.24, 3.2, 1.35, 0.14, 0, { mat: glowM(0xfff1f2, 0.92), y: 1.05, noCollide: true, noDeco: true });
+    glowBanner('ms_sug', 'SUGAR PUFF', '#f472b6', '#ffffff', '#ec4899', 5.8, 1.05, 18.72, 2.9, 4, -Math.PI / 2);
+    glowBanner('ms_sug_f', 'SUGAR PUFF', '#f472b6', '#ffffff', '#ec4899', 4.0, 0.95, 21, 2.9, 7.26, 0);
+    // Sleek open-frame bistro tables (thin tabletop on steel pedestal + 4 red cafe chairs) & lush green tropical planters!
+    const redTbl = brisM(0xdc2626, 0.65), woodTbl = brisM(0xc6935d, 0.72), bushG1 = brisM(0x2d6a33, 0.88), bushG2 = brisM(0x4d8b3e, 0.85);
+    [[-10, -6], [10, -6], [-10, 6], [10, 6]].forEach(([x, z]) => {
+      box(x, z, 0.34, 0.82, 0.34, 0, { mat: darkChar }); // central steel pedestal (small collider!)
+      box(x, z, 2.1, 0.12, 2.1, 0, { mat: woodTbl, y: 0.82, noCollide: true, noDeco: true }); // slim tabletop
+      [[-1.1, 0], [1.1, 0], [0, -1.1], [0, 1.1]].forEach(([ox, oz]) => {
+        box(x + ox, z + oz, 0.48, 0.45, 0.48, 0, { mat: redTbl, noCollide: true, noDeco: true });
+        box(x + ox * 1.18, z + oz * 1.18, oz ? 0.46 : 0.1, 0.42, oz ? 0.1 : 0.46, 0, { mat: redTbl, y: 0.45, noCollide: true, noDeco: true });
+      });
+    });
+    [[-18, -10], [18, -10], [-18, 14], [18, 14]].forEach(([x, z]) => {
+      box(x, z, 3.8, 0.78, 2.2, 0, { mat: darkChar });
+      [-1.0, 0, 1.0].forEach((ox, bi) => {
+        const sh = new THREE.Mesh(new THREE.DodecahedronGeometry(bi === 1 ? 0.92 : 0.72, 0), bi === 1 ? bushG2 : bushG1);
+        sh.position.set(x + ox, 1.25 + (bi === 1 ? 0.2 : 0), z); sh.raycast = noRay; scene.add(sh);
+      });
+    });
+    // PERPENDICULAR HANGING GLOWING RED LIGHTBOX BLADE SIGNS along covered restaurant strips (real photo step_66_shot_1!)
+    [[-36.5, -10, 'HONG VIETNAMESE'], [-36.5, 10, 'WOKA WOKA'], [36.5, -10, 'SATAY BOSS'], [36.5, 10, 'HALF TIME FOOD']].forEach(([bx, bz, txt], i) => {
+      box(bx, bz, 2.8, 0.9, 0.24, 0, { mat: brisM(0x991b1b, 0.4), y: 3.4, noCollide: true, noDeco: true });
+      glowBanner(`ms_bl_${i}`, txt, '#b91c1c', '#ffffff', '#ef4444', 2.7, 0.8, bx, 3.85, bz + 0.14, 0);
+      glowBanner(`ms_bl_${i}`, txt, '#b91c1c', '#ffffff', '#ef4444', 2.7, 0.8, bx, 3.85, bz - 0.14, Math.PI);
+    });
+    // Secondary two-storey mint-green courtyard backing wing on South side (set behind BBQ DUCK roof!)
+    box(0, 54.5, 34, 11.2, 7.5, 0, { mat: mintM, y: 0, noCollide: true, noDeco: true });
+    glowBanner('ms_sth', 'MARKET SQUARE DINING', '#1b1f27', '#70d6c2', '#2dd4bf', 18, 1.6, 0, 8.2, 50.65, Math.PI);
+    // Playable walk-in eateries & shops (full doors, ladders & rooftop bridges!)
     [
-      [0, -44, 28, 12, 9, 0xd33a2c, 0x7f1d1d, 'HOTPOT KING 🍲', 'z+', '#1c1b21', '#facc15', { doors: [['z+', -7], ['z+', 7]], split: { axis: 'x', at: [0], door: true }, ladder: ['z-', 0], props: 'desks' }],
-      [0, 44, 26, 12, 9, 0xe4bd2c, 0x8a6a10, 'BBQ DUCK HOUSE', 'z-', '#7f1d1d', '#fde68a', { doors: [['z-', -6], ['z-', 6], ['x+', 0]], split: { axis: 'x', at: [0], door: true }, ladder: ['z+', 0], props: 'desks' }],
-      [-44, 0, 12, 26, 9, 0x233a70, 0x14234a, 'RAMEN & GYOZA', 'x+', '#f2ebdf', '#d33a2c', { doors: [['x+', -7], ['x+', 7]], split: { axis: 'z', at: [0], door: true }, ladder: ['x-', 0], props: 'desks' }],
-      [44, 0, 14, 22, 9, 0xec4899, 0x831843, 'TARO BOBA BAR', 'x-', '#1c1b21', '#fbcfe8', { doors: [['x-', -6], ['x-', 6]], split: { axis: 'z', at: [0], door: true }, ladder: ['x+', 0], props: 'shelves' }],
+      [0, -44, 34, 12, 9, 0xf2ede4, 0x70d6c2, 'MARKET SQUARE ARCADE', 'z+', '#1b1f27', '#ff52dc', { doors: [['z+', -9], ['z+', 0], ['z+', 9]], split: { axis: 'x', at: [0], door: true }, ladder: ['z-', 0], props: 'desks' }],
+      [0, 44, 28, 12, 9, 0x70d6c2, 0x1b1f27, 'BBQ DUCK & HOTPOT', 'z-', '#7f1d1d', '#fde68a', { doors: [['z-', -6], ['z-', 6], ['x+', 0]], split: { axis: 'x', at: [0], door: true }, ladder: ['z+', 0], props: 'desks' }],
+      [-44, 0, 12, 26, 9, 0x1b1f27, 0x70d6c2, 'WOKA WOKA & HONG', 'x+', '#b91c1c', '#ffffff', { doors: [['x+', -7], ['x+', 7]], split: { axis: 'z', at: [0], door: true }, ladder: ['x-', 0], props: 'desks' }],
+      [44, 0, 14, 22, 9, 0x1b1f27, 0x70d6c2, 'HALF TIME & SATAY', 'x-', '#1b1f27', '#fbbf24', { doors: [['x-', -6], ['x-', 6]], split: { axis: 'z', at: [0], door: true }, ladder: ['x+', 0], props: 'shelves' }],
       [-42, -40, 16, 12, 8, 0xf2913d, 0x9a4a12, 'KOREAN CHICKEN', 'z+', '#1c1b21', '#fde68a', { doors: [['z+', 0], ['x+', 2]], ladder: ['x-', 0] }],
       [42, -40, 14, 12, 8, 0x93402a, 0x5a2416, 'DIM SUM EXPRESS', 'z+', '#fde68a', '#7f1d1d', { doors: [['z+', 0], ['x-', 2]], ladder: ['x+', 0] }],
       [-42, 40, 14, 14, 8, 0x8b5cf6, 0x4c1d95, 'MIDNIGHT DESSERT', 'z-', '#1c1b21', '#f0abfc', { doors: [['z-', 0], ['x+', -2]], ladder: ['x-', 0] }],
@@ -7142,201 +7411,402 @@ function buildShootoutMap(scene, cinematic, zmap = false, venue = 'town') {
         [0, -74, 22, 12, 6, 0x3b0764, 0x1e1b4b, 'KARAOKE LOUNGE', 'z+', '#f472b6', '#ffffff', { doors: [['z+', -5], ['z+', 5]], split: { axis: 'x', at: [0], door: true }, ladder: ['z-', 0] }],
         [0, 74, 26, 14, 6, 0x64748b, 0x334155, 'CARPARK DECK', 'z-', '#1c1b21', '#facc15', { doors: [['z-', -7], ['z-', 7], ['x+', 0]], ladder: ['z+', 0], props: 'cargo', h: 6 }],
         [-70, -70, 16, 12, 6, 0x37b9a8, 0x14675d, 'STEAMBOAT HALL', 'x+', '#0f172a', '#5eead4', { doors: [['x+', 0], ['z+', 0]], ladder: ['x-', 0] }],
-        [70, 70, 14, 12, 6, 0xe4bd2c, 0x8a6a10, 'MARKET OFFICE', 'x-', '#1c1b21', '#fde68a', { doors: [['x-', 0], ['z-', 0]], ladder: ['z+', 0] }]
+        [70, 70, 14, 12, 6, 0x70d6c2, 0x1b1f27, 'MARKET OFFICE', 'x-', '#1c1b21', '#fde68a', { doors: [['x-', 0], ['z-', 0]], ladder: ['z+', 0] }]
       ].forEach(place);
     }
-    vd.lamps = [[-16, -31], [16, 31], [-31, 16], [31, -16], [-16, 31], [16, -31]];
+    vd.lamps = [[-16, -24], [16, 24], [-28, 16], [28, -16], [-16, 28], [16, -24]];
     if (zmap) vd.lamps.push([-60, -42], [60, 42], [-42, 60], [42, -60], [-60, 42], [60, -42]);
-    vd.spawns = [[0, 0], [-20, -24], [20, 24], [-20, 24], [20, -24], [-18, -8], [18, 8], [-6, -28], [6, 28], [-28, 0], [28, 0], [-20, 16], [-56, -20]];
-    vd.pickups = [[-8, -10, 'ak'], [8, 12, 'ak'], [18, 0, 'gatling'], [-18, 0, 'gatling'], [-6, -34, 'rpg'], [6, 34, 'rpg'], [-32, -8, 'smg'], [32, 8, 'smg'], [-16, -22, 'shotgun'], [16, 22, 'shotgun'], [-28, 28, 'burger'], [28, -28, 'burger'], [0, 6, 'burger'], [-22, -30, 'sniper'], [-22, 30, 'flamer'], [20, -20, 'flamer'], [-32, 18, 'revolver'], [32, -18, 'revolver']];
+    vd.spawns = [[0, 0], [0, 8], [-12, -20], [12, 20], [-12, 20], [12, -20], [-26, -16], [26, 16], [-28, 0], [28, 0], [-22, 22], [22, -22], [-56, -20]];
+    vd.pickups = [[-4, -10, 'ak'], [4, 10, 'ak'], [12, 0, 'gatling'], [-12, 0, 'gatling'], [-6, -28, 'rpg'], [6, 28, 'rpg'], [-30, -8, 'smg'], [30, 8, 'smg'], [-14, -20, 'shotgun'], [14, 20, 'shotgun'], [-28, 28, 'burger'], [28, -28, 'burger'], [0, 4, 'burger'], [-24, -26, 'sniper'], [-24, 26, 'flamer'], [24, -24, 'flamer'], [-32, 18, 'revolver'], [32, -18, 'revolver']];
     if (zmap) vd.pickups.push(
-      [-26, -6, 'knife'], [26, 10, 'machete'], [16, -12, 'bat'], [-30, 8, 'shovel'], [4, -24, 'crowbar'], [30, -8, 'axe'], [0, -8, 'katana'], [30, 48, 'sledge'], [-58, 22, 'bat'], [58, -22, 'shovel'],
-      [42, 38, 'medkit'], [-42, -38, 'medkit'], [40, -10, 'nade'], [0, 72, 'rpg'], [8, 72, 'nade'], [-4, -74, 'medkit'], [4, -72, 'sniper'], [74, -6, 'burger'], [74, 6, 'flamer'], [-70, -70, 'gatling'], [70, 70, 'revolver'], [-74, 8, 'medkit'], [-46, -30, 'nade'], [44, 24, 'medkit']
+      [-26, -6, 'knife'], [26, 10, 'machete'], [14, -12, 'bat'], [-30, 8, 'shovel'], [4, -22, 'crowbar'], [30, -8, 'axe'], [0, -6, 'katana'], [30, 48, 'sledge'], [-58, 22, 'bat'], [58, -22, 'shovel'],
+      [42, 38, 'medkit'], [-42, -38, 'medkit'], [34, -10, 'nade'], [0, 72, 'rpg'], [8, 72, 'nade'], [-4, -74, 'medkit'], [4, -72, 'sniper'], [74, -6, 'burger'], [74, 6, 'flamer'], [-70, -70, 'gatling'], [70, 70, 'revolver'], [-74, 8, 'medkit'], [-46, -30, 'nade'], [44, 24, 'medkit']
     );
     vd.zspawns = [[-82, -40], [-82, 40], [82, -40], [82, 40], [-40, -82], [40, -82], [-40, 82], [40, 82], [-82, -82], [82, 82], [82, -82], [-82, 82], [-58, -56], [58, -56], [-58, 56], [58, 56], [-84, -20], [20, 84]];
   };
 
-  // ======== WESTFIELD GARDEN CITY (Mt Gravatt): Town Square outdoor amphitheatre, fountain deck & giant mall wings ========
+  // ======== 3. WESTFIELD GARDEN CITY / MT GRAVATT TOWN SQUARE (based on real Google Maps photos!) ========
+  // Iconic curved blue-green glass EVENT CINEMAS drum w/ black sweeping parapet + GOLD CLASS & Vmax monoliths,
+  // curved dark-bronze standing-seam THE PALMS / YO-CHI rotunda + angled white translucent pergola awning,
+  // sweeping curved LED-rimmed turquoise pond w/ GLOWING WHITE ORB SCULPTURES & blue/magenta aeration jets,
+  // weathered timber boardwalk w/ white Adirondack chairs & yellow-cushioned grey daybeds, two-level YUM CHA
+  // champagne filigree lattice wing, hanging fern planter rings (Grill'd lane), cream Westfield exterior & anchor pylon!
   const buildGardenCity = () => {
-    const stoneC = FLIP_ART ? (zmap ? 0x7a7874 : 0xe8e2d8) : (zmap ? 0x6a6864 : 0xdcd5ca);
-    const deckC = FLIP_ART ? (zmap ? 0x7a5436 : 0xc99362) : (zmap ? 0x6b472b : 0xb8814f);
-    flatPaint(68, 68, 0, 0, stoneC, 0.022);
-    flatPaint(26, 26, 0, 0, deckC, 0.026); // Town Square timber boardwalk deck
-    flatPaint(6, 74, 0, 0, deckC, 0.027);
-    flatPaint(74, 6, 0, 0, deckC, 0.028);
-    // central Town Square glowing water feature & sculpted fountain spire
-    const rimM = surf('block', 0xe6dccb);
-    box(0, 0, 7.4, 0.75, 7.4, 0, { mat: rimM });
-    flatPaint(6.2, 6.2, 0, 0, FLIP_ART ? 0x38bdf8 : 0x2589bd, 0.79);
-    box(0, 0, 1.4, 2.8, 1.4, 0, { mat: rimM });
-    const jetM = new THREE.MeshBasicMaterial({ color: 0xbae6fd });
-    jetM.userData.noFlip = true;
-    const jet = new THREE.Mesh(new THREE.ConeGeometry(0.9, 2.4, 8), jetM);
-    jet.position.set(0, 4.0, 0);
-    scene.add(jet);
-    // iconic towering crimson Westfield "W" monolith sign pylon
-    box(28, -28, 3.6, 19, 2.4, 0xd33a2c);
-    box(28, -28, 4.0, 0.6, 2.8, 0xf2ebdf, { y: 19, noCollide: true, noDeco: true });
-    plane(3.6, 12, signMat('WESTFIELD', '#d33a2c', '#ffffff', 3.6, 12), 28, 11, -26.7, 0);
-    plane(3.6, 12, signMat('WESTFIELD', '#d33a2c', '#ffffff', 3.6, 12), 28, 11, -29.3, Math.PI);
-    // subtropical Brisbane fig trees & tiered Town Square dining benches
-    const leaf = new THREE.MeshStandardMaterial({ color: FLIP_ART ? 0x3d7a47 : 0x2f6a38, roughness: 0.95 });
-    [[-15, -15], [15, 15], [-15, 15], [15, -15]].forEach(([x, z]) => {
-      box(x, z, 3.2, 0.9, 3.2, 0, { mat: rimM });
-      box(x, z, 0.7, 3.4, 0.7, 0x5a3e2a, { y: 0.9, noCollide: true });
-      const cr = new THREE.Mesh(new THREE.SphereGeometry(3.2, 10, 8), leaf);
-      cr.position.set(x, 5.8, z);
-      cr.scale.y = 0.78;
-      scene.add(cr);
+    const slateC = FLIP_ART ? (zmap ? 0x525965 : 0x8b929e) : (zmap ? 0x444a55 : 0x7c838f);
+    const deckC = FLIP_ART ? (zmap ? 0x6f5139 : 0xb38259) : (zmap ? 0x5e4430 : 0xa3734a);
+    flatPaint(74, 74, 0, 0, slateC, 0.022); // multi-tone slate Town Square plaza pavers
+    // Real weathered hardwood timber plank boardwalk deck!
+    const dk = neonPlane('gc_deck_planks', (g, cw, ch) => {
+      g.fillStyle = zmap ? '#6b4d36' : '#ad7c54'; g.fillRect(0, 0, cw, ch);
+      for (let y = 0; y < ch; y += 16) {
+        g.fillStyle = (y / 16) % 2 ? 'rgba(255,235,205,0.06)' : 'rgba(20,10,4,0.10)';
+        g.fillRect(0, y, cw, 13);
+        g.fillStyle = 'rgba(15,10,5,0.45)'; g.fillRect(0, y + 14, cw, 2);
+      }
+    }, 34, 22, 0, 0.032, 6, 0, 512, 512, false, true);
+    dk.rotation.set(-Math.PI / 2, 0, 0);
+    flatPaint(8, 72, 0, 4, slateC, 0.038);
+    const creamM = brisM(0xeee8dc, 0.78), bronzeM = brisM(0x3a322d, 0.6, 0.25), darkChar = brisM(0x1f2228, 0.7);
+    const glassDrumM = brisM(0x2a6e7e, 0.2, 0.45), copingM = brisM(0xe2e5ea, 0.75), waterM = brisM(0x1a7fa3, 0.2, 0.1);
+    const ledWarm = glowM(0xffd275), orbGlow = glowM(0xf8fafc), blueJet = glowM(0x60a5fa, 0.85), pinkJet = glowM(0xe879f9, 0.85);
+    // HERO NORTH LANDMARK: CURVED EVENT CINEMAS BLUE-GREEN GLASS DRUM + SWEEPING BLACK PARAPET + GOLD CLASS / Vmax (real photo step_26_shot_1!)
+    const evX = 2, evZ = -35;
+    const drum = new THREE.Mesh(new THREE.CylinderGeometry(11.5, 11.5, 9.4, 20, 1, false, -Math.PI * 0.48, Math.PI * 0.96), glassDrumM);
+    drum.position.set(evX, 10.2, evZ); drum.raycast = noRay; scene.add(drum);
+    // Dark vertical glass mullions + sweeping black upper parapet crest rising behind drum
+    for (let i = -3; i <= 3; i++) {
+      const a = i * 0.24;
+      box(evX + Math.sin(a) * 11.6, evZ + Math.cos(a) * 11.6, 0.26, 9.4, 0.26, 0, { mat: darkChar, y: 5.5, noCollide: true, noDeco: true });
+    }
+    const crest = new THREE.Mesh(new THREE.CylinderGeometry(11.8, 11.8, 4.2, 18, 1, true, -Math.PI * 0.46, Math.PI * 0.92), darkChar);
+    crest.material.side = THREE.DoubleSide;
+    crest.position.set(evX, 16.6, evZ); crest.raycast = noRay; scene.add(crest);
+    glowBanner('gc_ev', 'EVENT CINEMAS', 'transparent', '#f472b6', '#ec4899', 15, 2.8, evX, 11.4, evZ + 11.75, 0);
+    // Flanking vertical black GOLD CLASS & Vmax monolith panels (pushed clear of the glass drum edges!)
+    [[-13.4, 'GOLD CLASS'], [13.4, 'Vmax']].forEach(([ox, lbl], i) => {
+      box(evX + ox, evZ + 5.6, 3.4, 11.5, 1.4, 0, { mat: darkChar, y: 5.5, noCollide: true, noDeco: true });
+      glowBanner(`gc_mon2_${i}`, lbl, '#111827', '#f8fafc', '#94a3b8', 3.2, 1.4, evX + ox, 12.6, evZ + 6.38, 0);
     });
-    [[0, -14, 6.2, 1.1], [0, 14, 6.2, 1.1], [-14, 0, 1.1, 6.2], [14, 0, 1.1, 6.2]].forEach(([x, z, w, d]) => box(x, z, w, 1.0, d, 0, { mat: rimM }));
-    // big Westfield mall wings around Town Square
+    // CURVED DARK-BRONZE STANDING-SEAM ROTUNDA PAVILION (THE PALMS / YO-CHI) hugging front of Event Cinemas!
+    const rotZ = -23.5;
+    const rotRoof = new THREE.Mesh(new THREE.ConeGeometry(11.4, 2.8, 18), bronzeM);
+    rotRoof.position.set(evX, 6.2, rotZ); rotRoof.raycast = noRay; scene.add(rotRoof);
+    const rotFascia = new THREE.Mesh(new THREE.CylinderGeometry(11.2, 11.2, 0.7, 18, 1, true), darkChar);
+    rotFascia.position.set(evX, 4.7, rotZ); rotFascia.raycast = noRay; scene.add(rotFascia);
+    glowBanner('gc_palms', 'THE PALMS · YO-CHI', '#1f2228', '#fde68a', '#f59e0b', 8.5, 0.9, evX, 4.7, rotZ + 11.3, 0);
+    // Angled WHITE TRANSLUCENT RIBBED PERGOLA AWNING extending outward over the pond edge!
+    const awM = brisM(0xf1f5f9, 0.55, 0.05, 0.88);
+    const aw = new THREE.Mesh(new THREE.BoxGeometry(15, 0.22, 4.8), awM);
+    aw.position.set(evX - 4, 4.3, rotZ + 9.2); aw.rotation.x = 0.16; aw.raycast = noRay; scene.add(aw);
+    [-10, -4, 2].forEach(cx => box(evX + cx, rotZ + 10.6, 0.3, 4.1, 0.3, 0, { mat: bronzeM, noCollide: true, noDeco: true }));
+    // SWEEPING CURVED TOWN SQUARE WATER FEATURE (z = -12..-5) w/ WARM LED COPING RIBBON, GLOWING WHITE ORBS & BLUE/MAGENTA JETS (real photo step_77_shot_1!)
+    [[-10.2, -9.8, 10.6, 6.4], [0, -8.2, 10.8, 6.4], [10.2, -9.8, 10.6, 6.4]].forEach(([px, pz, pw, pd]) => {
+      box(px, pz, pw, 0.62, pd, 0, { mat: copingM }); // cantilevered pale concrete coping
+      box(px, pz, pw - 0.9, 0.66, pd - 0.9, 0, { mat: waterM, noCollide: true, noDeco: true }); // turquoise tiled water
+      box(px, pz + pd / 2 + 0.04, pw + 0.1, 0.14, 0.1, 0, { mat: ledWarm, y: 0.44, noCollide: true, noDeco: true }); // glowing warm LED under coping lip!
+    });
+    // Glowing white boulder/orb light sculptures resting in the pond + glowing blue/magenta water aeration jets!
+    const orbGeo = new THREE.SphereGeometry(0.62, 10, 8);
+    const jetGeo = new THREE.ConeGeometry(0.22, 1.35, 7);
+    [[-12.5, -9.6], [-10.2, -8.6], [-8.0, -9.8], [8.5, -9.4], [11.2, -8.8]].forEach(([ox, oz], i) => {
+      const orb = new THREE.Mesh(orbGeo, orbGlow);
+      orb.scale.set(1.15, 0.78, 1.15); orb.position.set(ox, 0.85, oz); orb.raycast = noRay; scene.add(orb);
+      const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.76, 0.76, 0.08, 10), ledWarm);
+      ring.position.set(ox, 0.68, oz); ring.raycast = noRay; scene.add(ring);
+      const jt = new THREE.Mesh(jetGeo, i % 2 ? pinkJet : blueJet);
+      jt.position.set(ox + 0.95, 1.25, oz - 0.5); jt.raycast = noRay; scene.add(jt);
+    });
+    [-2.5, 2.5].forEach((jx, i) => {
+      const jt = new THREE.Mesh(jetGeo, i ? blueJet : pinkJet);
+      jt.position.set(jx, 1.3, -8.2); jt.raycast = noRay; scene.add(jt);
+    });
+    // WEATHERED TIMBER BOARDWALK FURNITURE: white Adirondack lounge chairs + sleek grey daybeds w/ BRIGHT YELLOW throw cushions + white conical umbrellas!
+    const whiteCh = brisM(0xf8fafc, 0.7), greyDay = brisM(0x9ca3af, 0.85), yelCush = brisM(0xfacc15, 0.75);
+    [[-11, -1.5], [-6, 0.2], [6, 0.2], [11, -1.5]].forEach(([cx, cz]) => {
+      box(cx, cz, 1.0, 0.48, 1.0, 0, { mat: whiteCh, noCollide: true, noDeco: true });
+      const bk = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.9, 0.14), whiteCh);
+      bk.position.set(cx, 0.76, cz + 0.45); bk.rotation.x = 0.32; bk.raycast = noRay; scene.add(bk);
+    });
+    [[-10, 10], [10, 10]].forEach(([dx, dz]) => {
+      box(dx, dz, 3.1, 0.45, 1.85, 0, { mat: greyDay }); // sleek grey upholstered daybed base
+      box(dx, dz + 0.72, 3.0, 0.46, 0.32, 0, { mat: brisM(0x6b7280, 0.85), y: 0.44, noCollide: true, noDeco: true }); // bolster backrest
+      [-0.85, 0.85].forEach(ox => {
+        const pil = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.36, 0.18), yelCush);
+        pil.position.set(dx + ox, 0.62, dz + 0.42); pil.rotation.x = -0.35; pil.raycast = noRay; scene.add(pil);
+      });
+      box(dx + 2.4, dz, 0.14, 3.2, 0.14, 0, { mat: darkChar, noCollide: true, noDeco: true });
+      const um = new THREE.Mesh(new THREE.ConeGeometry(2.15, 0.88, 8), whiteCh);
+      um.position.set(dx + 2.4, 3.4, dz); um.raycast = noRay; scene.add(um);
+    });
+    // HANGING GLOWING CIRCULAR FERN PLANTER RINGS down the Grill'd dining laneway (real photo step_80_shot_1!)
+    [18, 25, 32].forEach(rz => {
+      const rg = new THREE.Mesh(new THREE.TorusGeometry(1.85, 0.24, 8, 16), bronzeM);
+      rg.rotation.x = Math.PI / 2; rg.position.set(0, 6.2, rz); rg.raycast = noRay; scene.add(rg);
+      const gl = new THREE.Mesh(new THREE.TorusGeometry(1.62, 0.08, 6, 16), ledWarm);
+      gl.rotation.x = Math.PI / 2; gl.position.set(0, 6.0, rz); gl.raycast = noRay; scene.add(gl);
+      const fern = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.1, 0.7, 10), brisM(0x2f6b36, 0.9));
+      fern.position.set(0, 6.0, rz); fern.raycast = noRay; scene.add(fern);
+    });
+    glowBanner('gc_grl', "Grill'd", '#dc2626', '#ffffff', '#ef4444', 3.4, 1.4, -14.8, 4.0, 26, Math.PI / 2, true);
+    // WEST TWO-LEVEL YUM CHA FILIGREE LATTICE TERRACE (set behind playable roof!)
+    box(-54, 0, 7.5, 11.2, 26, 0, { mat: creamM, y: 0, noCollide: true, noDeco: true });
+    [-7, 0, 7].forEach(lz => neonPlane(`gc_fil_${lz}`, (g, cw, ch) => {
+      g.fillStyle = '#d6cfc2'; g.fillRect(0, 0, cw, ch);
+      g.strokeStyle = '#5c5346'; g.lineWidth = 6;
+      for (let r = 24; r < cw; r += 48) for (let y = 24; y < ch; y += 48) { g.beginPath(); g.arc(r, y, 20, 0, 6.28); g.stroke(); }
+    }, 5.2, 4.2, -50.15, 8.2, lz, Math.PI / 2, 256, 256, false));
+    glowBanner('gc_yc', 'YUM CHA', '#1f2228', '#ffffff', '#fde68a', 9.0, 1.3, -50.0, 5.7, 0, Math.PI / 2);
+    // EAST CREAM PRECAST WESTFIELD FACADE (set behind playable roof!) w/ 3D CRIMSON CURSIVE "Westfield" SCRIPT + TALL WHITE ANCHOR PYLON!
+    box(55, 0, 7.5, 13.0, 24, 0, { mat: creamM, y: 0, noCollide: true, noDeco: true });
+    glowBanner('gc_wf', 'Westfield', 'transparent', '#dc2626', '#ef4444', 18, 4.2, 51.1, 9.2, 0, -Math.PI / 2, true);
+    // Tall white Kessels/Logan Rd anchor pylon tower at (28, -28)
+    box(28, -28, 3.8, 19.5, 2.4, 0, { mat: creamM });
+    glowBanner('gc_pyw', 'Westfield', '#f8fafc', '#dc2626', '#ef4444', 3.7, 1.65, 28, 17.6, -26.72, 0, true);
+    const gcRows = [['Woolworths', '#ffffff', '#15803d', false], ['DAVID JONES', '#111827', '#ffffff', false], ['BIG W', '#1d4ed8', '#ffffff', false], ['coles', '#ffffff', '#dc2626', false], ['Kmart', '#f8fafc', '#dc2626', true], ['JB HI-FI', '#facc15', '#111827', false], ['Target', '#dc2626', '#ffffff', false]];
+    pylonBoard('gc_dir', gcRows, 3.4, 12.2, 28, 9.8, -26.72, 0);
+    pylonBoard('gc_dir', gcRows, 3.4, 12.2, 28, 9.8, -29.28, Math.PI);
+    // Tall Brisbane Bangalow Palms around the pond islands & Town Square!
+    [[-15, -14], [15, -14], [-18, 6], [18, 6], [-18, -26], [20, 18]].forEach(([x, z]) => palmTree(x, z, 9.0));
+    // Playable walk-in mall wings around Town Square
     [
-      [0, -44, 30, 12, 11, 0xf2ebdf, 0x334155, 'WESTFIELD MALL', 'z+', '#d33a2c', '#ffffff', { doors: [['z+', -7], ['z+', 7]], split: { axis: 'x', at: [0], door: true }, ladder: ['z-', 0], props: 'shelves' }],
-      [0, 44, 26, 12, 11, 0x1e293b, 0x0f172a, 'EVENT CINEMAS', 'z-', '#d33a2c', '#facc15', { doors: [['z-', -6], ['z-', 6], ['x+', 0]], split: { axis: 'x', at: [0], door: true }, ladder: ['z+', 0] }],
-      [-44, 0, 12, 26, 10, 0x233a70, 0x14234a, 'MYER', 'x+', '#1c1b21', '#ffffff', { doors: [['x+', -7], ['x+', 7]], split: { axis: 'z', at: [0], door: true }, ladder: ['x-', 0], props: 'shelves' }],
-      [44, 0, 14, 22, 10, 0xe6dccb, 0x64748b, 'DAVID JONES', 'x-', '#1c1b21', '#f2ebdf', { doors: [['x-', -6], ['x-', 6]], split: { axis: 'z', at: [0], door: true }, ladder: ['x+', 0], props: 'shelves' }],
+      [0, -44, 30, 12, 10, 0x1f2228, 0x2a6e7e, 'EVENT CINEMAS', 'z+', '#111827', '#f472b6', { doors: [['z+', -8], ['z+', 8]], split: { axis: 'x', at: [0], door: true } }],
+      [0, 44, 26, 12, 10, 0xeee8dc, 0x3a322d, 'TOWN SQUARE ENTRY', 'z-', '#dc2626', '#ffffff', { doors: [['z-', -6], ['z-', 6], ['x+', 0]], split: { axis: 'x', at: [0], door: true }, ladder: ['z+', 0] }],
+      [-44, 0, 12, 26, 10, 0xd6cfc2, 0x3a322d, 'YUM CHA TERRACE', 'x+', '#1f2228', '#ffffff', { doors: [['x+', -7], ['x+', 7]], split: { axis: 'z', at: [0], door: true }, ladder: ['x-', 0], props: 'desks' }],
+      [44, 0, 14, 22, 10, 0xeee8dc, 0xdc2626, 'WESTFIELD MALL', 'x-', '#dc2626', '#ffffff', { doors: [['x-', -6], ['x-', 6]], split: { axis: 'z', at: [0], door: true }, ladder: ['x+', 0], props: 'shelves' }],
       [-42, -40, 16, 12, 8, 0xf2913d, 0x9a4a12, 'FOOD COURT', 'z+', '#1c1b21', '#fde68a', { doors: [['z+', 0], ['x+', 2]], ladder: ['x-', 0], props: 'desks' }],
-      [42, -40, 14, 12, 8, 0xfacc15, 0x854d0e, 'JB HI-FI', 'z+', '#1c1b21', '#facc15', { doors: [['z+', 0], ['x-', 2]], ladder: ['x+', 0], props: 'shelves' }],
-      [-42, 40, 14, 14, 9, 0x38bdf8, 0x0369a1, 'TECH ZONE', 'z-', '#0f172a', '#bae6fd', { doors: [['z-', 0], ['x+', -2]], ladder: ['x-', 0] }],
+      [42, -40, 14, 12, 8, 0xfacc15, 0x854d0e, 'JB HI-FI', 'z+', '#1c1b21', '#facc15', { doors: [['z+', 0], ['x-', 2]], ladder: ['x+', 0] }],
+      [-42, 40, 14, 14, 9, 0x233a70, 0x14234a, 'MYER', 'z-', '#0f172a', '#ffffff', { doors: [['z-', 0], ['x+', -2]], ladder: ['x-', 0] }],
       [42, 40, 16, 14, 9, 0xec4899, 0x831843, 'PRICELINE ➕', 'z-', '#ec4899', '#ffffff', { doors: [['z-', -4], ['x-', 2]], ladder: ['x+', 0] }]
     ].forEach(place);
     if (zmap) {
       [
         [-74, 0, 14, 24, 6, 0x3f5fa8, 0x1e2f5a, 'BUSWAY STATION', 'x+', '#facc15', '#1c1b21', { doors: [['x+', -7], ['x+', 7]], split: { axis: 'z', at: [0], door: true }, ladder: ['x-', 0] }],
-        [74, 0, 14, 22, 6, 0x64748b, 0x334155, 'LEVEL 2 CARPARK', 'x-', '#1c1b21', '#facc15', { doors: [['x-', -6], ['x-', 6]], split: { axis: 'z', at: [0], door: true }, ladder: ['x+', 0], props: 'cargo' }],
-        [0, -74, 22, 12, 6, 0xd33a2c, 0x7f1d1d, 'TARGET PAVILION', 'z+', '#ffffff', '#d33a2c', { doors: [['z+', -5], ['z+', 5]], split: { axis: 'x', at: [0], door: true }, ladder: ['z-', 0], props: 'shelves' }],
+        [74, 0, 14, 22, 6, 0x64748b, 0x334155, 'BLUE CAR PARK', 'x-', '#1d4ed8', '#ffffff', { doors: [['x-', -6], ['x-', 6]], split: { axis: 'z', at: [0], door: true }, ladder: ['x+', 0], props: 'cargo' }],
+        [0, -74, 22, 12, 6, 0xd33a2c, 0x7f1d1d, 'TARGET PAVILION', 'z+', '#ffffff', '#d33a2c', { doors: [['z+', -5], ['z+', 5]], split: { axis: 'x', at: [0], door: true }, ladder: ['z-', 0] }],
         [0, 74, 26, 14, 6, 0x37b9a8, 0x14675d, 'KMART WING', 'z-', '#1c1b21', '#5eead4', { doors: [['z-', -7], ['z-', 7], ['x+', 0]], ladder: ['z+', 0], props: 'cargo', h: 6 }],
-        [-70, -70, 16, 12, 6, 0x93402a, 0x5a2416, 'FITNESS FIRST', 'x+', '#1c1b21', '#f2ebdf', { doors: [['x+', 0], ['z+', 0]], ladder: ['x-', 0] }],
-        [70, 70, 14, 12, 6, 0x4ade80, 0x166534, 'GARDEN TERRACE ➕', 'x-', '#14532d', '#ffffff', { doors: [['x-', 0], ['z-', 0]], ladder: ['z+', 0], props: 'shelves' }]
+        [-70, -70, 16, 12, 6, 0x15803d, 0x14532d, 'WOOLWORTHS', 'x+', '#15803d', '#ffffff', { doors: [['x+', 0], ['z+', 0]], ladder: ['x-', 0] }],
+        [70, 70, 14, 12, 6, 0x4ade80, 0x166534, 'GARDEN TERRACE ➕', 'x-', '#14532d', '#ffffff', { doors: [['x-', 0], ['z-', 0]], ladder: ['z+', 0] }]
       ].forEach(place);
     }
-    vd.lamps = [[-18, -31], [18, 31], [-31, 18], [31, -18], [-18, 31], [18, -31]];
+    vd.lamps = [[-18, -30], [18, 28], [-30, 18], [30, -18], [-18, 28], [18, -22]];
     if (zmap) vd.lamps.push([-60, -42], [60, 42], [-42, 60], [42, -60], [-60, 42], [60, -42]);
-    vd.spawns = [[-24, -22], [24, 22], [-24, 22], [24, -22], [-18, -32], [18, 32], [-8, -8], [8, 8], [-26, 0], [26, 0], [-20, 12], [20, -12], [-56, -20]];
-    vd.pickups = [[-8, -18, 'ak'], [8, 18, 'ak'], [18, 0, 'gatling'], [-18, 0, 'gatling'], [-6, -34, 'rpg'], [6, 34, 'rpg'], [-32, -6, 'smg'], [32, 6, 'smg'], [-18, -22, 'shotgun'], [18, 22, 'shotgun'], [-28, 28, 'burger'], [28, -34, 'burger'], [-8, 0, 'burger'], [-22, -30, 'sniper'], [-22, 30, 'flamer'], [20, -20, 'flamer'], [-32, 20, 'revolver'], [32, -20, 'revolver']];
+    vd.spawns = [[0, 6], [0, 14], [-22, -20], [22, 20], [-22, 20], [22, -20], [-14, 16], [14, 16], [-26, 0], [26, 0], [-20, -4], [20, -4], [-56, -20]];
+    vd.pickups = [[-8, 4, 'ak'], [8, 4, 'ak'], [22, 0, 'gatling'], [-22, 0, 'gatling'], [-6, -24, 'rpg'], [6, 30, 'rpg'], [-32, -6, 'smg'], [32, 6, 'smg'], [-18, -20, 'shotgun'], [18, 20, 'shotgun'], [-28, 28, 'burger'], [28, -34, 'burger'], [0, 0, 'burger'], [-22, -30, 'sniper'], [-22, 28, 'flamer'], [22, -18, 'flamer'], [-32, 20, 'revolver'], [32, -20, 'revolver']];
     if (zmap) vd.pickups.push(
-      [-26, -4, 'knife'], [26, 10, 'machete'], [18, -8, 'bat'], [-30, 8, 'shovel'], [4, -22, 'crowbar'], [30, -8, 'axe'], [8, -8, 'katana'], [30, 48, 'sledge'], [-58, 22, 'bat'], [58, -22, 'shovel'],
-      [42, 38, 'medkit'], [-42, -38, 'medkit'], [40, -10, 'nade'], [0, 72, 'rpg'], [8, 72, 'nade'], [-4, -74, 'medkit'], [4, -72, 'sniper'], [74, -6, 'burger'], [74, 6, 'flamer'], [-70, -70, 'gatling'], [70, 70, 'medkit'], [-74, 8, 'medkit'], [-46, -30, 'nade'], [44, 24, 'medkit']
+      [-26, -4, 'knife'], [26, 10, 'machete'], [18, -2, 'bat'], [-30, 8, 'shovel'], [4, -18, 'crowbar'], [30, -8, 'axe'], [0, 12, 'katana'], [30, 48, 'sledge'], [-58, 22, 'bat'], [58, -22, 'shovel'],
+      [42, 38, 'medkit'], [-42, -38, 'medkit'], [34, -10, 'nade'], [0, 72, 'rpg'], [8, 72, 'nade'], [-4, -74, 'medkit'], [4, -72, 'sniper'], [74, -6, 'burger'], [74, 6, 'flamer'], [-70, -70, 'gatling'], [70, 70, 'medkit'], [-74, 8, 'medkit'], [-46, -30, 'nade'], [44, 24, 'medkit']
     );
     vd.zspawns = [[-82, -40], [-82, 40], [82, -40], [82, 40], [-40, -82], [40, -82], [-40, 82], [40, 82], [-82, -82], [82, 82], [82, -82], [-82, 82], [-58, -56], [58, -56], [-58, 56], [58, 56], [-84, -20], [20, 84]];
   };
 
-  // ======== BRISBANE CBD: Queen St Mall, City Hall Clock Tower, Brisbane River, Story Bridge & CityCat ferry ========
+  // ======== 4. BRISBANE CBD & RIVERFRONT (based on real Google Maps photos!) ========
+  // Real Queen Street Mall filigree entrance arch & gridded blue-green glass canopy w/ V-struts + red awning & McDonald's box,
+  // grand Neoclassical Helidon-sandstone Brisbane City Hall (Corinthian colonnade, triangular pediment, 38 m copper-spired
+  // Clock Tower + King George V statue), REAL cantilever diagonal-truss Story Bridge w/ continuous RAINBOW LEDs & shimmering
+  // rainbow river reflections, glowing 46 m WHITE WHEEL OF BRISBANE + Grand Arbour, South Bank green lawn & custom mural
+  // "BRISBANE" 3D letters, CityCat Ferry + golden riverboat, and soaring illuminated CBD glass skyscrapers!
   const buildBrisbane = () => {
     const Q = -L;
-    // Brisbane River along the -Z riverwalk + glowing Story Bridge cantilever skyline + moored CityCat ferry!
-    const water = flatPaint(700, 320, 0, Q - 160.7, FLIP_ART ? (zmap ? 0x162b4d : 0x2d6da8) : (zmap ? 0x0f1d33 : 0x245d8c), 0.05);
+    const darkChar = brisM(0x232730, 0.72), stoneM = brisM(0xdcc498, 0.8), copperM = brisM(0x2b8a78, 0.55, 0.3);
+    const whiteM = brisM(0xf1f5f9, 0.7), silverM = brisM(0xcbd5e1, 0.4, 0.5);
+    // BRISBANE RIVER along -Z waterfront
+    const water = flatPaint(760, 340, 0, Q - 170.5, zmap ? 0x0b162c : 0x1e5c94, 0.04);
     water.renderOrder = -1;
-    // Story Bridge cantilever truss silhouette spanning across the river (scenery at z = Q - 48)
-    const sbZ = Q - 48, sbSteel = FLIP_ART ? 0x3b4d6b : 0x475569;
-    const sbGlow = new THREE.MeshBasicMaterial({ color: zmap ? 0xff4d6d : 0xd33a2c, fog: false });
-    const sbTeal = new THREE.MeshBasicMaterial({ color: zmap ? 0x2dd4bf : 0x0d9488, fog: false });
-    sbGlow.userData.noFlip = sbTeal.userData.noFlip = true;
-    box(0, sbZ, 260, 2.2, 8, sbSteel, { y: 12, noCollide: true, noDeco: true }); // bridge road deck
-    [-55, 55].forEach(px => {
-      box(px, sbZ, 6, 38, 10, 0xc9bca4, { y: -2, noCollide: true, noDeco: true }); // stone river piers
-      box(px, sbZ, 3.6, 22, 8.5, sbSteel, { y: 14, noCollide: true, noDeco: true }); // steel cantilever towers
-      const gTop = new THREE.Mesh(new THREE.BoxGeometry(4.4, 1.4, 9.2), sbGlow);
-      gTop.position.set(px, 36.2, sbZ);
-      gTop.raycast = noRay;
-      scene.add(gTop);
-      // angled cantilever truss arms descending toward center & banks
-      [-1, 1].forEach(dir => {
-        for (let k = 0; k < 5; k++) {
-          const ax = px + dir * (9 + k * 9.5), ay = 33 - k * 3.8;
-          box(ax, sbZ, 9.6, 1.2, 7.6, sbSteel, { y: ay, noCollide: true, noDeco: true });
-          const gl = new THREE.Mesh(new THREE.BoxGeometry(1.0, ay - 13, 0.8), k % 2 ? sbTeal : sbGlow);
-          gl.position.set(ax, 13 + (ay - 13) / 2, sbZ + 4.1);
-          gl.raycast = noRay;
-          scene.add(gl);
-        }
-      });
+    // REAL CANTILEVER DIAGONAL-TRUSS STORY BRIDGE + CONTINUOUS RAINBOW LED ARCH & SHIMMERING WATER REFLECTIONS (real photo step_36_shot_2!)
+    const sbZ = Q - 52, sbSteel = brisM(0x64748b, 0.55, 0.38), pierM = brisM(0xcfc4b0, 0.85);
+    const rbCols = [0xff2a4b, 0xff7b00, 0xd946ef, 0x3b82f6, 0x22c55e, 0xfacc15, 0xc026d3, 0x06b6d4];
+    const rbMats = rbCols.map(c => glowM(c));
+    const sbHeight = x => {
+      const ax = Math.abs(x);
+      if (ax <= 14) return 21;
+      if (ax <= 48) { const t = (ax - 14) / 34; return 21 + 21 * Math.pow(t, 1.55); }
+      if (ax <= 96) { const t = (ax - 48) / 48; return 42 - 24 * Math.pow(t, 0.85); }
+      return 16;
+    };
+    box(0, sbZ, 240, 2.2, 8.5, 0, { mat: sbSteel, y: 12, noCollide: true, noDeco: true });
+    [-48, 48].forEach(px => {
+      box(px, sbZ, 7.5, 16, 11, 0, { mat: pierM, y: -1, noCollide: true, noDeco: true });
+      [-3.4, 3.4].forEach(oz => box(px, sbZ + oz, 2.2, 29, 2.2, 0, { mat: sbSteel, y: 13.5, noCollide: true, noDeco: true }));
+      box(px, sbZ + 4.3, 1.2, 29, 0.7, 0, { mat: rbMats[px < 0 ? 2 : 7], y: 13.5, noCollide: true, noDeco: true });
     });
-    // far bank South Bank / Kangaroo Point cliffs skyline
-    box(0, Q - 175, 700, 14, 30, 0x2a3b55, { y: -2, noCollide: true });
-    // moored Brisbane CityCat blue-and-yellow ferry beside the riverwalk
-    box(-30, Q - 14, 24, 3.2, 7.5, 0xf2ebdf, { y: 0.4, noCollide: true });
-    box(-30, Q - 14, 24.4, 1.1, 7.7, 0x1d4ed8, { y: 0.4, noCollide: true });
-    box(-30, Q - 14, 15, 2.2, 6.2, 0xfacc15, { y: 3.6, noCollide: true });
-    plane(14, 1.6, signMat('CITYCAT FERRY', '#1e3a8a', '#facc15', 14, 1.6), -30, 2.1, Q - 10.1, 0);
-    // iconic colorful 3D "BRISBANE" landmark sign along the riverwalk quay!
-    const bCols = [0xe11d48, 0xf97316, 0xeab308, 0x22c55e, 0x0ea5e9, 0x6366f1, 0xec4899, 0x14b8a6];
-    const bHex = ['#e11d48', '#f97316', '#eab308', '#22c55e', '#0ea5e9', '#6366f1', '#ec4899', '#14b8a6'];
+    const segs = 28, xMin = -112, xMax = 112, dx = (xMax - xMin) / segs;
+    for (let i = 0; i < segs; i++) {
+      const x1 = xMin + i * dx, x2 = x1 + dx, xm = (x1 + x2) / 2;
+      const y1 = sbHeight(x1), y2 = sbHeight(x2), ym = (y1 + y2) / 2;
+      const len = Math.hypot(dx, y2 - y1), ang = Math.atan2(y2 - y1, dx);
+      const colIdx = Math.floor((i / segs) * rbMats.length) % rbMats.length;
+      const rMat = rbMats[colIdx];
+      const ch = new THREE.Mesh(new THREE.BoxGeometry(len + 0.5, 1.35, 7.2), sbSteel);
+      ch.position.set(xm, ym, sbZ); ch.rotation.z = ang; ch.raycast = noRay; scene.add(ch);
+      const led = new THREE.Mesh(new THREE.BoxGeometry(len + 0.4, 0.9, 0.65), rMat);
+      led.position.set(xm, ym + 0.3, sbZ + 4.0); led.rotation.z = ang; led.raycast = noRay; scene.add(led);
+      box(xm, sbZ + 4.4, dx + 0.2, 0.7, 0.55, 0, { mat: rMat, y: 13.0, noCollide: true, noDeco: true });
+      // Diagonal Warren truss steel web strut + subtle glowing rainbow uplight accent!
+      const hStrut = Math.max(2, ym - 13.5);
+      const dLen = Math.hypot(dx, hStrut), dAng = Math.atan2(hStrut, i % 2 ? dx : -dx);
+      const dg = new THREE.Mesh(new THREE.BoxGeometry(dLen, 0.85, 0.85), sbSteel);
+      dg.position.set(xm, 13.5 + hStrut / 2, sbZ + 3.2); dg.rotation.z = dAng; dg.raycast = noRay; scene.add(dg);
+      const dgLed = new THREE.Mesh(new THREE.BoxGeometry(dLen * 0.92, 0.26, 0.2), glowM(rbCols[colIdx], 0.55));
+      dgLed.position.set(xm, 13.5 + hStrut / 2, sbZ + 3.75); dgLed.rotation.z = dAng; dgLed.raycast = noRay; scene.add(dgLed);
+      // Glowing vertical rainbow reflection band shimmering across the night river below!
+      if (zmap && i % 2 === 0) {
+        const ref = new THREE.Mesh(new THREE.PlaneGeometry(dx * 2.1, 42), glowM(rbCols[colIdx], 0.44, true));
+        ref.rotation.x = -Math.PI / 2; ref.position.set(xm, 0.22, sbZ + 26); ref.raycast = noRay; scene.add(ref);
+      }
+    }
+    // SOARING ILLUMINATED BRISBANE CBD SKYSCRAPER SKYLINE (behind river + framing CBD perimeter — real photos step_36_shot_2 & step_40_shot_3!)
+    const skyList = [
+      [-98, Q - 92, 18, 48, 16, '#131d33', '#fde68a', '#7dd3fc', 0x38bdf8, 'box'],
+      [-68, Q - 102, 20, 58, 18, '#17223a', '#fef08a', '#bae6fd', 0xfacc15, 'slant'], // 1 William St slanted spire!
+      [-28, Q - 98, 16, 66, 16, '#0f213d', '#bae6fd', '#fde68a', 0x38bdf8, 'cyl'],   // 300 George St / Brisbane Skytower cylinder!
+      [6, Q - 108, 22, 54, 18, '#1a2438', '#fde68a', '#93c5fd', 0xf43f5e, 'box'],
+      [38, Q - 96, 18, 46, 16, '#1c2638', '#fef08a', '#67e8f9', 0x2dd4bf, 'box'],
+      [84, Q - 95, 20, 52, 18, '#141e33', '#fde68a', '#a5b4fc', 0xc084fc, 'box'],
+      // Flanking CBD towers towering behind Queen Street Mall canyon!
+      [-98, -28, 22, 46, 22, '#222b3c', '#fde68a', '#93c5fd', 0x38bdf8, 'box'],
+      [-98, 32, 24, 52, 24, '#1b2434', '#fef08a', '#bae6fd', 0xfacc15, 'box'],
+      [98, -22, 22, 56, 22, '#132038', '#bae6fd', '#fde68a', 0x2dd4bf, 'cyl'],
+      [98, 38, 22, 44, 22, '#242c3c', '#fde68a', '#e2e8f0', 0xf43f5e, 'box'],
+      [-36, L + 34, 24, 50, 22, '#172238', '#fde68a', '#93c5fd', 0x38bdf8, 'box'],
+      [36, L + 36, 24, 58, 22, '#1c2536', '#fef08a', '#7dd3fc', 0xfacc15, 'slant']
+    ];
+    skyList.forEach(s => litTower(...s));
+    // THE WHEEL OF BRISBANE (glowing 44 m white Ferris wheel at South Bank waterfront, x = 56, z = Q - 22 — real photo step_40_shot_1!)
+    const wx = 56, wz = Q - 22, wy = 24, wr = 18.5;
+    const wRimM = glowM(zmap ? 0xf8fafc : 0xffffff);
+    const wRim1 = new THREE.Mesh(new THREE.TorusGeometry(wr, 0.55, 8, 28), wRimM);
+    wRim1.position.set(wx, wy, wz); wRim1.raycast = noRay; scene.add(wRim1);
+    const wRim2 = new THREE.Mesh(new THREE.TorusGeometry(wr - 1.5, 0.35, 6, 28), wRimM);
+    wRim2.position.set(wx, wy, wz); wRim2.raycast = noRay; scene.add(wRim2);
+    [-1, 1].forEach(sd => {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.75, 26, 8), whiteM);
+      leg.position.set(wx + sd * 6.5, 12, wz); leg.rotation.z = sd * 0.28; leg.raycast = noRay; scene.add(leg);
+    });
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(2.3, 2.3, 2.2, 12), darkChar);
+    hub.rotation.x = Math.PI / 2; hub.position.set(wx, wy, wz); hub.raycast = noRay; scene.add(hub);
+    box(wx, wz + 1.15, 3.6, 1.3, 0.35, 0, { mat: glowM(0xe11d48), y: wy - 0.65, noCollide: true, noDeco: true });
+    const gonGeo = new THREE.BoxGeometry(1.7, 1.9, 1.4), gonM = brisM(0x1e293b, 0.4, 0.3);
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
+      const spk = new THREE.Mesh(new THREE.BoxGeometry(0.18, wr * 2, 0.18), wRimM);
+      spk.position.set(wx, wy, wz); spk.rotation.z = a; spk.raycast = noRay; scene.add(spk);
+      const gn = new THREE.Mesh(gonGeo, gonM);
+      gn.position.set(wx + Math.cos(a) * wr, wy + Math.sin(a) * wr, wz); gn.raycast = noRay; scene.add(gn);
+    }
+    // Warmly lit golden double-deck Kookaburra riverboat cruising under Story Bridge + moored blue/yellow CityCat Ferry!
+    box(10, Q - 28, 18, 3.8, 6.2, 0, { mat: glowM(0xfde68a), y: 0.6, noCollide: true, noDeco: true });
+    box(10, Q - 28, 18.6, 1.1, 6.6, 0, { mat: brisM(0x78350f), y: 0.2, noCollide: true, noDeco: true });
+    box(-34, Q - 13, 24, 3.2, 7.5, 0, { mat: whiteM, y: 0.4, noCollide: true, noDeco: true });
+    box(-34, Q - 13, 24.4, 1.1, 7.7, 0, { mat: brisM(0x1d4ed8), y: 0.4, noCollide: true, noDeco: true });
+    box(-34, Q - 13, 15, 2.1, 6.2, 0, { mat: brisM(0xfacc15), y: 3.6, noCollide: true, noDeco: true });
+    glowBanner('br_cat', 'CITYCAT FERRY', '#1e3a8a', '#facc15', '#38bdf8', 14, 1.5, -34, 2.0, Q - 9.1, 0);
+    // SOUTH BANK MANICURED GREEN LAWN + ICONIC 3D PATTERNED MURAL "BRISBANE" SIGN (real photo step_40_shot_3!)
+    flatPaint(32, 9.5, 0, Q + 5.2, 0x2f8540, 0.032);
+    const bThemes = [
+      ['#ec4899', '#f472b6', '#be185d'], ['#1e1b4b', '#f43f5e', '#fbbf24'], ['#facc15', '#f97316', '#dc2626'], ['#fb7185', '#f97316', '#fef08a'],
+      ['#0ea5e9', '#22c55e', '#bae6fd'], ['#f8fafc', '#0284c7', '#1e293b'], ['#db2777', '#f472b6', '#ffffff'], ['#7c3aed', '#a3e635', '#ffffff']
+    ];
     'BRISBANE'.split('').forEach((ch, idx) => {
-      const lx = -10.5 + idx * 3.0;
-      box(lx, Q + 3.2, 2.2, 3.4, 0.9, bCols[idx]);
-      const lm = signMat(ch, bHex[idx], '#ffffff', 2.1, 3.2);
-      lm.fog = false;
-      plane(2.1, 3.2, lm, lx, 1.8, Q + 3.72, 0);
+      const lx = -11.2 + idx * 3.2;
+      box(lx, Q + 3.6, 2.5, 3.7, 0.85, 0, { mat: darkChar });
+      const [c1, c2, c3] = bThemes[idx];
+      neonPlane(`br_let_${idx}`, (g, cw, chh) => {
+        const gr = g.createLinearGradient(0, 0, cw, chh);
+        gr.addColorStop(0, c1); gr.addColorStop(0.55, c2); gr.addColorStop(1, c3);
+        g.fillStyle = gr; g.fillRect(0, 0, cw, chh);
+        g.fillStyle = 'rgba(255,255,255,0.22)';
+        for (let k = 0; k < 5; k++) g.fillRect(k * 52, (k % 2) * 30, 26, chh * 0.45);
+        g.fillStyle = '#ffffff'; g.strokeStyle = '#111827'; g.lineWidth = 14;
+        g.font = '900 200px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+        g.strokeText(ch, cw / 2, chh / 2 + 8); g.fillText(ch, cw / 2, chh / 2 + 8);
+      }, 2.4, 3.6, lx, 1.9, Q + 4.08, 0, 256, 384);
     });
-    flatPaint(2 * L - 2, 0.5, 0, Q + 1.5, FLIP.mustard, 0.03);
-    // Queen Street Mall pedestrian promenade + overhead Brisbane shade sails
-    const mallC = FLIP_ART ? (zmap ? 0x706c68 : 0xe4dcd0) : (zmap ? 0x5c5854 : 0xd5cdc0);
-    flatPaint(22, 82, 0, 8, mallC, 0.024);
-    flatPaint(76, 12, 0, 0, mallC, 0.025);
-    const sailM = new THREE.MeshBasicMaterial({ color: zmap ? 0x2dd4bf : 0xf2ebdf, transparent: true, opacity: zmap ? 0.55 : 0.82, side: THREE.DoubleSide });
-    sailM.userData.noFlip = true;
-    [-16, 0, 16].forEach(sz => {
-      [-9, 9].forEach(sx => box(sx, sz, 0.45, 7.6, 0.45, 0x334155));
-      const sail = new THREE.Mesh(new THREE.PlaneGeometry(17.5, 7.5), sailM);
-      sail.rotation.set(-Math.PI / 2, 0, 0.12);
-      sail.position.set(0, 7.8, sz);
-      sail.raycast = noRay;
-      scene.add(sail);
-    });
-    // cafe kiosks & sandstone planters along Queen St Mall
-    const plM = surf('block', 0xd9c49a);
-    [[-13, -10], [13, 10], [-13, 12], [13, -10]].forEach(([x, z]) => box(x, z, 3.6, 1.1, 2.2, 0, { mat: plM }));
-    // Brisbane City Hall Clock Tower landmark overlooking King George Square!
-    const tx = 29, tz = -29;
-    box(tx, tz, 6.2, 26, 6.2, 0, { mat: surf('block', 0xdcc8a0) });
-    box(tx, tz, 6.8, 0.7, 6.8, 0, { mat: copingMat, y: 26, noCollide: true });
-    const dome = new THREE.Mesh(new THREE.ConeGeometry(4.2, 7.5, 8), new THREE.MeshStandardMaterial({ color: FLIP_ART ? 0x2dd4bf : 0x2f7a6c, roughness: 0.6 }));
-    dome.position.set(tx, 30.2, tz);
-    scene.add(dome);
-    const clkM = new THREE.MeshBasicMaterial({ map: cachedTex('brisbane_clock', () => {
-      const c = document.createElement('canvas'); c.width = c.height = 128;
-      const g = c.getContext('2d'); g.fillStyle = '#f2ebdf'; g.beginPath(); g.arc(64, 64, 60, 0, 6.28); g.fill();
-      g.lineWidth = 6; g.strokeStyle = '#1c1b21'; g.stroke();
-      g.lineWidth = 4;
-      for (let i = 0; i < 12; i++) { const an = i * Math.PI / 6; g.beginPath(); g.moveTo(64 + Math.sin(an) * 46, 64 - Math.cos(an) * 46); g.lineTo(64 + Math.sin(an) * 54, 64 - Math.cos(an) * 54); g.stroke(); }
-      g.lineWidth = 6; g.beginPath(); g.moveTo(64, 64); g.lineTo(64, 24); g.stroke();
-      g.beginPath(); g.moveTo(64, 64); g.lineTo(94, 72); g.stroke();
+    // GRAND NEOCLASSICAL BRISBANE CITY HALL & CLOCK TOWER on East flank (set behind playable roof so roof stays open-air! real photo step_24_shot_1!)
+    const chX = 56, chZ = -20;
+    box(chX, chZ, 9.5, 16.5, 24, 0, { mat: stoneM, y: 0, noCollide: true, noDeco: true }); // upper sandstone civic palace
+    box(chX - 4.9, chZ, 0.6, 0.8, 24.6, 0, { mat: brisM(0xc6ad80, 0.78), y: 16.2, noCollide: true, noDeco: true }); // neoclassical cornice
+    // 6 tall fluted Corinthian sandstone columns + glowing warm arched civic windows along west portico!
+    for (let i = -2.5; i <= 2.5; i += 1) {
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.52, 11.4, 8), stoneM);
+      col.position.set(chX - 5.3, 10.6, chZ + i * 3.5); col.raycast = noRay; scene.add(col);
+      if (i < 2.5) box(chX - 4.82, chZ + (i + 0.5) * 3.5, 0.16, 4.2, 1.65, 0, { mat: glowM(0xfde68a, 0.85), y: 8.8, noCollide: true, noDeco: true });
+    }
+    // Crisp triangular neoclassical pediment prism above the Corinthian colonnade!
+    const pedShape = new THREE.Shape();
+    pedShape.moveTo(-10.5, 0); pedShape.lineTo(10.5, 0); pedShape.lineTo(0, 4.2); pedShape.closePath();
+    const pedGeo = new THREE.ExtrudeGeometry(pedShape, { depth: 1.4, bevelEnabled: false });
+    const ped = new THREE.Mesh(pedGeo, stoneM);
+    ped.rotation.y = -Math.PI / 2; ped.position.set(chX - 4.4, 16.8, chZ); ped.raycast = noRay; scene.add(ped);
+    // Soaring 54 m square Helidon sandstone Clock Tower + 4 glowing white Roman-numeral clock faces + copper pyramid spire + red beacon!
+    box(chX, chZ, 6.8, 24.5, 6.8, 0, { mat: stoneM, y: 16.2, noCollide: true, noDeco: true });
+    box(chX, chZ, 5.6, 5.8, 5.6, 0, { mat: brisM(0xb89d6d, 0.75), y: 40.6, noCollide: true, noDeco: true }); // arched belfry stage
+    box(chX - 2.86, chZ, 0.14, 3.2, 2.2, 0, { mat: glowM(0xfef08a, 0.9), y: 41.8, noCollide: true, noDeco: true }); // glowing belfry arch
+    const spire = new THREE.Mesh(new THREE.ConeGeometry(4.4, 9.2, 4), copperM);
+    spire.position.set(chX, 50.8, chZ); spire.rotation.y = Math.PI / 4; spire.raycast = noRay; scene.add(spire);
+    box(chX, chZ, 0.7, 0.7, 0.7, 0, { mat: glowM(0xff2244), y: 55.6, noCollide: true, noDeco: true });
+    const clkTex = cachedTex('brisbane_clock_v2', () => {
+      const c = document.createElement('canvas'); c.width = c.height = 256;
+      const g = c.getContext('2d'); g.fillStyle = '#ffffff'; g.beginPath(); g.arc(128, 128, 120, 0, 6.28); g.fill();
+      g.lineWidth = 12; g.strokeStyle = '#1c1b21'; g.stroke();
+      g.lineWidth = 7;
+      for (let i = 0; i < 12; i++) { const an = i * Math.PI / 6; g.beginPath(); g.moveTo(128 + Math.sin(an) * 90, 128 - Math.cos(an) * 90); g.lineTo(128 + Math.sin(an) * 108, 128 - Math.cos(an) * 108); g.stroke(); }
+      g.lineWidth = 11; g.beginPath(); g.moveTo(128, 128); g.lineTo(128, 46); g.stroke();
+      g.beginPath(); g.moveTo(128, 128); g.lineTo(188, 146); g.stroke();
       return srgbTex(new THREE.CanvasTexture(c));
-    }), transparent: true });
-    clkM.userData.noFlip = true;
-    [['z+', 0, 3.16], ['z-', 0, -3.16], ['x+', 3.16, 0], ['x-', -3.16, 0]].forEach(([f, ox, oz]) => {
-      const m = plane(3.8, 3.8, clkM, tx + ox, 22.5, tz + oz, ROT[f]);
-      m.raycast = noRay;
     });
-    // walk-in Brisbane CBD landmarks & glass skyscraper facades
+    const clkM = new THREE.MeshBasicMaterial({ map: clkTex, fog: false, transparent: true }); clkM.userData.noFlip = true;
+    [['z+', 0, 3.48], ['z-', 0, -3.48], ['x+', 3.48, 0], ['x-', -3.48, 0]].forEach(([f, ox, oz]) => {
+      plane(4.8, 4.8, clkM, chX + ox, 35.8, chZ + oz, ROT[f]).raycast = noRay;
+    });
+    // King George V dark-bronze equestrian statue on stepped matte-black plinth + Royal Palms in King George Square!
+    const statueM = brisM(0x4b4236, 0.45, 0.5);
+    box(25.5, -20, 2.4, 2.3, 3.2, 0, { mat: darkChar });
+    box(25.5, -20, 0.9, 1.0, 2.1, 0, { mat: statueM, y: 2.9, noCollide: true, noDeco: true }); // horse torso
+    box(25.5, -19.2, 0.45, 1.0, 0.55, 0, { mat: statueM, y: 3.7, noCollide: true, noDeco: true }); // horse neck/head
+    box(25.5, -20.1, 0.55, 1.15, 0.55, 0, { mat: statueM, y: 3.85, noCollide: true, noDeco: true }); // King George V rider
+    [[31, -28], [31, -12], [-20, -24], [20, 20]].forEach(([x, z]) => palmTree(x, z, 8.6));
+    // QUEEN STREET MALL: charcoal granite promenade + iconic FILIGREE ENTRANCE ARCH + GRIDDED BLUE-GREEN GLASS CANOPY (real photo step_18_shot_2!)
+    flatPaint(22, 86, 0, 6, zmap ? 0x454a54 : 0x707682, 0.025);
+    flatPaint(76, 12, 0, 0, zmap ? 0x4c515c : 0x7c828e, 0.024);
+    // Semicircular white/silver lattice filigree "Queen Street Mall" arch cleanly forward at z = -20 (unobstructed!)
+    [-6, 6].forEach(ax => box(ax, -20, 0.9, 5.2, 0.9, 0, { mat: silverM }));
+    const archRing = new THREE.Mesh(new THREE.TorusGeometry(6.0, 0.55, 7, 20, Math.PI), silverM);
+    archRing.position.set(0, 5.1, -20); archRing.raycast = noRay; scene.add(archRing);
+    glowBanner('br_qsm', 'Queen Street Mall', '#ede2cf', '#111827', '#ffffff', 8.2, 1.35, 0, 11.4, -19.3, 0, true);
+    // Suspended GRIDDED blue-green tinted glass canopy (behind the arch: sz = -4, 8, 20) w/ crisp steel mullions & V-struts!
+    const qGridTex = cachedTex('br_qsm_glass_grid', () => {
+      const c = document.createElement('canvas'); c.width = 512; c.height = 512;
+      const g = c.getContext('2d');
+      g.fillStyle = zmap ? 'rgba(34, 156, 152, 0.42)' : 'rgba(94, 234, 212, 0.46)'; g.fillRect(0, 0, 512, 512);
+      g.strokeStyle = 'rgba(203, 213, 225, 0.85)'; g.lineWidth = 8;
+      for (let i = 0; i <= 512; i += 64) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i, 512); g.stroke(); g.beginPath(); g.moveTo(0, i); g.lineTo(512, i); g.stroke(); }
+      return srgbTex(new THREE.CanvasTexture(c));
+    });
+    const qGlassM = new THREE.MeshBasicMaterial({ map: qGridTex, transparent: true, fog: false, side: THREE.DoubleSide });
+    qGlassM.userData.noFlip = true; qGlassM.userData.noInk = true;
+    [-4, 8, 20].forEach(sz => {
+      [-9, 9].forEach(sx => {
+        box(sx, sz, 0.42, 8.2, 0.42, 0, { mat: silverM });
+        const st = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 4.8, 6), silverM);
+        st.position.set(sx * 0.72, 7.6, sz); st.rotation.z = sx < 0 ? -0.52 : 0.52; st.raycast = noRay; scene.add(st);
+      });
+      box(0, sz, 18, 0.3, 0.35, 0, { mat: darkChar, y: 9.1, noCollide: true, noDeco: true });
+      const gp = new THREE.Mesh(new THREE.PlaneGeometry(16.5, 11.4), qGlassM);
+      gp.rotation.x = -Math.PI / 2; gp.position.set(0, 9.3, sz); gp.raycast = noRay; scene.add(gp);
+    });
+    // Authentic Queen Street Mall flanking icons: red awning (left), cantilevered yellow McDonald's glass box & detailed hot-pink Telstra payphone (right!)
+    box(-14, 4, 3.2, 0.45, 12, 0, { mat: brisM(0xdc2626, 0.5), y: 3.8, noCollide: true, noDeco: true });
+    glowBanner('br_mcd', 'M', '#111827', '#facc15', '#eab308', 3.4, 2.8, 15.6, 6.2, 8, -Math.PI / 2);
+    box(13.2, -4, 1.15, 2.5, 1.15, 0, { mat: brisM(0xec4899, 0.45) }); // iconic hot-pink Telstra payphone booth!
+    box(13.2, -3.4, 0.85, 1.65, 0.08, 0, { mat: glowM(0xe0f2fe, 0.72), y: 0.45, noCollide: true, noDeco: true });
+    glowBanner('br_tel', 'TELSTRA', '#db2777', '#ffffff', '#f472b6', 1.1, 0.32, 13.2, 2.25, -3.4, 0);
+    // Playable walk-in Brisbane CBD landmarks
     [
-      [-42, -32, 16, 14, 15, 0x233a70, 0x14234a, 'EAGLE ST PIER', 'x+', '#2dd4bf', '#0f172a', { doors: [['x+', 0], ['z+', 2]], ladder: ['x-', 0] }],
-      [44, -22, 14, 14, 14, 0xdcc8a0, 0x8a5a3a, 'CITY HALL', 'x-', '#1c1b21', '#fde68a', { doors: [['x-', 0], ['z+', -2]], ladder: ['x+', 0] }],
-      [-44, 4, 14, 24, 13, 0x3f5fa8, 0x1e2f5a, 'QUEENSPLAZA', 'x+', '#f2ebdf', '#1e3a8a', { doors: [['x+', -6], ['x+', 6]], split: { axis: 'z', at: [0], door: true }, ladder: ['x-', 0], props: 'shelves' }],
-      [44, 8, 14, 24, 13, 0xd33a2c, 0x7f1d1d, 'MYER CENTRE', 'x-', '#facc15', '#1c1b21', { doors: [['x-', -6], ['x-', 6]], split: { axis: 'z', at: [0], door: true }, ladder: ['x+', 0], props: 'shelves' }],
-      [0, 44, 28, 12, 12, 0x93402a, 0x5a2416, 'TREASURY CASINO', 'z-', '#fde68a', '#7f1d1d', { doors: [['z-', -7], ['z-', 7], ['x+', 0]], split: { axis: 'x', at: [0], door: true }, ladder: ['z+', 0] }],
+      [-42, -32, 16, 14, 14, 0x233a70, 0x14234a, 'EAGLE ST PIER', 'x+', '#2dd4bf', '#0f172a', { doors: [['x+', 0], ['z+', 2]], ladder: ['x-', 0] }],
+      [44, -20, 14, 22, 14, 0xdcc498, 0x2b8a78, 'BRISBANE CITY HALL', 'x-', '#1c1b21', '#fde68a', { doors: [['x-', -6], ['x-', 6]], split: { axis: 'z', at: [0], door: true }, ladder: ['x+', 0] }],
+      [-44, 6, 14, 24, 13, 0xf2ece1, 0xdc2626, 'QUEENSPLAZA', 'x+', '#dc2626', '#ffffff', { doors: [['x+', -6], ['x+', 6]], split: { axis: 'z', at: [0], door: true }, ladder: ['x-', 0], props: 'shelves' }],
+      [44, 12, 14, 22, 13, 0x232730, 0xfacc15, 'MYER CENTRE', 'x-', '#facc15', '#1c1b21', { doors: [['x-', -6], ['x-', 6]], split: { axis: 'z', at: [0], door: true }, ladder: ['x+', 0], props: 'shelves' }],
+      [0, 44, 28, 12, 12, 0xc9a87a, 0x7c5a32, 'TREASURY CASINO', 'z-', '#fde68a', '#7f1d1d', { doors: [['z-', -7], ['z-', 7], ['x+', 0]], split: { axis: 'x', at: [0], door: true }, ladder: ['z+', 0] }],
       [-42, 42, 16, 14, 11, 0x37b9a8, 0x14675d, 'WINTERGARDEN', 'z-', '#0f172a', '#5eead4', { doors: [['z-', 0], ['x+', -2]], ladder: ['x-', 0], props: 'desks' }],
       [42, 42, 16, 14, 10, 0x4ade80, 0x166534, 'CBD CHEMIST ➕', 'z-', '#14532d', '#ffffff', { doors: [['z-', -3], ['x-', 2]], ladder: ['x+', 0] }]
     ].forEach(place);
     if (zmap) {
       [
         [-74, -22, 14, 22, 6, 0x38bdf8, 0x0369a1, 'SOUTH BANK FERRY', 'x+', '#0f172a', '#bae6fd', { doors: [['x+', -6], ['x+', 6]], split: { axis: 'z', at: [0], door: true }, ladder: ['x-', 0] }],
-        [74, -22, 14, 22, 6, 0xe4bd2c, 0x8a6a10, 'RIVERWALK BAR', 'x-', '#1c1b21', '#fde68a', { doors: [['x-', -6], ['x-', 6]], split: { axis: 'z', at: [0], door: true }, ladder: ['x+', 0], props: 'desks' }],
+        [74, -22, 14, 22, 6, 0xe4bd2c, 0x8a6a10, 'HOWARD SMITH WHARVES', 'x-', '#1c1b21', '#fde68a', { doors: [['x-', -6], ['x-', 6]], split: { axis: 'z', at: [0], door: true }, ladder: ['x+', 0], props: 'desks' }],
         [-74, 34, 14, 22, 6, 0x64748b, 0x334155, 'CENTRAL STATION', 'x+', '#facc15', '#1c1b21', { doors: [['x+', -6], ['x+', 6]], split: { axis: 'z', at: [0], door: true }, ladder: ['x-', 0], props: 'cargo' }],
-        [74, 34, 14, 22, 6, 0x8b5cf6, 0x4c1d95, 'ANZAC ARCADE', 'x-', '#1c1b21', '#f0abfc', { doors: [['x-', -6], ['x-', 6]], split: { axis: 'z', at: [0], door: true }, ladder: ['x+', 0] }],
+        [74, 34, 14, 22, 6, 0x8b5cf6, 0x4c1d95, 'QUEENS WHARF', 'x-', '#1c1b21', '#f0abfc', { doors: [['x-', -6], ['x-', 6]], split: { axis: 'z', at: [0], door: true }, ladder: ['x+', 0] }],
         [0, 74, 28, 14, 6, 0x233a70, 0x14234a, 'ALBERT ST MALL', 'z-', '#f2ebdf', '#233a70', { doors: [['z-', -7], ['z-', 7], ['x+', 0]], ladder: ['z+', 0], props: 'shelves', h: 6 }],
         [-42, 72, 14, 12, 6, 0x4ade80, 0x166534, 'BOTANIC KIOSK', 'z-', '#14532d', '#bbf7d0', { doors: [['z-', 0]], ladder: ['x-', 0] }]
       ].forEach(place);
     }
-    vd.lamps = [[-16, -24], [16, 24], [-24, 16], [24, -16], [-16, 26], [16, -26], [-18, -56], [18, -56]];
+    vd.lamps = [[-16, -24], [16, 24], [-24, 16], [24, -10], [-16, 26], [16, -26], [-20, -56], [20, -56]];
     if (zmap) vd.lamps.push([-60, -44], [60, -44], [-58, 62], [58, 62], [20, 60], [-30, -68], [30, -68]);
-    vd.spawns = [[0, 0], [-24, -18], [24, 18], [-24, 18], [24, -18], [-18, -36], [18, 32], [-6, -24], [6, 24], [-28, 4], [28, 4], [-56, 8], [56, 8]];
-    vd.pickups = [[-8, -14, 'ak'], [8, 14, 'ak'], [18, 0, 'gatling'], [-18, 0, 'gatling'], [-10, -40, 'rpg'], [10, 32, 'rpg'], [-28, -4, 'smg'], [28, 4, 'smg'], [-18, -22, 'shotgun'], [18, 22, 'shotgun'], [-28, 28, 'burger'], [28, -36, 'burger'], [0, -28, 'burger'], [-20, -34, 'sniper'], [-22, 28, 'flamer'], [22, -18, 'flamer'], [-30, 18, 'revolver'], [30, -18, 'revolver']];
+    vd.spawns = [[0, 0], [-24, -16], [24, 18], [-24, 18], [24, -12], [-18, -36], [18, 32], [-4, -24], [4, 24], [-28, 4], [28, 4], [-56, 8], [56, 8]];
+    vd.pickups = [[-4, -12, 'ak'], [4, 12, 'ak'], [20, 0, 'gatling'], [-20, 0, 'gatling'], [-10, -40, 'rpg'], [10, 32, 'rpg'], [-28, -4, 'smg'], [28, 4, 'smg'], [-18, -22, 'shotgun'], [18, 22, 'shotgun'], [-28, 28, 'burger'], [26, -34, 'burger'], [0, -28, 'burger'], [-20, -34, 'sniper'], [-22, 28, 'flamer'], [22, -16, 'flamer'], [-30, 18, 'revolver'], [30, -16, 'revolver']];
     if (zmap) vd.pickups.push(
-      [-24, -6, 'knife'], [24, 10, 'machete'], [16, -8, 'bat'], [-30, 12, 'shovel'], [4, -22, 'crowbar'], [30, -4, 'axe'], [0, -12, 'katana'], [28, 48, 'sledge'], [-58, 18, 'bat'], [58, -10, 'shovel'],
-      [42, 40, 'medkit'], [-42, -32, 'medkit'], [40, -6, 'nade'], [0, 72, 'rpg'], [8, 72, 'nade'], [-74, -20, 'sniper'], [-74, 34, 'gatling'], [74, 34, 'revolver'], [74, -22, 'burger'], [-42, 72, 'medkit'], [0, -62, 'medkit'], [-46, -42, 'nade'], [44, 24, 'medkit'], [-44, 4, 'flamer']
+      [-24, -6, 'knife'], [24, 10, 'machete'], [16, -10, 'bat'], [-30, 12, 'shovel'], [4, -22, 'crowbar'], [30, -4, 'axe'], [0, -10, 'katana'], [28, 48, 'sledge'], [-58, 18, 'bat'], [58, -10, 'shovel'],
+      [42, 40, 'medkit'], [-42, -32, 'medkit'], [34, -6, 'nade'], [0, 72, 'rpg'], [8, 72, 'nade'], [-74, -20, 'sniper'], [-74, 34, 'gatling'], [74, 34, 'revolver'], [74, -22, 'burger'], [-42, 72, 'medkit'], [0, -62, 'medkit'], [-46, -42, 'nade'], [44, 26, 'medkit'], [-44, 6, 'flamer']
     );
     vd.zspawns = [[-82, -46], [-82, 8], [-82, 62], [82, -46], [82, 8], [82, 62], [-60, -78], [60, -78], [0, -78], [-82, -80], [82, 82], [82, -80], [-82, 82], [-58, 82], [58, 82], [30, 82], [-58, -50], [58, -50]];
   };
@@ -9060,8 +9530,8 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       me.vel.set(0, 0, 0);
       me.yaw = Math.atan2(x, z); // face the centre
       if (zombie && map.venue && map.venue !== 'town') {
-        if (map.venue === 'marketsq' || map.venue === 'brisbane') me.yaw = 0; // face -Z toward Paifang Archway / Brisbane River & Story Bridge
-        else me.yaw += Math.PI; // central landmark (fountain, forklift, boba kiosk): face out into the open
+        if (['sunnybank', 'marketsq', 'gardencity', 'brisbane'].includes(map.venue)) me.yaw = 0; // face -Z toward real Brisbane hero landmarks
+        else me.yaw += Math.PI; // central landmark (fountain, forklift): face out into the open
       }
       me.pitch = 0;
       me.hp = 100;
