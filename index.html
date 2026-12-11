@@ -11813,8 +11813,8 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           else showTip('diamond', '💎 DIAMOND HANDS shrug off body shots · aim for the HEAD (or blow them up)');
         }
       }
-      // ARMORY (2026-12-01 owner: "more powerful weapons"): your guns hit 15 % harder in zombie mode, +7 % per wave
-      if (src && src.isMe) dmg *= armoryMul();
+      // ARMORY (2026-12-01 owner: "more powerful weapons"): your guns hit 15 % harder in zombie mode, +7 % per wave (+30% during HVT Overcharge!)
+      if (src && src.isMe) dmg *= armoryMul() * (world.hvtBoostT > 0 ? 1.3 : 1);
       if (burn) {
         zz.burnT = 2.5;
         zz.burnBy = src ? { id: src.id, name: src.name } : null;
@@ -11843,6 +11843,14 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       multi.n = now - multi.t < 1600 ? multi.n + 1 : 1;
       multi.t = now;
       me.maxStreak = Math.max(me.maxStreak || 0, multi.n);
+      if (!IS_TOUCH) {
+        me.combo = (me.combo || 0) + 1;
+        me.comboT = 4.0;
+        if (me.combo >= 2) {
+          if (me.grenades < NADE_MAX) me.nadeCd = Math.min(NADE_CD, (me.nadeCd || 0) + 0.45);
+          if (me.dynCd > 0) me.dynCd = Math.max(0, me.dynCd - 0.6);
+        }
+      }
       if (multi.n === 4 || multi.n === 8 || multi.n === 12) {
         announceNow(multi.n === 4 ? '🧟 ZOMBIE SHREDDER' : multi.n === 8 ? '🔥 HORDE BREAKER' : '💀 APOCALYPSE NOW', '#a3e635');
         if (clipRef.current) clipRef.current.highlight(multi.n === 4 ? 'ZOMBIE SHREDDER' : 'HORDE BREAKER');
@@ -11892,6 +11900,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       if (kid !== 'delta' && !zz.def.boss) zd.teamKills += 1;
       const pos = zz.pos.clone();
       toCorpse(zz, head, gib || zz.def.pop || zz.def.bomb);
+      if (zz.isHvt && typeof onHvtSlain === 'function') onHvtSlain(pos);
       if (zz.def.pop) bloaterPop(pos, true);
       if (zz.def.bomb) { zd.bombers = Math.max(0, (zd.bombers || 0) - 1); bomberBoom(pos, true); }
       if (zz.def.pyro) { zd.pyros = Math.max(0, (zd.pyros || 0) - 1); pyroBurst(pos, true); }
@@ -12235,7 +12244,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     };
 
     // ---- squad chatter: speech bubbles, radio blips and (optional) voices ----
-    const CALLS = { reload: 'RELOADING!', help: 'HELP ME!', horde: 'HORDE INCOMING!', nade: 'FIRE IN THE HOLE!', med: 'CATCH — MEDKIT!', revive: 'I GOT YOU!', thanks: 'THANKS!', boss: 'RUG LORD! FOCUS FIRE!', brute: 'BIG ONE COMING!', bloater: 'BLOATER! SHOOT IT FROM RANGE!', spitter: 'SPITTER! WATCH THE ACID!', hurt: "I'M HURT BAD!", onme: 'ON ME! STICK TOGETHER!', clear: 'CLEAR!', barrel: 'SHOOT THE BARREL!', medrun: 'GETTING A MEDKIT!', cover: "I'LL COVER YOU!", gotkit: 'GOT A KIT · HOLD ON!', gotgun: 'GOT A BIG GUN!', rocket: 'ROCKET OUT!', gold: "GOLDEN AK · LET'S GO!", screamer: 'SCREAMER! SHUT IT UP!', bomber: 'BOMBER! DROP IT BEFORE IT REACHES US!' };
+    const CALLS = { reload: 'RELOADING!', help: 'HELP ME!', horde: 'HORDE INCOMING!', nade: 'FIRE IN THE HOLE!', med: 'CATCH — MEDKIT!', revive: 'I GOT YOU!', thanks: 'THANKS!', boss: 'RUG LORD! FOCUS FIRE!', brute: 'BIG ONE COMING!', bloater: 'BLOATER! SHOOT IT FROM RANGE!', spitter: 'SPITTER! WATCH THE ACID!', hurt: "I'M HURT BAD!", onme: 'ON ME! STICK TOGETHER!', clear: 'CLEAR!', barrel: 'SHOOT THE BARREL!', medrun: 'GETTING A MEDKIT!', cover: "I'LL COVER YOU!", gotkit: 'GOT A KIT · HOLD ON!', gotgun: 'GOT A BIG GUN!', rocket: 'ROCKET OUT!', gold: "GOLDEN AK · LET'S GO!", screamer: 'SCREAMER! SHUT IT UP!', bomber: 'BOMBER! DROP IT BEFORE IT REACHES US!', ping: 'ROGER THAT · ON YOUR PING!' };
     const CALL_IDS = Object.keys(CALLS);
     let lastVoiceAt = 0;
     const showBubble = (f, text) => {
@@ -12327,18 +12336,140 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       else send({ t: 'heal', id: myId, to: f.id, a: amt, fn });
     };
 
-    // ---- grenades + medkits you throw ----
+    // ---- grenades + medkits you throw (2026-12-11: detailed tactical frag grenade art + hold-F cook & 3D arc preview) ----
     const throwables = [];
     let thSeq = 0;
-    const nadeGeo = new THREE.SphereGeometry(0.17, 10, 8);
-    const nadeMat = new THREE.MeshStandardMaterial({ color: 0x3f6212, roughness: 0.45, metalness: 0.4 });
+    const nadeArtMat = {
+      body: new THREE.MeshStandardMaterial({ color: 0x365314, roughness: 0.55, metalness: 0.25 }),
+      rib: new THREE.MeshStandardMaterial({ color: 0x1a2e05, roughness: 0.65, metalness: 0.3 }),
+      band: new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.4, metalness: 0.15, emissive: 0x713f12, emissiveIntensity: 0.35 }),
+      steel: new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.32, metalness: 0.78 }),
+      brass: new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.35, metalness: 0.75 }),
+      spoon: new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.42, metalness: 0.68 }),
+      ring: new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.2, metalness: 0.9 }),
+      ledOn: new THREE.MeshBasicMaterial({ color: 0xff3b30, fog: false }),
+      ledHot: new THREE.MeshBasicMaterial({ color: 0xfef08a, fog: false })
+    };
+    Object.values(nadeArtMat).forEach(m => { m.userData.shared = true; });
+    const makeGrenadeArt = (sc = 1, live = false) => {
+      const g = new THREE.Group();
+      // chunky octagonal fragmentation hull + top/bottom cast-iron domes
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.146, 0.146, 0.235, 10), nadeArtMat.body);
+      g.add(body);
+      const topDome = new THREE.Mesh(new THREE.SphereGeometry(0.146, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.5), nadeArtMat.body);
+      topDome.position.y = 0.118; g.add(topDome);
+      const botDome = new THREE.Mesh(new THREE.SphereGeometry(0.146, 10, 6, 0, Math.PI * 2, Math.PI * 0.5, Math.PI * 0.5), nadeArtMat.body);
+      botDome.position.y = -0.118; g.add(botDome);
+      // hazard-yellow HE equatorial band + dark cast-iron bottom plug
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.152, 0.152, 0.044, 10), nadeArtMat.band);
+      g.add(band);
+      const plug = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.022, 8), nadeArtMat.steel);
+      plug.position.y = -0.26; g.add(plug);
+      // machined steel/brass fuze collar + striker cap
+      const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.072, 0.088, 8), nadeArtMat.steel);
+      neck.position.y = 0.238; g.add(neck);
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(0.112, 0.048, 0.092), nadeArtMat.brass);
+      cap.position.y = 0.294; g.add(cap);
+      // curved steel safety spoon + chrome pull-ring (pops off once live!)
+      if (!live) {
+        const spTop = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.022, 0.055), nadeArtMat.spoon);
+        spTop.position.set(0.075, 0.305, 0); spTop.rotation.z = -0.3; g.add(spTop);
+        const spSide = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.235, 0.052), nadeArtMat.spoon);
+        spSide.position.set(0.158, 0.14, 0); spSide.rotation.z = 0.11; g.add(spSide);
+        const pin = new THREE.Mesh(new THREE.TorusGeometry(0.068, 0.014, 6, 12), nadeArtMat.ring);
+        pin.position.set(-0.095, 0.28, 0); pin.rotation.y = Math.PI * 0.2; g.add(pin);
+      } else {
+        const bezel = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.046, 0.022, 8), nadeArtMat.spoon);
+        bezel.position.y = 0.326; g.add(bezel);
+      }
+      mergeStaticParts(g);
+      if (FLIP_ART) addInk(g, 0.011);
+      // crisp flush pineapple cast-iron waffle ribs (added post-ink so no spiky BackSide artifacts!)
+      const ribGrp = new THREE.Group();
+      [-0.082, 0.082].forEach(ry => {
+        const rb = new THREE.Mesh(new THREE.CylinderGeometry(0.153, 0.153, 0.022, 10), nadeArtMat.rib);
+        rb.position.y = ry; ribGrp.add(rb);
+      });
+      for (let i = 0; i < 4; i++) {
+        const vr = new THREE.Mesh(new THREE.BoxGeometry(0.298, 0.21, 0.022), nadeArtMat.rib);
+        vr.rotation.y = (i / 4) * Math.PI; ribGrp.add(vr);
+      }
+      mergeStaticParts(ribGrp);
+      g.add(ribGrp);
+      if (live) {
+        // pulsing live fuze LED core inset in bezel (unmerged for rapid strobe before blast)
+        const led = new THREE.Mesh(new THREE.SphereGeometry(0.032, 8, 6), nadeArtMat.ledOn);
+        led.position.y = 0.342;
+        g.add(led);
+        g.userData.led = led;
+      }
+      g.scale.setScalar(sc);
+      return g;
+    };
+    // live 3D grenade trajectory preview arc + blast landing ring (desktop hold-F cook & aim!)
+    const nadeArcGrp = new THREE.Group();
+    nadeArcGrp.visible = false;
+    const nadeArcDots = [];
+    const arcDotGeo = new THREE.SphereGeometry(0.09, 6, 6);
+    const arcDotMat = new THREE.MeshBasicMaterial({ color: 0xfacc15, fog: false, transparent: true, opacity: 0.88 });
+    for (let i = 0; i < 18; i++) {
+      const dm = new THREE.Mesh(arcDotGeo, arcDotMat);
+      dm.raycast = noRay;
+      nadeArcGrp.add(dm);
+      nadeArcDots.push(dm);
+    }
+    const arcRingMat = new THREE.MeshBasicMaterial({ color: 0xf97316, side: THREE.DoubleSide, transparent: true, opacity: 0.65, fog: false });
+    const nadeArcRing = new THREE.Mesh(new THREE.RingGeometry(6.3, 6.9, 32), arcRingMat);
+    nadeArcRing.rotation.x = -Math.PI / 2;
+    nadeArcRing.raycast = noRay;
+    nadeArcGrp.add(nadeArcRing);
+    const nadeArcCenter = new THREE.Mesh(new THREE.RingGeometry(0.25, 0.65, 16), arcDotMat);
+    nadeArcCenter.rotation.x = -Math.PI / 2;
+    nadeArcCenter.raycast = noRay;
+    nadeArcGrp.add(nadeArcCenter);
+    scene.add(nadeArcGrp);
+    const updateNadeArc = cookT => {
+      camera.getWorldDirection(fwd);
+      const p = camera.getWorldPosition(new THREE.Vector3()).addScaledVector(fwd, 0.7);
+      const v = fwd.clone().multiplyScalar(20).add(new THREE.Vector3(0, 4.5, 0)).addScaledVector(me.vel, 0.4);
+      const rem = Math.max(0.28, 1.9 - cookT);
+      const dtS = rem / 18;
+      let landed = false;
+      const hot = rem < 0.65;
+      arcDotMat.color.setHex(hot ? 0xff3b30 : 0xfacc15);
+      arcRingMat.color.setHex(hot ? 0xff3b30 : 0xf97316);
+      for (let i = 0; i < 18; i++) {
+        if (!landed) {
+          v.y -= 22 * dtS;
+          const step = v.length() * dtS;
+          if (step > 1e-4) {
+            const wh = wallHit(p, v.clone().normalize(), step + 0.15);
+            if (wh) {
+              const n = wh.face ? wh.face.normal.clone().transformDirection(wh.object.matrixWorld) : new THREE.Vector3(0, 1, 0);
+              p.copy(wh.point).addScaledVector(n, 0.18);
+              v.reflect(n).multiplyScalar(0.42);
+            } else p.addScaledVector(v, dtS);
+          }
+          if (p.y < 0.18) { p.y = 0.18; v.y = Math.abs(v.y) * 0.4; v.x *= 0.7; v.z *= 0.7; if (v.length() < 1.5) landed = true; }
+        }
+        nadeArcDots[i].position.copy(p);
+        nadeArcDots[i].scale.setScalar(1 - i * 0.025);
+      }
+      nadeArcRing.position.set(p.x, Math.max(0.08, p.y - 0.1), p.z);
+      nadeArcCenter.position.set(p.x, Math.max(0.09, p.y - 0.09), p.z);
+      const pulse = 0.94 + Math.sin(performance.now() * (hot ? 0.028 : 0.012)) * 0.06;
+      nadeArcRing.scale.setScalar(pulse);
+      nadeArcGrp.visible = true;
+    };
     const medGeo = new THREE.BoxGeometry(0.55, 0.38, 0.32);
     const medMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4, emissive: 0xdc2626, emissiveIntensity: 0.3 });
     const medGlowTex = makeGlowTexture('rgba(134,239,172,1)', 'rgba(34,197,94,0)');
     const medGlowMat = new THREE.SpriteMaterial({ map: medGlowTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
     medGlowMat.userData.shared = true;
-    const spawnThrow = (kind, from, vel, owner, auth, id) => {
-      const m = new THREE.Mesh(kind === 'nade' ? nadeGeo : medGeo, kind === 'nade' ? nadeMat : medMat);
+    const nadeTouchGeo = new THREE.SphereGeometry(0.17, 10, 8);
+    const nadeTouchMat = new THREE.MeshStandardMaterial({ color: 0x365314, roughness: 0.6, emissive: 0x1a2e05, emissiveIntensity: 0.4 });
+    const spawnThrow = (kind, from, vel, owner, auth, id, fuse = 1.9) => {
+      const m = kind === 'nade' ? (!IS_TOUCH ? makeGrenadeArt(1.25, true) : new THREE.Mesh(nadeTouchGeo, nadeTouchMat)) : new THREE.Mesh(medGeo, medMat);
       m.position.copy(from);
       if (kind === 'med') {
         const gl = new THREE.Sprite(medGlowMat);
@@ -12346,14 +12477,14 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         m.add(gl);
       }
       scene.add(m);
-      throwables.push({ id, kind, m, v: vel.clone(), owner, auth, t: kind === 'nade' ? 1.9 : 25, rest: false });
+      throwables.push({ id, kind, m, v: vel.clone(), owner, auth, t: kind === 'nade' ? fuse : 25, rest: false, age: 0 });
     };
     const removeThrow = i => {
       const th = throwables[i];
       scene.remove(th.m);
       throwables.splice(i, 1);
     };
-    const doThrow = (f, kind, at) => {
+    const doThrow = (f, kind, at, fuse = 1.9) => {
       let from, vel;
       if (f.isMe && kind === 'med' && !at) {
         // aim assist: a medkit thrown roughly at a hurt visible teammate arcs straight to them
@@ -12384,7 +12515,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         vel = new THREE.Vector3(dx / T, dy / T + 0.5 * 22 * T, dz / T);
       }
       const id = `${myId}_${thSeq++}`;
-      spawnThrow(kind, from, vel, f, true, id);
+      spawnThrow(kind, from, vel, f, true, id, fuse);
       send({ t: 'th', id: myId, k: kind === 'nade' ? 1 : 2, tid: id, p: [r1(from.x), r1(from.y), r1(from.z)], v: [r1(vel.x), r1(vel.y), r1(vel.z)] });
       if (zombie) callout(f, kind === 'nade' ? 'nade' : 'med');
       sfx.play('dash', 0.5);
@@ -12393,6 +12524,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       for (let i = throwables.length - 1; i >= 0; i--) {
         const th = throwables[i];
         th.t -= dt;
+        th.age = (th.age || 0) + dt;
         if (!th.rest && dt > 0) {
           th.v.y -= 22 * dt;
           const from = th.m.position.clone(), step = th.v.length() * dt;
@@ -12417,15 +12549,22 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
             th.v.z *= 0.7;
             if (th.v.length() < 1.4) th.rest = true;
           }
-          th.m.rotation.x += dt * 8;
-          th.m.rotation.z += dt * 5;
+          th.m.rotation.x += dt * 9.5;
+          th.m.rotation.z += dt * 6;
         }
         if (th.kind === 'nade') {
-          if (Math.random() < 0.5) spawnFx({ pos: th.m.position.clone(), size: 0.12, life: 0.25, color: 0xff5a1a, add: true, opacity: 0.8 });
+          if (th.m.userData && th.m.userData.led) {
+            const rate = th.t < 0.55 ? 28 : 12;
+            const blink = Math.sin(th.age * rate) > 0;
+            th.m.userData.led.material = blink ? nadeArtMat.ledHot : nadeArtMat.ledOn;
+            th.m.userData.led.scale.setScalar(blink ? 1.55 : 0.85);
+          }
+          if (Math.random() < 0.75) spawnFx({ pos: th.m.position.clone().add(new THREE.Vector3(0, 0.14, 0)), size: 0.14, life: 0.24, color: Math.random() < 0.45 ? 0xfef08a : 0xff5a1a, add: true, opacity: 0.9, vy: 1.2 });
+          if (Math.random() < 0.4) spawnFx({ pos: th.m.position.clone(), size: 0.18, grow: 0.9, life: 0.42, color: 0x94a3b8, smoke: true, opacity: 0.42, vy: 0.9, drag: 1.6 });
           if (th.t <= 0) {
             const p = th.m.position.clone().add(new THREE.Vector3(0, 0.3, 0));
             removeThrow(i);
-            if (th.auth) explodeAt(p, th.owner, false, null, 1.45);
+            if (th.auth) explodeAt(p, th.owner, false, null, 1.48);
           }
           continue;
         }
@@ -12825,6 +12964,8 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           }
           if (myMark && !pool.some(c => c[1] === myMark)) pool.push([Math.hypot(myMark.pos.x - b.pos.x, myMark.pos.z - b.pos.z), myMark]);
         }
+        const pingZ = DESK && world.ping && world.ping.t > 0 && world.ping.kind === 'z' && world.ping.z && !world.ping.z.dead && world.ping.z.hp > 0 ? world.ping.z : null;
+        if (pingZ && !pool.some(c => c[1] === pingZ)) pool.push([Math.hypot(pingZ.pos.x - b.pos.x, pingZ.pos.z - b.pos.z), pingZ]);
         b.myMark = myMark;
         if (HL) {
           cand.map(c => [Math.hypot(c[1].pos.x - HL.pos.x, c[1].pos.z - HL.pos.z), c]).sort((x, y) => x[0] - y[0]).slice(0, 4).forEach(([, c]) => { if (!pool.includes(c)) pool.push(c); });
@@ -12838,6 +12979,8 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           if (zz.def.spit) sc += 10;
           if (zz.def.scream) sc += 16; // silence the screamer before it calls more
           if (zz.def.boss) sc += 5;
+          if (zz.isHvt) sc += 24; // hunt the active Alpha Bounty HVT!
+          if (zz === pingZ) sc += 45; // player pinged this exact target: melt it!
           const tg = zz.target;
           if (tg && tg !== b && Math.hypot(zz.pos.x - tg.pos.x, zz.pos.z - tg.pos.z) < 5) sc += 8; // protect whoever it's chasing
           // team play: finish what a teammate started, cover a revive, screen the medic
@@ -12992,7 +13135,8 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         b.ladder = null;
         // badly hurt: fall back to the squad (and a teammate's medkit) instead of dying alone at the front
         const retreat = b.hp < 38 && !b.mate && b.leader && b.leader !== b && !b.leader.downed && Math.hypot(b.leader.pos.x - b.pos.x, b.leader.pos.z - b.pos.z) > 4.5 && !(b.nearZ && b.nearZ.kind === 'runner' && b.nearD < 5);
-        b.urgent = !!(retreat || b.mate || b.medRole || b.gunGoal || b.kitGoal || b.vestGoal);
+        const pingHold = DESK && world.ping && world.ping.t > 0 && world.ping.kind === 'pos' && !retreat && !b.mate && !b.medRole && !b.gunGoal && !b.kitGoal && !b.vestGoal && !isGuard;
+        b.urgent = !!(retreat || b.mate || b.medRole || b.gunGoal || b.kitGoal || b.vestGoal || pingHold);
         if (retreat) b.goal = new THREE.Vector3(b.leader.pos.x + Math.sin(b.leader.face + 2.8) * 2.2, b.leader.pos.y, b.leader.pos.z + Math.cos(b.leader.face + 2.8) * 2.2);
         else if (b.mate) b.goal = new THREE.Vector3(b.mate.pos.x, b.mate.pos.y, b.mate.pos.z); // commit to the revive: keep shooting on the way, don't turn back
         else if (b.gunGoal) b.goal = new THREE.Vector3(b.gunGoal.x, b.gunGoal.y || 0, b.gunGoal.z);
@@ -13001,7 +13145,11 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         else if (b.medRole === 'fetch' && mp && mp.spot) b.goal = new THREE.Vector3(mp.spot.x, mp.spot.y, mp.spot.z);
         else if (b.medRole === 'bring' && mp && mp.hurt) b.goal = new THREE.Vector3(mp.hurt.pos.x, mp.hurt.pos.y, mp.hurt.pos.z);
         else if (b.medRole === 'escort' && medic) b.goal = new THREE.Vector3(medic.pos.x + Math.sin(medic.face + 2.4) * 2.5, medic.pos.y, medic.pos.z + Math.cos(medic.face + 2.4) * 2.5);
-        else if (b.cover && Math.hypot(b.cover.pos.x - b.pos.x, b.cover.pos.z - b.pos.z) < 32) {
+        else if (pingHold) {
+          const bots = fighters.filter(f => f.isBot);
+          const pa = (Math.max(0, bots.indexOf(b)) / Math.max(1, bots.length)) * Math.PI * 2;
+          b.goal = new THREE.Vector3(world.ping.x + Math.sin(pa) * 3.2, world.ping.y || 0, world.ping.z + Math.cos(pa) * 3.2);
+        } else if (b.cover && Math.hypot(b.cover.pos.x - b.pos.x, b.cover.pos.z - b.pos.z) < 32) {
           // stand between the downed mate and the nearest zombie
           const cm = b.cover;
           let ox = 0, oz = 0;
@@ -13988,11 +14136,230 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         }
       }
     };
+    // ---- 2026-12-11 LAPTOP TACTICAL SQUAD PING (Middle-Click / Alt: mark target or hold position!) ----
+    const pingGrp = new THREE.Group();
+    pingGrp.visible = false;
+    const pingBeamMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.48, fog: false, side: THREE.DoubleSide });
+    const pingBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.28, 22, 10, 1, true), pingBeamMat);
+    pingBeam.position.y = 11; pingBeam.raycast = noRay;
+    const pingRingMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.85, fog: false, side: THREE.DoubleSide });
+    const pingRing = new THREE.Mesh(new THREE.RingGeometry(0.8, 1.35, 24), pingRingMat);
+    pingRing.rotation.x = -Math.PI / 2; pingRing.position.y = 0.08; pingRing.raycast = noRay;
+    pingGrp.add(pingBeam, pingRing);
+    scene.add(pingGrp);
+    const doPing = () => {
+      if (IS_TOUCH || me.dead || match.over) return;
+      camera.getWorldDirection(fwd);
+      const origin = camera.getWorldPosition(new THREE.Vector3());
+      const res = traceShot(origin, fwd, me, 1.4, 120);
+      if (res.zombie && !res.zombie.dead && res.zombie.hp > 0) {
+        world.ping = { kind: 'z', z: res.zombie, x: res.zombie.pos.x, y: res.zombie.pos.y, z0: res.zombie.pos.z, t: 11 };
+        announceNow(`🎯 TARGET MARKED · ${res.zombie.def.name}`, '#f87171');
+        pushFeed(`🎯 You marked ${res.zombie.def.name} · squad focusing fire!`, '#f87171');
+      } else {
+        const pt = res.point || origin.clone().addScaledVector(fwd, 32);
+        const py = Math.max(0, pt.y < 1.2 ? 0 : pt.y);
+        world.ping = { kind: 'pos', x: pt.x, y: py, z: pt.z, t: 14 };
+        announceNow('📍 POSITION PINGED · SCOUTS MOVING', '#38bdf8');
+        pushFeed('📍 Tactical ping dropped · press T anytime to regroup', '#38bdf8');
+      }
+      sfx.play('pop', 0.9, 1.35);
+      const responder = fighters.find(f => f.isBot && !f.dead && !f.downed);
+      if (responder && zombie) callout(responder, 'ping');
+    };
+    const tickPing = dt => {
+      const p = world.ping;
+      if (!p) { pingGrp.visible = false; return; }
+      p.t -= dt;
+      if (p.t <= 0 || (p.kind === 'z' && (!p.z || p.z.dead || p.z.hp <= 0))) {
+        world.ping = null;
+        pingGrp.visible = false;
+        return;
+      }
+      if (p.kind === 'z') { p.x = p.z.pos.x; p.y = p.z.pos.y; p.z0 = p.z.pos.z; }
+      const col = p.kind === 'z' ? 0xf87171 : 0x38bdf8;
+      pingBeamMat.color.setHex(col);
+      pingRingMat.color.setHex(col);
+      pingGrp.position.set(p.x, p.y, p.kind === 'z' ? p.z0 : p.z);
+      const pulse = 1 + Math.sin(performance.now() * 0.012) * 0.25;
+      pingRing.scale.setScalar(pulse);
+      pingGrp.visible = true;
+    };
+
+    // ---- 2026-12-11 LIVE MID-WAVE TACTICAL FIELD MISSIONS (DESK: Supply Pod, Brisbane Power Relay EMP, Elite Alpha HVT!) ----
+    let tacObj = null, tacNextT = 9, tacSeq = 0;
+    const tacGrp = new THREE.Group();
+    tacGrp.visible = false;
+    const tacBeamMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.34, fog: false, side: THREE.DoubleSide });
+    const tacBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.85, 58, 12, 1, true), tacBeamMat);
+    tacBeam.position.y = 29; tacBeam.raycast = noRay;
+    const tacRingMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.82, fog: false, side: THREE.DoubleSide });
+    const tacRing = new THREE.Mesh(new THREE.RingGeometry(4.4, 4.9, 36), tacRingMat);
+    tacRing.rotation.x = -Math.PI / 2; tacRing.position.y = 0.09; tacRing.raycast = noRay;
+    const tacProgMat = new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.45, fog: false, side: THREE.DoubleSide });
+    const tacProgDisc = new THREE.Mesh(new THREE.CircleGeometry(4.35, 32), tacProgMat);
+    tacProgDisc.rotation.x = -Math.PI / 2; tacProgDisc.position.y = 0.06; tacProgDisc.raycast = noRay;
+    const tacPod = new THREE.Group();
+    const podBody = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.88, 1.9, 8), new THREE.MeshStandardMaterial({ color: 0x365314, roughness: 0.5, metalness: 0.4 }));
+    podBody.position.y = 0.95;
+    const podBand = new THREE.Mesh(new THREE.CylinderGeometry(0.84, 0.84, 0.28, 8), new THREE.MeshBasicMaterial({ color: 0xfacc15, fog: false }));
+    podBand.position.y = 1.25;
+    const podTop = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.72, 0.45, 8), new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4, metalness: 0.7 }));
+    podTop.position.y = 2.1;
+    tacPod.add(podBody, podBand, podTop);
+    tacPod.traverse(o => { o.raycast = noRay; });
+    const tacRelay = new THREE.Group();
+    const relBase = new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.5, 1.0), new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.65 }));
+    relBase.position.y = 0.75;
+    const relCore = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 1.5, 10), new THREE.MeshBasicMaterial({ color: 0x38bdf8, fog: false }));
+    relCore.position.y = 1.85;
+    const relCoil1 = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.07, 6, 14), new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.3, metalness: 0.8 }));
+    relCoil1.rotation.x = Math.PI / 2; relCoil1.position.y = 1.7;
+    const relCoil2 = relCoil1.clone(); relCoil2.position.y = 2.2;
+    tacRelay.add(relBase, relCore, relCoil1, relCoil2);
+    tacRelay.traverse(o => { o.raycast = noRay; });
+    tacGrp.add(tacBeam, tacRing, tacProgDisc, tacPod, tacRelay);
+    scene.add(tacGrp);
+    const pickTacSpot = () => {
+      const cands = (map.spawns || [[0, 0]]).filter(s => Math.hypot(s[0] - me.pos.x, s[1] - me.pos.z) > 16);
+      const sp = cands.length ? cands[Math.floor(Math.random() * cands.length)] : [14, -14];
+      return freeSpot(sp[0], sp[1]);
+    };
+    const onHvtSlain = pos => {
+      if (!tacObj || tacObj.kind !== 'hvt') return;
+      tacObj = null;
+      tacNextT = 22;
+      tacGrp.visible = false;
+      world.hvtBoostT = 20;
+      fighters.forEach(f => {
+        if (f.dead) return;
+        f.hp = 100;
+        f.armor = Math.min(100, (f.armor || 0) + 50);
+        if (f.isMe) f.grenades = Math.min(NADE_MAX + 2, (f.grenades || 0) + 2);
+      });
+      puff(pos.clone().add(new THREE.Vector3(0, 1.4, 0)), '#facc15', 18, 12);
+      announceNow('👑 ALPHA BOUNTY SLAIN · +30% DMG (20s) + SQUAD HEAL!', '#facc15');
+      pushFeed('👑 HVT BOUNTY CLAIMED · Full squad heal, +50 🛡️ armor, +2 💣 & +30% damage for 20s!', '#facc15');
+      sfx.play('streak');
+      if (clipRef.current) clipRef.current.highlight('BOUNTY CLAIMED');
+    };
+    const spawnTacObj = () => {
+      if (!DESK || !net.isHost || tacObj) return;
+      const kinds = ['pod', 'relay', 'hvt'];
+      const kind = kinds[(tacSeq++) % kinds.length];
+      const [tx, tz] = pickTacSpot();
+      if (kind === 'hvt') {
+        const hz = spawnZ('brute', tx, tz);
+        hz.isHvt = true;
+        hz.s *= 1.22;
+        hz.mesh.scale.setScalar(hz.s);
+        hz.maxHp = Math.round(hz.maxHp * 1.75);
+        hz.hp = hz.maxHp;
+        hz.rise = 0;
+        const crown = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.1, 6, 12), new THREE.MeshBasicMaterial({ color: 0xfacc15, fog: false }));
+        crown.rotation.x = Math.PI / 2; crown.position.y = 2.45; crown.raycast = noRay;
+        hz.mesh.add(crown);
+        tacObj = { kind: 'hvt', z: hz, x: tx, z0: tz, prog: 0, need: 1, t: 55, title: '👑 ALPHA BOUNTY TARGET', sub: 'Eliminate Golden Brute for +30% Squad DMG & Full Heal', color: '#facc15' };
+        announceNow('👑 ALPHA BOUNTY SPOTTED · HUNT IT DOWN!', '#facc15');
+        pushFeed('👑 FIELD MISSION: Hunt the Golden Alpha Brute for Squad Overcharge (+30% DMG + Full Heal)!', '#facc15');
+      } else if (kind === 'pod') {
+        tacObj = { kind: 'pod', x: tx, z0: tz, prog: 0, need: 4.5, t: 55, title: '📡 TACTICAL SUPPLY POD', sub: 'Hold zone 4.5s for Full Armor, Medkit, Nades & Airdrop!', color: '#4ade80' };
+        announceNow('📡 SUPPLY POD DROPPED · SECURE THE ZONE!', '#4ade80');
+        pushFeed('📡 FIELD MISSION: Hold the Supply Pod zone (4.5s) for Full Armor + Medkit + Golden Drop!', '#4ade80');
+      } else {
+        tacObj = { kind: 'relay', x: tx, z0: tz, prog: 0, need: 3.5, t: 55, title: '⚡ BRISBANE POWER RELAY', sub: 'Overcharge 3.5s for 24m EMP Blast & 14s OVERDRIVE!', color: '#38bdf8' };
+        announceNow('⚡ POWER RELAY ACTIVE · OVERCHARGE FOR EMP!', '#38bdf8');
+        pushFeed('⚡ FIELD MISSION: Charge the Power Relay (3.5s) to trigger a 24m EMP shockwave + 14s OVERDRIVE!', '#38bdf8');
+      }
+      sfx.play('powerup', 0.9);
+    };
+    const tickTacObj = dt => {
+      if (!DESK) return;
+      if (world.hvtBoostT > 0) world.hvtBoostT = Math.max(0, world.hvtBoostT - dt);
+      if (!tacObj) {
+        tacGrp.visible = false;
+        tacNextT -= dt;
+        if (tacNextT <= 0 && zombies.length >= 2) spawnTacObj();
+        return;
+      }
+      tacObj.t -= dt;
+      if (tacObj.kind === 'hvt') {
+        if (!tacObj.z || tacObj.z.dead || tacObj.z.hp <= 0) {
+          onHvtSlain(new THREE.Vector3(tacObj.x, 1, tacObj.z0));
+          return;
+        }
+        tacObj.x = tacObj.z.pos.x;
+        tacObj.z0 = tacObj.z.pos.z;
+        tacObj.prog = 1 - Math.max(0, tacObj.z.hp / Math.max(1, tacObj.z.maxHp));
+        tacGrp.visible = false;
+        if (tacObj.t <= 0) {
+          pushFeed('👑 Alpha Bounty escaped — next field mission inbound', '#94a3b8');
+          tacObj = null;
+          tacNextT = 18;
+        }
+        return;
+      }
+      // Pod or Relay world beacon + capture progress
+      const colHex = tacObj.kind === 'pod' ? 0x4ade80 : 0x38bdf8;
+      tacBeamMat.color.setHex(colHex);
+      tacRingMat.color.setHex(colHex);
+      tacPod.visible = tacObj.kind === 'pod';
+      tacRelay.visible = tacObj.kind === 'relay';
+      tacGrp.position.set(tacObj.x, 0, tacObj.z0);
+      if (tacRelay.visible) {
+        relCore.rotation.y += dt * 4;
+        if (Math.random() < 0.25) spawnFx({ pos: new THREE.Vector3(tacObj.x + rnd() * 0.7, 1.8 + Math.random() * 0.6, tacObj.z0 + rnd() * 0.7), size: 0.14, life: 0.22, color: 0x67e8f9, add: true, opacity: 0.9, vy: 1.5 });
+      }
+      const inZone = !me.dead && !me.downed && Math.hypot(me.pos.x - tacObj.x, me.pos.z - tacObj.z0) < 5.0 && me.pos.y < 2.2;
+      if (inZone) tacObj.prog = Math.min(tacObj.need, tacObj.prog + dt);
+      else tacObj.prog = Math.max(0, tacObj.prog - dt * 0.25);
+      const frac = Math.max(0.05, tacObj.prog / tacObj.need);
+      tacProgDisc.scale.setScalar(frac);
+      tacProgMat.color.setHex(inZone ? 0xfacc15 : colHex);
+      tacGrp.visible = true;
+      if (tacObj.prog >= tacObj.need) {
+        const pt = new THREE.Vector3(tacObj.x, 1.2, tacObj.z0);
+        if (tacObj.kind === 'pod') {
+          me.hp = 100; me.armor = 100; me.grenades = NADE_MAX + 1; me.medkits = Math.min(2, (me.medkits || 0) + 1);
+          fighters.forEach(f => { if (f.isBot && !f.dead) { f.hp = 100; f.armor = 100; f.medkits = Math.min(2, (f.medkits || 0) + 1); } });
+          puff(pt, '#4ade80', 18, 11);
+          announceNow('📡 SUPPLY POD SECURED · FULL ARMOR + KIT + NADES!', '#4ade80');
+          pushFeed('📡 SUPPLY POD SECURED · Full squad resupply + Golden AK airdrop incoming!', '#4ade80');
+          spawnAirdrop();
+        } else {
+          // EMP Shockwave: blast & stun all zombies within 24 m + grant 14 s OVERDRIVE!
+          world.frenzyT = Math.max(world.frenzyT || 0, 14);
+          world.bullT = Math.max(world.bullT || 0, 14);
+          zombies.slice().forEach(zz => {
+            if (zz.dead || zz.hp <= 0) return;
+            const dz = Math.hypot(zz.pos.x - tacObj.x, zz.pos.z - tacObj.z0);
+            if (dz < 24) {
+              hurtZombie(zz, zz.def.boss ? 260 : 320, me, false, [(zz.pos.x - tacObj.x) / (dz || 1) * 14, (zz.pos.z - tacObj.z0) / (dz || 1) * 14, 2.2, 1]);
+              spawnFx({ pos: zz.pos.clone().add(new THREE.Vector3(0, 1.2, 0)), size: 0.7, grow: 2.2, life: 0.35, color: 0x38bdf8, add: true, opacity: 0.9 });
+            }
+          });
+          puff(pt, '#38bdf8', 22, 16);
+          announceNow('⚡ EMP SHOCKWAVE + 14s OVERDRIVE!', '#38bdf8');
+          pushFeed('⚡ POWER RELAY OVERCHARGED · 24m EMP blast + 14s Unlimited Mags & Speed!', '#38bdf8');
+        }
+        sfx.play('streak');
+        if (clipRef.current) clipRef.current.highlight(tacObj.kind === 'pod' ? 'SUPPLY POD' : 'EMP OVERDRIVE');
+        tacObj = null;
+        tacNextT = 22;
+        tacGrp.visible = false;
+      } else if (tacObj.t <= 0) {
+        pushFeed(`${tacObj.title} expired — next mission inbound`, '#94a3b8');
+        tacObj = null;
+        tacNextT = 18;
+        tacGrp.visible = false;
+      }
+    };
     const zTick = dt => {
       if (zd.phase === 'over' || zd.phase === 'won') return;
       if (EXTRACT && zd.phase === 'wave') {
         tickFlow(dt);
         botOfficeTick(dt);
+        tickTacObj(dt);
         if (fighters.length && fighters.every(f => f.dead || f.downed)) { setPhase('over', 0); return; }
         extractTick(dt);
         return;
@@ -14005,7 +14372,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       }
       // 2026-12-01 owner: Delta Force removed ("not necessary anymore"); the code stays so old guests' zfx 4 still parse
       if (false && zd.phase === 'wave' && zd.teamKills >= zd.deltaAt && !deltas.length) callDelta();
-      if (zd.phase === 'wave') botOfficeTick(dt);
+      if (zd.phase === 'wave') { botOfficeTick(dt); tickTacObj(dt); }
       tickFlow(dt);
       if (zd.phase !== 'boot' && fighters.length && fighters.every(f => f.dead || f.downed)) {
         setPhase('over', 0);
@@ -14890,6 +15257,15 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         B(0.46, 0.5, 0.05, pkMat.plate, 0, 0.02, -0.13);
         [-0.2, 0.2].forEach(x => B(0.12, 0.2, 0.24, pkMat.vest, x, 0.44, 0));
       } else if (kind === 'nade') {
+        if (!IS_TOUCH) {
+          [[-0.24, -0.18], [0.24, 0.2]].forEach(([x, rz]) => {
+            const ng = makeGrenadeArt(1.38, false);
+            ng.position.set(x, 0.02, 0);
+            ng.rotation.set(0.14, x < 0 ? 0.45 : -0.55, rz);
+            g.add(ng);
+          });
+          return g;
+        }
         [-0.22, 0.22].forEach(x => {
           const b = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 10), pkMat.nade);
           b.scale.set(1, 1.2, 1);
@@ -14957,7 +15333,12 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       if (e.code === 'KeyG') c.strike = true;
       if (e.code === 'KeyB') c.office = true;
       if (e.code === 'KeyV' && variant === 'zombie') c.turret = true;
-      if (e.code === 'KeyF') c.nade = true;
+      if (e.code === 'KeyF') {
+        if (IS_TOUCH) c.nade = true;
+        else c.nadeHold = true;
+      }
+      if (!IS_TOUCH && (e.code === 'ControlLeft' || e.code === 'ControlRight')) { e.preventDefault(); c.slide = true; }
+      if (!IS_TOUCH && e.code === 'AltLeft') { e.preventDefault(); c.ping = true; }
       if (e.code === 'KeyH') c.med = true;
       if (e.code === 'KeyT') c.onme = true;
       if (e.code === 'KeyQ') c.swap = true;
@@ -14974,6 +15355,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     const onKeyUp = e => {
       keys[e.code] = false;
       if (e.code === 'KeyZ') ctl.current.ads = false;
+      if (e.code === 'KeyF') ctl.current.nadeHold = false;
       if (e.code === 'Tab') setShowBoard(false);
     };
     const releaseInputs = () => {
@@ -14981,6 +15363,9 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       const c = ctl.current;
       c.firing = false;
       c.ads = false;
+      c.nadeHold = false;
+      me.cookT = 0;
+      nadeArcGrp.visible = false;
       c.joyPtr = null;
       c.lookPtr = null;
       c.firePtr = null;
@@ -15024,6 +15409,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     const onMouseDown = e => {
       if (!locked() || match.over) return;
       if (e.button === 0) ctl.current.firing = true;
+      if (e.button === 1 && !IS_TOUCH) { e.preventDefault(); ctl.current.ping = true; } // middle click = tactical squad ping
       if (e.button === 2) ctl.current.shove = true; // right click = shove (scope/ADS moved to hold Z)
     };
     const onMouseUp = e => {
@@ -15675,11 +16061,54 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         const wl = Math.hypot(wx, wz);
         if (wl > 1) { wx /= wl; wz /= wl; }
         const sprint = (keys.ShiftLeft || keys.ShiftRight || (IS_TOUCH && wl > 0.95)) && fwdIn > 0 && me.adsT < 0.3 && !me.downed;
-        me.sprinting = sprint && me.onGround;
-        const speed = (me.adsT > 0.5 ? 5 : sprint ? 12 : 8.5) * (world.bullT > 0 ? 1.4 : 1) * (SHOOT_WEAPONS[me.weapons[me.slot].key].spinUp && me.spin > 0.2 ? 0.7 : 1);
-        const accel = me.onGround ? 12 : 3;
-        me.vel.x += (wx * speed - me.vel.x) * Math.min(1, dt * accel);
-        me.vel.z += (wz * speed - me.vel.z) * Math.min(1, dt * accel);
+        me.sprinting = sprint && me.onGround && !(me.slideT > 0);
+        // 2026-12-11 desktop Tactical Power Slide (Left Ctrl): low-profile speed burst, slide-tackle knockback, slide-jump boost!
+        if (me.slideCd > 0) me.slideCd = Math.max(0, me.slideCd - dt);
+        if (c.slide) {
+          c.slide = false;
+          if (!IS_TOUCH && !frozen && !me.downed && me.onGround && !(me.slideCd > 0) && !(me.slideT > 0)) {
+            const sdx = wl > 0.1 ? wx : -sy, sdz = wl > 0.1 ? wz : -cy;
+            const sl = Math.hypot(sdx, sdz) || 1;
+            me.slideT = 0.62;
+            me.slideCd = 1.4;
+            me.slideDir = [sdx / sl, sdz / sl];
+            me.slideHit = new Set();
+            me.dancing = false;
+            sfx.play('dash', 0.8, 0.82);
+          }
+        }
+        const sliding = !IS_TOUCH && me.slideT > 0 && !me.downed && !frozen;
+        if (sliding) {
+          me.slideT = Math.max(0, me.slideT - dt);
+          const sFrac = me.slideT / 0.62;
+          const sSpd = (11 + 8.5 * sFrac) * (world.bullT > 0 ? 1.25 : 1);
+          me.vel.x = me.slideDir[0] * sSpd;
+          me.vel.z = me.slideDir[1] * sSpd;
+          me.slideFxT = (me.slideFxT || 0) - dt;
+          if (me.slideFxT <= 0) {
+            me.slideFxT = 0.055;
+            spawnFx({ pos: new THREE.Vector3(me.pos.x + rnd() * 0.3, me.pos.y + 0.12, me.pos.z + rnd() * 0.3), size: 0.34, grow: 1.1, life: 0.38, color: 0xe2e8f0, smoke: true, opacity: 0.5, vy: 0.7, drag: 2.2 });
+            spawnFx({ pos: new THREE.Vector3(me.pos.x, me.pos.y + 0.12, me.pos.z), size: 0.09, life: 0.2, color: 0xfacc15, add: true, vx: -me.slideDir[0] * 5 + rnd() * 2, vy: 2.2, vz: -me.slideDir[1] * 5 + rnd() * 2, g: 12 });
+          }
+          // Slide-Tackle: slam through & stun zombies directly in your path!
+          if (zombie) {
+            for (const zz of zombies) {
+              if (zz.dead || zz.hp <= 0 || zz.rise > 0 || (me.slideHit && me.slideHit.has(zz.id))) continue;
+              if (Math.hypot(zz.pos.x - me.pos.x, zz.pos.z - me.pos.z) < 1.75 && Math.abs(zz.pos.y - me.pos.y) < 1.8) {
+                if (me.slideHit) me.slideHit.add(zz.id);
+                hurtZombie(zz, zz.def.boss ? 24 : 42, me, false, [me.slideDir[0] * 13, me.slideDir[1] * 13, 1.25]);
+                sfx.play('hit', 0.7, 0.85);
+                puff(zz.pos.clone().add(new THREE.Vector3(0, 1.0, 0)), '#facc15', 5, 5);
+              }
+            }
+          }
+        } else {
+          const speed = (me.adsT > 0.5 ? 5 : sprint ? 12 : 8.5) * (world.bullT > 0 ? 1.4 : 1) * (SHOOT_WEAPONS[me.weapons[me.slot].key].spinUp && me.spin > 0.2 ? 0.7 : 1);
+          const accel = me.onGround ? 12 : 3;
+          me.vel.x += (wx * speed - me.vel.x) * Math.min(1, dt * accel);
+          me.vel.z += (wz * speed - me.vel.z) * Math.min(1, dt * accel);
+        }
+        me.slideDip = (me.slideDip || 0) + ((sliding ? 1 : 0) - (me.slideDip || 0)) * Math.min(1, dt * 16);
         // phones have no JUMP button: walking into a low obstacle (kerb, crate, low wall) hops it automatically
         if (IS_TOUCH && !c.jump && me.onGround && !frozen && !me.downed && wl > 0.4) {
           const px = me.pos.x + (wx / wl) * 0.95, pz = me.pos.z + (wz / wl) * 0.95;
@@ -15689,7 +16118,16 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
             if (cc.bottom <= me.pos.y + 0.35 && rise > 0.35 && rise < 1.6) { c.jump = true; break; }
           }
         }
-        if (c.jump && me.onGround && !frozen) me.vel.y = 10.5;
+        if (c.jump && me.onGround && !frozen) {
+          if (sliding && me.slideDir) {
+            // Apex-style slide-jump momentum hop!
+            me.slideT = 0;
+            me.vel.y = 11.4;
+            me.vel.x = me.slideDir[0] * 15.5;
+            me.vel.z = me.slideDir[1] * 15.5;
+            sfx.play('dash', 0.55, 1.35);
+          } else me.vel.y = 10.5;
+        }
         me.vel.y -= grav * dt;
         // ladders: walk into one to climb onto the roof
         me.nearLadder = false;
@@ -15733,7 +16171,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
             spawnFx({ pos: new THREE.Vector3(me.pos.x, me.pos.y + 0.1, me.pos.z), size: 0.3, grow: 0.9, life: 0.5, color: variant === 'siege' ? 0xd9a77a : 0xe9dcc4, smoke: true, opacity: 0.45, vy: 0.5, drag: 2 });
           }
         }
-        bob += Math.hypot(me.vel.x, me.vel.z) * dt * (me.onGround ? 1 : 0);
+        bob += Math.hypot(me.vel.x, me.vel.z) * dt * (me.onGround && !sliding ? 1 : 0);
 
         // weapon state
         if (c.slot !== undefined) {
@@ -15758,6 +16196,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         }
         if (me.shotCd > 0) me.shotCd -= dt;
         if (me.shoveCd > 0) me.shoveCd -= dt;
+        if (me.comboT > 0) { me.comboT -= dt; if (me.comboT <= 0) me.combo = 0; }
         if (me.bloom > 0) me.bloom = Math.max(0, me.bloom - dt * (0.05 + me.bloom * 4));
         if (me.swingT > 0) me.swingT = Math.max(0, me.swingT - dt / (me.swingDur || 0.3));
         if (me.shoveT > 0) me.shoveT = Math.max(0, me.shoveT - dt / 0.32);
@@ -15765,6 +16204,11 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           c.shove = false;
           if (!frozen && !me.dead) doShove();
         }
+        if (c.ping) {
+          c.ping = false;
+          if (!IS_TOUCH && !frozen && !me.dead) doPing();
+        }
+        tickPing(dt);
         if (def.spinUp && c.firing && !frozen && me.reloadT <= 0 && !me.dancing) me.spin = Math.min(1, me.spin + dt * 1.7);
         else me.spin = Math.max(0, me.spin - dt * 1.2);
         if (gunModel && gunModel.userData.barrels) gunModel.userData.barrels.rotation.z += dt * (1 + me.spin * 32);
@@ -15788,6 +16232,42 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
             me.nadeCd = 0;
           }
         } else if (me.grenades >= NADE_MAX) me.nadeCd = 0;
+        // desktop: tap F = quick-throw, hold F = pull pin, cook fuse & show live 3D trajectory arc + blast ring!
+        if (!IS_TOUCH) {
+          if (c.nadeHold && !frozen && !me.downed) {
+            if (me.grenades > 0) {
+              if (!me.cooking) { me.cooking = true; me.cookT = 0; me.cookBeep = 0; sfx.play('empty', 0.65); }
+              me.cookT += dt;
+              me.cookBeep = (me.cookBeep || 0) - dt;
+              if (me.cookT > 0.2 && me.cookBeep <= 0) {
+                me.cookBeep = me.cookT > 1.1 ? 0.16 : 0.34;
+                sfx.play('pop', 0.45, me.cookT > 1.1 ? 1.8 : 1.25);
+              }
+              updateNadeArc(me.cookT);
+              if (me.cookT >= 1.65) {
+                // safety auto-release before it blows up in your hand!
+                c.nadeHold = false;
+                me.cooking = false;
+                nadeArcGrp.visible = false;
+                me.grenades -= 1;
+                doThrow(me, 'nade', null, 0.28);
+                me.cookT = 0;
+              }
+            } else {
+              c.nadeHold = false;
+              announceNow(`💣 RECHARGING · ${Math.ceil(NADE_CD - (me.nadeCd || 0))}s`, '#94a3b8');
+            }
+          } else if (me.cooking) {
+            me.cooking = false;
+            nadeArcGrp.visible = false;
+            if (me.grenades > 0 && !frozen && !me.downed) {
+              const remFuse = me.cookT < 0.16 ? 1.9 : Math.max(0.28, 1.9 - me.cookT);
+              me.grenades -= 1;
+              doThrow(me, 'nade', null, remFuse);
+            }
+            me.cookT = 0;
+          } else nadeArcGrp.visible = false;
+        }
         if (c.nade) {
           c.nade = false;
           if (me.grenades > 0 && !frozen && !me.downed) {
@@ -15804,6 +16284,8 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         }
         if (c.onme) {
           c.onme = false;
+          world.ping = null;
+          pingGrp.visible = false;
           callout(me, 'onme');
         }
         const autoShoot = IS_TOUCH && autoFireRef.current && (me.autoAim || me.assistLock) && !me.dancing && !me.dead && me.reloadT <= 0 && !reviveMate;
@@ -16174,13 +16656,14 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         vm.visible = false;
       } else {
         const by = me.onGround ? Math.sin(bob * 1.6) * 0.06 : 0;
-        camera.position.set(me.pos.x, me.pos.y + (me.downed ? 0.85 : 2.25) + by, me.pos.z);
+        const sdip = me.slideDip || 0;
+        camera.position.set(me.pos.x, me.pos.y + (me.downed ? 0.85 : 2.25 - sdip * 0.88) + by, me.pos.z);
         camera.rotation.order = 'YXZ';
         me.roll = (me.roll || 0) + ((me.onGround ? -(me.strIn || 0) * 0.028 : 0) - (me.roll || 0)) * Math.min(1, dt * 7);
-        camera.rotation.set(me.pitch + me.recoil, me.yaw, (me.downed ? 0.18 : 0) + me.roll);
+        camera.rotation.set(me.pitch + me.recoil, me.yaw, (me.downed ? 0.18 : 0) + me.roll + sdip * 0.085);
         const def = SHOOT_WEAPONS[me.weapons[me.slot].key];
         const zoom = 1 + (def.zoom - 1) * me.adsT;
-        const fov = BASE_FOV / zoom + (me.sprinting ? 7 : 0);
+        const fov = BASE_FOV / zoom + (me.sprinting ? 7 : 0) + sdip * 9;
         if (Math.abs(camera.fov - fov) > 0.01) {
           camera.fov += (fov - camera.fov) * Math.min(1, dt * 12);
           camera.updateProjectionMatrix();
@@ -16199,13 +16682,13 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         const adsX = 0, adsY = -sightY * vs, adsZ = -0.36;
         const reloadDip = me.reloadT > 0 ? Math.sin(Math.min(1, me.reloadT / def.reload) * Math.PI) * 0.25 : 0;
         vm.position.set(
-          hipX + (adsX - hipX) * me.adsT + Math.sin(bob * 0.8) * 0.012 * (1 - me.adsT),
-          hipY + (adsY - hipY) * me.adsT - reloadDip + Math.abs(Math.cos(bob * 0.8)) * 0.012 * (1 - me.adsT),
+          hipX + (adsX - hipX) * me.adsT + Math.sin(bob * 0.8) * 0.012 * (1 - me.adsT) + sdip * 0.045 * (1 - me.adsT),
+          hipY + (adsY - hipY) * me.adsT - reloadDip + Math.abs(Math.cos(bob * 0.8)) * 0.012 * (1 - me.adsT) - sdip * 0.03 * (1 - me.adsT),
           hipZ + (adsZ - hipZ) * me.adsT + me.kick * 0.07
         );
         me.swayX = (me.swayX || 0) * Math.exp(-dt * 8);
         me.swayY = (me.swayY || 0) * Math.exp(-dt * 8);
-        vm.rotation.set(me.kick * 0.12 + reloadDip * 1.2 - me.swayY, -me.swayX, me.swayX * 0.6);
+        vm.rotation.set(me.kick * 0.12 + reloadDip * 1.2 - me.swayY, -me.swayX, me.swayX * 0.6 - sdip * 0.36 * (1 - me.adsT * 0.7));
         vm.position.y -= me.landDip || 0;
         if (me.swingT > 0) {
           // wind-up, then a slash across the screen
@@ -16390,6 +16873,15 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           }
           // an airdropped golden AK nobody has picked up yet
           drops.forEach(dp => { if (dp.landed && !me.dead) zmarks.push({ k: '👑', c: '#facc15', name: 'GOLD AK', ...proj(dp.x, 2.2, dp.z) }); });
+          if (DESK && tacObj && !me.dead) {
+            const ic = tacObj.kind === 'pod' ? '📡' : tacObj.kind === 'relay' ? '⚡' : '👑';
+            const nm = tacObj.kind === 'pod' ? 'SUPPLY POD' : tacObj.kind === 'relay' ? 'POWER RELAY' : 'ALPHA BOUNTY';
+            zmarks.push({ k: ic, c: tacObj.color, name: nm, ...proj(tacObj.x, tacObj.kind === 'hvt' ? 3.2 : 3.6, tacObj.z0) });
+          }
+          if (DESK && world.ping && world.ping.t > 0 && !me.dead) {
+            const pz = world.ping.kind === 'z' ? world.ping.z0 : world.ping.z;
+            zmarks.push({ k: world.ping.kind === 'z' ? '🎯' : '📍', c: world.ping.kind === 'z' ? '#f87171' : '#38bdf8', name: world.ping.kind === 'z' ? 'FOCUS' : 'PING', ...proj(world.ping.x, (world.ping.y || 0) + 2.5, pz) });
+          }
           fighters.forEach(f => {
             if (f.isMe || !f.downed || f.dead) return;
             zmarks.push({ k: '🆘', c: '#f87171', name: f.name, ...proj(f.pos.x, f.pos.y + 2, f.pos.z) });
@@ -16426,6 +16918,10 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           nadePct: me.grenades < NADE_MAX ? (me.nadeCd || 0) / NADE_CD : 1,
           meds: me.medkits || 0,
           frenzy: zombie ? Math.max(0, Math.ceil(world.frenzyT)) : 0,
+          hvtBoost: DESK ? Math.max(0, Math.ceil(world.hvtBoostT || 0)) : 0,
+          cook: !IS_TOUCH && me.cooking ? { rem: Math.max(0.28, 1.9 - (me.cookT || 0)), pct: Math.min(1, (me.cookT || 0) / 1.65) } : null,
+          combo: !IS_TOUCH && (me.combo || 0) >= 2 && (me.comboT || 0) > 0 ? { n: me.combo, pct: Math.min(1, me.comboT / 4.0) } : null,
+          tacObj: DESK && tacObj ? { kind: tacObj.kind, title: tacObj.title, sub: tacObj.sub, color: tacObj.color, pct: Math.min(100, Math.round((tacObj.prog / Math.max(0.01, tacObj.need)) * 100)), t: Math.max(0, Math.ceil(tacObj.t)), dist: Math.round(Math.hypot(tacObj.x - me.pos.x, tacObj.z0 - me.pos.z)) } : null,
           reviveHint: zombie && me.nearDowned && !me.revTo && !me.dead ? me.nearDowned.name : null,
           ladderHint: !!me.nearLadder && !me.climbing,
           siege,
@@ -16572,6 +17068,17 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           <div className="w-24 h-1.5 bg-black/50 rounded mt-0.5 overflow-hidden"><div className="h-full bg-rose-500" style={{ width: `${hud.aim.hp}%` }} /></div>
         </div>
       )}
+      {!IS_TOUCH && hud.cook && !hud.dead && (
+        <div className="absolute left-1/2 top-[63%] -translate-x-1/2 pointer-events-none z-20 flex flex-col items-center">
+          <div className={`px-3 py-1 rounded-xl border-2 bg-slate-950/90 shadow-lg flex items-center gap-2 ${hud.cook.rem < 0.75 ? 'border-rose-500 text-rose-300 animate-pulse' : 'border-amber-400 text-amber-200'}`}>
+            <span className="text-xs md:text-sm font-black tracking-wide">💣 COOKING · {hud.cook.rem.toFixed(1)}s</span>
+          </div>
+          <div className="w-40 h-2 mt-1 bg-slate-900/90 rounded-full overflow-hidden border border-white/25">
+            <div className={`h-full transition-none ${hud.cook.rem < 0.75 ? 'bg-rose-500' : 'bg-amber-400'}`} style={{ width: `${Math.round(hud.cook.pct * 100)}%` }} />
+          </div>
+          <div className="text-[10px] font-bold text-slate-200 mt-0.5" style={{ textShadow: '0 1px 2px #000' }}>Release F to throw along arc</div>
+        </div>
+      )}
 
       {/* top centre: timer / wave */}
       <div className="absolute left-1/2 -translate-x-1/2 top-0 safe-top z-20 flex flex-col items-center gap-1 pointer-events-none">
@@ -16653,6 +17160,23 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           <div className={`${IS_TOUCH && isPortrait ? 'text-[8px] px-1.5 py-0.5 max-w-[130px] truncate' : 'text-[9px] md:text-[10px] px-2 py-0.5'} font-black rounded bg-slate-900/70`}>FIRST TO {KILL_TARGET}{leader ? ` · ${leader.name} ${leader.kills}` : ''}</div>
         )}
         </>
+        )}
+        {!IS_TOUCH && hud.hvtBoost > 0 && (
+          <div className="text-xs md:text-sm px-3 py-0.5 font-black rounded-full bg-yellow-300 text-slate-950 border border-slate-900 shadow">👑 SQUAD OVERCHARGE +30% DMG · {hud.hvtBoost}s</div>
+        )}
+        {!IS_TOUCH && hud.tacObj && (
+          <div className="w-[280px] md:w-[380px] px-3 py-1.5 rounded-xl bg-slate-950/88 border-2 shadow-lg text-left" style={{ borderColor: hud.tacObj.color }}>
+            <div className="flex items-center justify-between gap-2 text-xs md:text-sm font-black">
+              <span className="truncate" style={{ color: hud.tacObj.color }}>{hud.tacObj.title}</span>
+              <span className="font-mono text-white shrink-0">{hud.tacObj.dist}m · {hud.tacObj.t}s</span>
+            </div>
+            {hud.tacObj.kind !== 'hvt' && (
+              <div className="h-2 mt-1 bg-slate-800 rounded-full overflow-hidden">
+                <div className="h-full transition-all duration-100" style={{ width: `${hud.tacObj.pct}%`, background: hud.tacObj.color }} />
+              </div>
+            )}
+            <div className="text-[11px] font-bold text-slate-200 mt-0.5 truncate">{hud.tacObj.sub}{hud.tacObj.kind !== 'hvt' && hud.tacObj.pct > 0 ? ` · ${hud.tacObj.pct}%` : ''}</div>
+          </div>
         )}
         {story !== null && CHAPTERS[story] && (
           <div className="text-[9px] md:text-[10px] font-black px-2 py-0.5 rounded-full border max-w-[62vw] truncate" style={{ background: 'rgba(2,6,23,0.8)', borderColor: CHAPTERS[story].color, color: CHAPTERS[story].color }}>📖 CH.{CHAPTERS[story].n} · {CHAPTERS[story].goal}</div>
@@ -16746,6 +17270,17 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
 
       {/* right: weapon pills + ammo */}
       <div className={`absolute right-0 safe-x z-20 pointer-events-none text-right ${IS_TOUCH ? (hud.zombie ? 'top-[calc(env(safe-area-inset-top)+104px)]' : 'top-[calc(env(safe-area-inset-top)+70px)]') : 'bottom-0 safe-bottom'}`}>
+        {!IS_TOUCH && hud.combo && !hud.dead && (
+          <div className="mb-1.5 ml-auto inline-flex flex-col items-end px-3 py-1 rounded-xl bg-slate-950/90 border-2 border-amber-400 shadow-lg">
+            <div className="flex items-center gap-1.5 text-sm md:text-base font-black text-amber-300">
+              <span>🔥 ×{hud.combo.n} COMBO</span>
+              <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-200">-CD</span>
+            </div>
+            <div className="w-28 h-1.5 mt-0.5 bg-slate-800 rounded-full overflow-hidden">
+              <div className="h-full bg-gradient-to-r from-amber-400 to-rose-500" style={{ width: `${Math.round(hud.combo.pct * 100)}%` }} />
+            </div>
+          </div>
+        )}
         <div className={`flex flex-wrap justify-end gap-1 mb-1 ml-auto ${IS_TOUCH ? (isPortrait ? 'max-w-[186px]' : 'max-w-[260px]') : 'gap-1.5 max-w-[340px]'}`}>
           {hud.weapons.map((wp, i) => (
             <div
@@ -16992,15 +17527,17 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
             </div>
             <div className="pause-keys grid grid-cols-[auto_1fr] lg:grid-cols-[auto_1fr_auto_1fr] items-center gap-x-4 gap-y-3 text-left text-[16px] md:text-[17px] leading-snug mt-6 text-slate-100">
               <span className="flex gap-1"><span className="keycap">W</span><span className="keycap">A</span><span className="keycap">S</span><span className="keycap">D</span></span><span>Move · <span className="keycap">SHIFT</span> sprint</span>
+              <span className="keycap">CTRL</span><span><b>Power Slide</b> · tackles &amp; stuns zombies · tap <span className="keycap">SPACE</span> mid-slide to slide-jump</span>
               <span className="keycap">MOUSE</span><span>Aim · left click shoot · <b>right click SHOVE</b> · hold Z to aim down sights · 6 = hand weapon</span>
               <span className="keycap">WHEEL</span><span>Switch weapon (or <span className="keycap">1</span>–<span className="keycap">5</span>, <span className="keycap">Q</span> last gun)</span>
               <span className="keycap">X</span><span>Swap for the gun you stand on · elsewhere: drop the gun in your hands</span>
               <span className="keycap">SPACE</span><span>Jump · cyan pads launch you onto rooftops</span>
               <span className="keycap">R</span><span>Reload · ammo is endless</span>
-              <span className="keycap">F</span><span>Throw a grenade 💣 (recharges automatically)</span>
+              <span className="keycap">F</span><span>Tap quick-throw · <b>HOLD to aim 3D arc &amp; cook frag grenade</b> 💣</span>
               {variant === 'zombie' && (<>
+                <span className="keycap">MID 🖱️ / ALT</span><span><b>Tactical Squad Ping</b> · mark zombie target 🎯 or tell scouts where to hold 📍</span>
                 <span className="keycap">H</span><span>Throw a medkit ➕ at a teammate (or instant self-heal)</span>
-                <span className="keycap">T</span><span>Shout "ON ME!" · bots regroup on you</span>
+                <span className="keycap">T</span><span>Shout "ON ME!" · bots regroup on you (clears ping)</span>
                 <span className="keycap">HOLD 🖱️</span><span>Hold left click next to a downed teammate to revive</span>
                 <span className="text-2xl text-center">🪜</span><span>Walk into a yellow ladder to climb onto the roof</span>
               </>)}
