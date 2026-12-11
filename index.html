@@ -4023,7 +4023,8 @@ const SHOOT_VENUES = {
   sunnybank: { name: 'SUNNYBANK PLAZA', icon: '🍜', sub: 'Cyan-lit Mains Rd facade, Hakataya Ramen, Landmark tower & sunburst pylon', col: '#38bdf8' },
   marketsq: { name: 'MARKET SQUARE', icon: '🏮', sub: 'Mint-green neon facade, bronze V-lattice, 3-bay courtyard & skewer stalls', col: '#f472b6' },
   gardencity: { name: 'GARDEN CITY', icon: '🛍️', sub: 'Westfield Town Square LED pond, glowing orbs, The Palms & Event Cinemas', col: '#60a5fa' },
-  brisbane: { name: 'BRISBANE CBD', icon: '🌉', sub: 'Queen St Mall arch, City Hall tower, rainbow Story Bridge & Wheel of Brisbane', col: '#2dd4bf' }
+  brisbane: { name: 'BRISBANE CBD', icon: '🌉', sub: 'Queen St Mall arch, City Hall tower, rainbow Story Bridge & Wheel of Brisbane', col: '#2dd4bf' },
+  citadel: { name: 'FINAL CITADEL', icon: '🏰', sub: '1 tall 4-floor fortress tower · 360° shooting windows, 10 hordes, 1000+ zombies, 8+ MG nests & full armory', col: '#ef4444' }
 };
 const cleanVenue = v => (SHOOT_VENUES[v] ? v : 'town');
 // reloads are ~45% quicker and every mag holds about 50% more than launch day
@@ -4034,7 +4035,7 @@ const SHOOT_WEAPONS = {
   smg: { name: 'DEGEN SMG', short: 'SMG', icon: '⚡', dmg: 15, rate: 0.068, mag: 60, reload: 0.75, spread: 0.028, moveSpread: 0.025, pellets: 1, auto: true, recoil: 0.011, snd: 'shot_pistol', zoom: 1.25 },
   shotgun: { name: 'FLOOR SWEEPER', short: 'SHOTGUN', icon: '💥', dmg: 13, rate: 0.8, mag: 10, reload: 1.0, spread: 0.085, moveSpread: 0.02, pellets: 9, auto: false, recoil: 0.07, snd: 'shot_shotgun', zoom: 1.15 },
   gatling: { name: 'WOODEN GATLING', short: 'GATLING', icon: '🌀', dmg: 13, rate: 0.04, slowRate: 0.17, mag: 200, reload: 1.4, spread: 0.03, moveSpread: 0.03, pellets: 1, auto: true, recoil: 0.005, snd: 'shot_gatling', zoom: 1.1, spinUp: true, vmScale: 0.48, hip: [0.3, -0.36, -0.62] },
-  rpg: { name: 'RPG-7', short: 'RPG', icon: '🚀', dmg: 100, rate: 0.9, mag: 3, reload: 1.2, spread: 0.003, moveSpread: 0.01, pellets: 1, auto: false, recoil: 0.11, snd: 'shot_rpg', zoom: 1.3, rocket: true, vmScale: 0.6, hip: [0.3, -0.24, -0.5] },
+  rpg: { name: 'RPG-7', short: 'RPG', icon: '🚀', dmg: IS_TOUCH ? 100 : 145, rate: IS_TOUCH ? 0.9 : 0.44, mag: IS_TOUCH ? 3 : 6, reload: IS_TOUCH ? 1.2 : 0.78, spread: 0.003, moveSpread: 0.01, pellets: 1, auto: !IS_TOUCH, recoil: IS_TOUCH ? 0.11 : 0.075, snd: 'shot_rpg', zoom: 1.35, rocket: true, rspeed: IS_TOUCH ? 48 : 74, vmScale: 0.6, hip: [0.3, -0.24, -0.5] },
   golden: { name: 'GOLDEN AK', short: 'GOLD AK', icon: '👑', dmg: 55, rate: 0.09, mag: 75, reload: 0.7, spread: 0.01, moveSpread: 0.025, pellets: 1, auto: true, recoil: 0.016, snd: 'shot_ak', zoom: 1.5 },
   sniper: { name: 'MOON SNIPER', short: 'SNIPER', icon: '🎯', dmg: 95, rate: 1.0, mag: 8, reload: 1.1, spread: 0.002, moveSpread: 0.05, pellets: 1, auto: false, recoil: 0.09, snd: 'shot_sniper', zoom: 3.6, pierce: 4 },
   flamer: { name: 'DRAGON BREATH', short: 'FLAMER', icon: '🐉', dmg: 9, rate: 0.05, mag: 160, reload: 1.1, spread: 0.075, moveSpread: 0.02, pellets: 3, auto: true, recoil: 0.002, snd: 'shot_flame', zoom: 1.1, flame: true, range: 14 },
@@ -4065,8 +4066,9 @@ const noEmoji = t => String(t || '').replace(/[\p{Extended_Pictographic}\u{FE0F}
 const weaponMag = w => SHOOT_WEAPONS[w.key].mag * (w.dual ? 2 : 1);
 const SHOOT_PICKUPS = {
   ak: { icon: '🔥', label: 'AK-47', color: '#f97316' },
+  golden: { icon: '👑', label: 'GOLDEN AK · 55 dmg · 75-rd mag', color: '#facc15' },
   gatling: { icon: '🌀', label: 'WOODEN GATLING · hold fire to spin up', color: '#d6a76a' },
-  rpg: { icon: '🚀', label: 'RPG-7 · 3 rockets per load', color: '#84cc16' },
+  rpg: { icon: '🚀', label: IS_TOUCH ? 'RPG-7 · 3 rockets per load' : 'RPG-7 · 6 rapid rockets · grab 2 for DUAL RPG', color: '#84cc16' },
   shotgun: { icon: '💥', label: 'FLOOR SWEEPER (shotgun)', color: '#fb7185' },
   smg: { icon: '⚡', label: 'DEGEN SMG', color: '#a3e635' },
   sniper: { icon: '🎯', label: 'MOON SNIPER · hold Z / tap ADS to scope · pierces', color: '#38bdf8' },
@@ -5984,12 +5986,23 @@ function buildGunModelFresh(key, view, dual = false) {
     g.userData.barrels = barrels;
     g.userData.heatMat = tubeMat;
   } else if (key === 'rpg') {
-    const tubeM = mat(0x1f2125, { metalness: 0.5, roughness: 0.45 }), woodM = mat(0x9a5b2a, { metalness: 0, roughness: 0.6 }), gripM = mat(0x3a2a1e, { metalness: 0, roughness: 0.8 }), greenM = mat(0x3f5a3a, { metalness: 0.3, roughness: 0.5 }), fuseM = mat(0xcbd5e1, { metalness: 1, roughness: 0.2 });
-    const wear = !IS_TOUCH ? mat(0x8c96a4, { metalness: 0.82, roughness: 0.35 }) : null;
-    const bandY = !IS_TOUCH ? mat(0xe4bd2c, { metalness: 0.1, roughness: 0.55 }) : null;
-    const offsets = dual ? [-0.14, 0.14] : [0];
-    const cyl = (r1, r2, len, z, m, y = 0, x = 0, parent = g) => {
-      const c = new THREE.Mesh(new THREE.CylinderGeometry(r1, r2, len, 12), m);
+    const tubeM = mat(!IS_TOUCH ? 0x222832 : 0x1f2125, { metalness: !IS_TOUCH ? 0.65 : 0.5, roughness: !IS_TOUCH ? 0.38 : 0.45 });
+    const tubeDark = !IS_TOUCH ? mat(0x14171d, { metalness: 0.55, roughness: 0.48 }) : tubeM;
+    const woodM = mat(!IS_TOUCH ? 0x8f4320 : 0x9a5b2a, { metalness: 0.06, roughness: !IS_TOUCH ? 0.44 : 0.6 });
+    const woodD = !IS_TOUCH ? mat(0x5c2710, { metalness: 0.05, roughness: 0.52 }) : woodM;
+    const gripM = mat(!IS_TOUCH ? 0x2a1d17 : 0x3a2a1e, { metalness: 0.05, roughness: 0.72 });
+    const greenM = mat(!IS_TOUCH ? 0x456338 : 0x3f5a3a, { metalness: !IS_TOUCH ? 0.35 : 0.3, roughness: !IS_TOUCH ? 0.42 : 0.5 });
+    const greenD = !IS_TOUCH ? mat(0x2d4324, { metalness: 0.35, roughness: 0.5 }) : greenM;
+    const fuseM = mat(0xdce3ec, { metalness: 0.95, roughness: 0.2 });
+    const wear = !IS_TOUCH ? mat(0x98a4b3, { metalness: 0.88, roughness: 0.28 }) : null;
+    const brass = !IS_TOUCH ? mat(0xe2b646, { metalness: 0.86, roughness: 0.26 }) : null;
+    const bandY = !IS_TOUCH ? mat(0xfacc15, { metalness: 0.12, roughness: 0.45 }) : null;
+    const bandR = !IS_TOUCH ? mat(0xdc2626, { metalness: 0.15, roughness: 0.48 }) : null;
+    const scopeLens = !IS_TOUCH ? new THREE.MeshBasicMaterial({ color: 0x34d399, depthTest: true, depthWrite: true, fog: false }) : null;
+    const sightDot = !IS_TOUCH ? new THREE.MeshBasicMaterial({ color: 0xfef08a, depthTest: true, depthWrite: true, fog: false }) : null;
+    const offsets = dual ? [-0.155, 0.155] : [0];
+    const cyl = (r1, r2, len, z, m, y = 0, x = 0, parent = g, seg = 14) => {
+      const c = new THREE.Mesh(new THREE.CylinderGeometry(r1, r2, len, seg), m);
       c.rotation.x = Math.PI / 2;
       c.position.set(x, y, z);
       parent.add(c);
@@ -5997,47 +6010,101 @@ function buildGunModelFresh(key, view, dual = false) {
     };
     const warhead = new THREE.Group();
     offsets.forEach(ox => {
-      cyl(0.1, 0.05, 0.14, 0.5, tubeM, 0, ox);
-      cyl(0.06, 0.06, 1.0, -0.05, tubeM, 0, ox);
-      cyl(0.085, 0.085, 0.36, 0.12, woodM, 0, ox);
+      // flared rear venturi cone + main launch tube + contoured mahogany heatshield
+      cyl(0.108, 0.054, 0.17, 0.51, tubeM, 0, ox);
+      cyl(0.062, 0.062, 1.02, -0.05, tubeM, 0, ox);
+      cyl(0.086, 0.086, 0.38, 0.12, woodM, 0, ox);
       if (!IS_TOUCH) {
-        // steel heat-shield clamp bands, center strap, rear venturi collar & muzzle bell rim
-        cyl(0.104, 0.104, 0.02, 0.56, wear, 0, ox);
-        cyl(0.089, 0.089, 0.022, 0.28, wear, 0, ox);
-        cyl(0.088, 0.088, 0.016, 0.12, tubeM, 0, ox);
-        cyl(0.089, 0.089, 0.022, -0.04, wear, 0, ox);
-        cyl(0.066, 0.066, 0.032, -0.53, wear, 0, ox);
+        // venturi machined blast rim, inner dark throat, muzzle crown & heavy titanium heatshield clamps
+        cyl(0.114, 0.114, 0.024, 0.585, wear, 0, ox);
+        cyl(0.088, 0.044, 0.05, 0.59, tubeDark, 0, ox);
+        cyl(0.072, 0.064, 0.05, 0.39, tubeDark, 0, ox); // mid-venturi throat collar
+        cyl(0.091, 0.091, 0.024, 0.295, wear, 0, ox); // rear steel clamp
+        cyl(0.09, 0.09, 0.018, 0.12, brass, 0, ox); // center brass retaining band
+        cyl(0.091, 0.091, 0.024, -0.055, wear, 0, ox); // front steel clamp
+        // sculpted cooling ribs along mahogany heatshield
+        for (let r = 0; r < 6; r++) {
+          const rz = 0.24 - r * 0.048;
+          if (Math.abs(rz - 0.12) < 0.02) continue;
+          cyl(0.089, 0.089, 0.012, rz, woodD, 0, ox);
+        }
+        cyl(0.074, 0.068, 0.045, -0.535, wear, 0, ox); // flared muzzle bell collar
+        cyl(0.077, 0.077, 0.014, -0.555, brass, 0, ox); // front brass lip
+        // top tactical rail spine + side sling lugs
+        part(0.028, 0.016, 0.52, ox, 0.068, -0.25, tubeDark);
+        part(0.016, 0.026, 0.036, ox - 0.064, -0.01, -0.42, wear);
+        part(0.016, 0.026, 0.036, ox - 0.064, -0.01, 0.34, wear);
       }
-      const wb = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.045, 0.24, 12), greenM);
+      // PG-7V warhead: tapered olive body, HE yellow band, crimson warning stripe, piezo nose & folded fins
+      const wb = new THREE.Mesh(new THREE.CylinderGeometry(0.114, 0.046, 0.24, 14), greenM);
       wb.rotation.x = -Math.PI / 2;
-      wb.position.set(ox, 0, -0.66);
-      const wt = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.3, 12), greenM);
+      wb.position.set(ox, 0, -0.665);
+      const wt = new THREE.Mesh(new THREE.ConeGeometry(0.114, 0.31, 14), greenM);
       wt.rotation.x = -Math.PI / 2;
-      wt.position.set(ox, 0, -0.93);
-      const fuse = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.06, 8), fuseM);
+      wt.position.set(ox, 0, -0.94);
+      const fuse = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.022, 0.075, 10), fuseM);
       fuse.rotation.x = Math.PI / 2;
-      fuse.position.set(ox, 0, -1.1);
+      fuse.position.set(ox, 0, -1.115);
       warhead.add(wb, wt, fuse);
       if (!IS_TOUCH) {
-        cyl(0.052, 0.052, 0.024, -0.565, wear, 0, ox, warhead); // booster neck collar
-        cyl(0.113, 0.113, 0.028, -0.78, bandY, 0, ox, warhead); // yellow explosive warhead band
-        cyl(0.032, 0.055, 0.06, -1.03, wear, 0, ox, warhead); // steel piezo nose cap
+        cyl(0.056, 0.052, 0.032, -0.565, wear, 0, ox, warhead); // rocket booster collar
+        cyl(0.118, 0.118, 0.032, -0.785, bandY, 0, ox, warhead); // hi-vis yellow HE warhead band
+        cyl(0.116, 0.116, 0.016, -0.745, bandR, 0, ox, warhead); // crimson explosive warning ring
+        cyl(0.095, 0.11, 0.026, -0.825, greenD, 0, ox, warhead); // warhead seam bevel
+        cyl(0.036, 0.062, 0.065, -1.045, brass, 0, ox, warhead); // machined brass piezo cone
+        cyl(0.01, 0.016, 0.03, -1.155, wear, 0, ox, warhead, 8); // tip impact probe
+        // 4 folded stabilization fins around booster neck
+        for (let fi = 0; fi < 4; fi++) {
+          const fa = fi * Math.PI / 2 + Math.PI / 4;
+          const fin = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.034, 0.09), tubeDark);
+          fin.position.set(ox + Math.cos(fa) * 0.054, Math.sin(fa) * 0.054, -0.59);
+          fin.rotation.z = fa;
+          warhead.add(fin);
+        }
       }
     });
     if (dual) {
-      part(0.32, 0.05, 0.08, 0, 0, -0.25, tubeM);
-      part(0.32, 0.05, 0.08, 0, 0, 0.22, tubeM);
+      if (!IS_TOUCH) {
+        // heavy bolted twin-tube cross-yoke brackets with tactical hazard plate
+        part(0.38, 0.068, 0.095, 0, 0, -0.26, tubeDark);
+        part(0.38, 0.068, 0.095, 0, 0, 0.24, tubeDark);
+        part(0.32, 0.016, 0.08, 0, 0.038, -0.26, bandY);
+        part(0.1, 0.018, 0.082, 0, 0.039, -0.26, tubeDark);
+        part(0.34, 0.02, 0.06, 0, 0.038, 0.24, wear);
+        [-0.12, 0.12].forEach(bx => {
+          part(0.022, 0.085, 0.022, bx, 0, -0.26, brass);
+          part(0.022, 0.085, 0.022, bx, 0, 0.24, brass);
+        });
+      } else {
+        part(0.32, 0.05, 0.08, 0, 0, -0.25, tubeM);
+        part(0.32, 0.05, 0.08, 0, 0, 0.22, tubeM);
+      }
     }
-    part(0.05, 0.16, 0.06, 0, -0.11, -0.16, gripM).rotation.x = 0.2;
-    part(0.05, 0.16, 0.06, 0, -0.11, 0.12, gripM).rotation.x = 0.2;
+    // ergonomic pistol grip + forward support grip + trigger guard
+    part(0.052, 0.165, 0.062, 0, -0.11, -0.16, gripM).rotation.x = 0.22;
+    part(0.052, 0.165, 0.062, 0, -0.11, 0.12, gripM).rotation.x = 0.22;
     if (IS_TOUCH) {
       part(0.03, 0.08, 0.05, 0, 0.08, -0.3, tubeM);
     } else {
-      // open flip-up iron ladder sight frame & front trigger guard loop
-      part(0.03, 0.04, 0.05, 0, 0.065, -0.3, tubeM);
-      [-0.028, 0.028].forEach(sx => part(0.01, 0.09, 0.014, sx, 0.115, -0.32, wear));
-      part(0.066, 0.012, 0.014, 0, 0.158, -0.32, wear);
-      part(0.018, 0.016, 0.085, 0, -0.135, -0.22, tubeM);
+      part(0.058, 0.022, 0.068, 0, -0.19, -0.18, wear); // pistol grip brass/steel pommel
+      part(0.058, 0.022, 0.068, 0, -0.19, 0.1, wear);
+      part(0.018, 0.016, 0.095, 0, -0.135, -0.225, tubeDark); // trigger guard
+      part(0.01, 0.036, 0.014, 0, -0.102, -0.205, brass); // trigger blade
+      // hooded front flip-up ladder sight + glowing tritium pip
+      part(0.034, 0.038, 0.052, 0, 0.072, -0.34, tubeDark);
+      [-0.03, 0.03].forEach(sx => part(0.01, 0.092, 0.014, sx, 0.118, -0.35, wear));
+      part(0.07, 0.012, 0.016, 0, 0.162, -0.35, wear);
+      part(0.01, 0.01, 0.012, 0, 0.112, -0.35, sightDot); // center aim pip aligned to sightY
+      // PGO-7 side-mounted optical rangefinder scope (left side on single, top-center bridge on dual)
+      const sx0 = dual ? 0 : -0.092, sy0 = dual ? 0.112 : 0.095;
+      part(dual ? 0.044 : 0.065, 0.026, 0.06, dual ? 0 : -0.055, dual ? 0.062 : 0.048, -0.1, tubeDark); // dovetail mount arm
+      cyl(0.028, 0.032, 0.24, -0.09, tubeDark, sy0, sx0, g, 12); // main scope tube
+      cyl(0.036, 0.034, 0.045, -0.21, tubeM, sy0, sx0, g, 12); // objective bell
+      cyl(0.032, 0.026, 0.055, 0.04, gripM, sy0, sx0, g, 12); // rubber eyecup
+      cyl(0.031, 0.031, 0.008, -0.232, scopeLens, sy0, sx0, g, 12); // emerald objective lens glow
+      cyl(0.034, 0.034, 0.014, -0.16, brass, sy0, sx0, g, 12); // brass magnification ring
+      part(0.018, 0.022, 0.018, sx0, sy0 + 0.035, -0.1, wear); // elevation turret
+      part(0.022, 0.018, 0.018, sx0 - 0.035, sy0, -0.1, wear); // windage turret
     }
     g.add(warhead);
     g.userData.warhead = warhead;
@@ -6361,7 +6428,7 @@ function buildShootoutMap(scene, cinematic, zmap = false, venue = 'town') {
       scene.add(e);
     }
     if (!o.noCollide) {
-      colliders.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2, bottom: y0, top: y0 + h });
+      colliders.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2, bottom: y0, top: y0 + h, ...(o.stair ? { stair: true } : {}) });
       solids.push(m);
     } else if (!o.noDeco && w < 24 && d < 24 && h > 0.2 && y0 < 30) {
       // decoration you can walk through (roof AC units, vents, parapet coping, awnings): kept as boxes so things
@@ -6542,7 +6609,8 @@ function buildShootoutMap(scene, cinematic, zmap = false, venue = 'town') {
     sunnybank: [0xbeb4a4, 0xf3eadb, 0x93897a, 0xc9beac],
     marketsq: [0xada397, 0xeae0d1, 0x857c71, 0xbfb4a3],
     gardencity: [0xb4b8be, 0xeeeae3, 0x8b8e93, 0xc3c0b9],
-    brisbane: [0xa6b0be, 0xe4e8ee, 0x808996, 0xb8c0ca]
+    brisbane: [0xa6b0be, 0xe4e8ee, 0x808996, 0xb8c0ca],
+    citadel: [0x8c96a8, 0xd8dce3, 0x6b7280, 0x9ca3af]
   }[V] || [0xb9b4c4, 0xf6f0e6, 0x8f8c86, 0xb3a994];
   const groundMat = new THREE.MeshStandardMaterial({ color: FLIP_ART ? (zmap ? GROUND_C[0] : GROUND_C[1]) : zmap ? GROUND_C[2] : GROUND_C[3], map: surfTex('pavement'), roughness: 0.95 });
   if (FLIP_ART) groundMat.userData.noFlip = true;
@@ -8381,8 +8449,270 @@ function buildShootoutMap(scene, cinematic, zmap = false, venue = 'town') {
     vd.zspawns = [[-82, -46], [-82, 8], [-82, 62], [82, -46], [82, 8], [82, 62], [-60, -78], [60, -78], [0, -78], [-82, -80], [82, 82], [82, -80], [-82, 82], [-58, 82], [58, 82], [30, 82], [-58, -50], [58, -50]];
   };
 
+  // ---- FINAL CITADEL: 1 massive 4-floor tall fortress tower with 40 wide 360° shooting windows in a vast open kill-zone ----
+  const buildCitadel = () => {
+    const fortM = brisM(0x475569, 0.86);          // reinforced bunker concrete
+    const fortDark = brisM(0x1e293b, 0.58, 0.42); // heavy gunmetal steel pilasters & beams
+    const slabM = brisM(0x64748b, 0.88);          // interior concrete floor slabs
+    const sillM2 = brisM(0x334155, 0.72, 0.28);   // armoured window sills & battlements
+    const trimR = brisM(0xb91c1c, 0.62);          // crimson fortress war-stripe
+    const treadM = brisM(0x92400e, 0.74);         // industrial steel-grate stair treads
+    const treadEdge = glowM(0xfbbf24, 0.85);      // amber stair-edge strip lights
+    const coreGlow = glowM(0xfde68a, 0.85);       // warm interior ceiling/core strip
+    const beaconRed = glowM(0xff2d2d, 0.95);      // rooftop aviation & perimeter danger beacons
+    const lineM = brisM(0xd97706, 0.85);          // kill-zone tactical range lines
+    const whiteHeli = glowM(0xfef9c3, 0.85);      // rooftop helipad H marking
+    const W = 30, H_F = 4.6, T_W = 0.6, SLAB = 0.35;
+    const HALF = W / 2; // 15
+
+    // Vast moonlit dark-asphalt kill-zone apron + painted tactical range rings (26m, 46m, 66m) so incoming hordes read clearly from afar
+    box(0, 0, 170, 0.03, 170, 0, { mat: brisM(0x1b212c, 0.94), y: 0, noCollide: true, noEdge: true, noDeco: true });
+    box(0, 0, 38, 0.045, 38, 0, { mat: brisM(0x28303e, 0.9), y: 0, noCollide: true, noEdge: true, noDeco: true });
+    [28, 48, 68].forEach((r, ri) => {
+      const col = ri === 0 ? trimR : lineM;
+      box(0, -r, r * 2, 0.05, 0.32, 0, { mat: col, y: 0.01, noCollide: true, noEdge: true, noDeco: true });
+      box(0, r, r * 2, 0.05, 0.32, 0, { mat: col, y: 0.01, noCollide: true, noEdge: true, noDeco: true });
+      box(-r, 0, 0.32, 0.05, r * 2, 0, { mat: col, y: 0.01, noCollide: true, noEdge: true, noDeco: true });
+      box(r, 0, 0.32, 0.05, r * 2, 0, { mat: col, y: 0.01, noCollide: true, noEdge: true, noDeco: true });
+    });
+
+    // Helper: split floor slab around 2 disjoint inner-core stairwell cutouts (E/W x=±5.0 z∈[-4.6,4.25]; N/S z=±7.2 x∈[-4.6,4.25]) so ALL 40 outer windows & stair headroom stay 100% clear!
+    const placeFloorSlab = (yTop, ewHoles) => {
+      const y0 = yTop - SLAB;
+      if (ewHoles) {
+        // E/W inner stairwells: x in [-6.6,-3.4] & [3.4,6.6], z in [-4.6,+4.25]; wide 7.8m outer panoramic gun decks!
+        box(-10.5, 0, 7.8, SLAB, 28.8, 0, { mat: slabM, y: y0, noEdge: true });
+        box(10.5, 0, 7.8, SLAB, 28.8, 0, { mat: slabM, y: y0, noEdge: true });
+        box(0, 0, 6.8, SLAB, 28.8, 0, { mat: slabM, y: y0, noEdge: true });
+        [-5.0, 5.0].forEach(sx => {
+          box(sx, -9.5, 3.2, SLAB, 9.8, 0, { mat: slabM, y: y0, noEdge: true });
+          box(sx, 9.325, 3.2, SLAB, 10.15, 0, { mat: slabM, y: y0, noEdge: true });
+        });
+      } else {
+        // N/S inner stairwells: z in [-8.8,-5.6] & [5.6,8.8], x in [-4.6,+4.25]; 100% disjoint from E/W stairs + wide 5.6m outer panoramic gun decks!
+        box(0, -11.6, 28.8, SLAB, 5.6, 0, { mat: slabM, y: y0, noEdge: true });
+        box(0, 11.6, 28.8, SLAB, 5.6, 0, { mat: slabM, y: y0, noEdge: true });
+        box(0, 0, 28.8, SLAB, 11.2, 0, { mat: slabM, y: y0, noEdge: true });
+        [-7.2, 7.2].forEach(sz => {
+          box(-9.5, sz, 9.8, SLAB, 3.2, 0, { mat: slabM, y: y0, noEdge: true });
+          box(9.325, sz, 10.15, SLAB, 3.2, 0, { mat: slabM, y: y0, noEdge: true });
+        });
+      }
+      // Subtle floor-ceiling warm strip lights around inner gun gallery
+      [[-8.5, -8.5], [8.5, -8.5], [-8.5, 8.5], [8.5, 8.5]].forEach(([lx, lz]) => {
+        box(lx, lz, 2.4, 0.08, 0.34, 0, { mat: coreGlow, y: y0 - 0.06, noCollide: true, noEdge: true, noDeco: true });
+      });
+    };
+
+    // Helper: 13-step walk-up staircase (step = 0.354m <= 0.5m moveBody auto-step, stair: true so FF & zombies climb smoothly!)
+    const placeStairs = (yBase, axis, fixedPos) => {
+      const steps = 13, dy = H_F / steps, stepLen = 0.66, wSt = 2.8;
+      for (let s = 0; s < steps; s++) {
+        const yStep = yBase + s * dy;
+        const along = -4.0 + s * stepLen;
+        if (axis === 'z') {
+          box(fixedPos, along, wSt, dy, stepLen + 0.04, 0, { mat: treadM, y: yStep, stair: true, noEdge: true });
+          if (DET && s % 2 === 0) box(fixedPos, along - stepLen * 0.45, wSt - 0.3, 0.04, 0.08, 0, { mat: treadEdge, y: yStep + dy - 0.02, noCollide: true, noEdge: true, noDeco: true });
+        } else {
+          box(along, fixedPos, stepLen + 0.04, dy, wSt, 0, { mat: treadM, y: yStep, stair: true, noEdge: true });
+          if (DET && s % 2 === 0) box(along - stepLen * 0.45, fixedPos, 0.08, 0.04, wSt - 0.3, 0, { mat: treadEdge, y: yStep + dy - 0.02, noCollide: true, noEdge: true, noDeco: true });
+        }
+      }
+    };
+
+    // Helper: 4-side perimeter wall builder with wide open shooting windows (and center doors on Floor 0)
+    const buildStoryWalls = (floorIdx) => {
+      const y0 = floorIdx * H_F;
+      const wallH = H_F - SLAB; // 4.25 m clear height under next floor slab
+      const sillH = floorIdx === 0 ? 1.02 : 0.62; // low armoured firing sill on upper decks for steep downward shooting & MG nests!
+      const winTop = floorIdx === 0 ? 3.15 : 3.55;
+      const headH = wallH - winTop;
+      const sides = [
+        { alongX: true, fixed: -HALF + T_W / 2, trim: 0 },
+        { alongX: true, fixed: HALF - T_W / 2, trim: 0 },
+        { alongX: false, fixed: -HALF + T_W / 2, trim: T_W },
+        { alongX: false, fixed: HALF - T_W / 2, trim: T_W }
+      ];
+      // Pier intervals along [-15..15]; gaps between piers are WIDE OPEN shooting windows (or center door on Floor 0)
+      const piers = floorIdx === 0
+        ? [[-15, -10.9], [-6.3, -2.2], [2.2, 6.3], [10.9, 15]] // 4.4m center door + two 4.6m wide bunker windows per side!
+        : [[-15, -13.2], [-8.2, -6.4], [-1.4, 1.4], [6.4, 8.2], [13.2, 15]]; // FOUR 5.0m wide panoramic shooting windows per side!
+      const winGaps = floorIdx === 0
+        ? [[-10.9, -6.3], [6.3, 10.9]]
+        : [[-13.2, -8.2], [-6.4, -1.4], [1.4, 6.4], [8.2, 13.2]];
+
+      sides.forEach(({ alongX, fixed, trim }) => {
+        const seg = (a, b, yb, hh, m = fortM) => {
+          const ca = Math.max(-HALF + trim, a), cb = Math.min(HALF - trim, b);
+          if (cb - ca < 0.05 || hh <= 0.02) return;
+          const mid = (ca + cb) / 2, len = cb - ca;
+          if (alongX) box(mid, fixed, len, hh, T_W, 0, { mat: m, y: yb, noEdge: true });
+          else box(fixed, mid, T_W, hh, len, 0, { mat: m, y: yb, noEdge: true });
+        };
+        // Full-height structural piers
+        piers.forEach(([a, b]) => seg(a, b, y0, wallH, fortM));
+        // Upper lintel beam across all windows (and over Floor 0 center doorway)
+        if (floorIdx === 0) seg(-2.2, 2.2, y0 + 3.3, wallH - 3.3, fortDark);
+        winGaps.forEach(([a, b]) => {
+          seg(a, b, y0, sillH, sillM2);        // low armoured shooting sill
+          seg(a, b, y0 + winTop, headH, fortM); // upper window lintel
+          // Steel gun-rest lip (noCollide)
+          const mid = (a + b) / 2, len = b - a;
+          if (alongX) box(mid, fixed, len + 0.08, 0.14, T_W + 0.24, 0, { mat: fortDark, y: y0 + sillH - 0.08, noCollide: true, noEdge: true, noDeco: true });
+          else box(fixed, mid, T_W + 0.24, 0.14, len + 0.08, 0, { mat: fortDark, y: y0 + sillH - 0.08, noCollide: true, noEdge: true, noDeco: true });
+        });
+      });
+      // Exterior steel belt course + crimson tactical stripe wrapping the tower at each floor slab
+      box(0, 0, W + 0.45, 0.34, W + 0.45, 0, { mat: fortDark, y: y0 + wallH, noCollide: true, noEdge: true, noDeco: true });
+      if (floorIdx === 1) box(0, 0, W + 0.5, 0.22, W + 0.5, 0, { mat: trimR, y: y0 + wallH + 0.06, noCollide: true, noEdge: true, noDeco: true });
+    };
+
+    // Build all 3 enclosed firing stories + floor slabs + alternating inner-core staircases (±5.0 so outer windows stay 100% open!)
+    for (let fl = 0; fl < 3; fl++) buildStoryWalls(fl);
+    placeFloorSlab(H_F, true);       // Floor 1 deck (y = 4.6)
+    placeFloorSlab(H_F * 2, false);  // Floor 2 deck (y = 9.2)
+    placeFloorSlab(H_F * 3, true);   // Floor 3 Rooftop Command Deck (y = 13.8)
+    placeStairs(0, 'z', -5.0);       // Floor 0 -> 1 inner-West stair
+    placeStairs(0, 'z', 5.0);        // Floor 0 -> 1 inner-East stair
+    placeStairs(H_F, 'x', -7.2);     // Floor 1 -> 2 inner-North stair (disjoint from E/W stairs!)
+    placeStairs(H_F, 'x', 7.2);      // Floor 1 -> 2 inner-South stair (disjoint from E/W stairs!)
+    placeStairs(H_F * 2, 'z', -5.0); // Floor 2 -> 3 inner-West stair
+    placeStairs(H_F * 2, 'z', 5.0);  // Floor 2 -> 3 inner-East stair
+
+    // Central reinforced concrete & steel core pillar (3.6m x 3.6m, y = 0..13.8m) w/ amber floor rings
+    box(0, 0, 3.6, H_F * 3 - SLAB, 3.6, 0, { mat: fortDark, y: 0, noEdge: true });
+    [1.6, 6.2, 10.8].forEach(gy => {
+      box(0, 0, 3.74, 0.16, 3.74, 0, { mat: treadEdge, y: gy, noCollide: true, noEdge: true, noDeco: true });
+    });
+
+    // Heavy external corner fortress buttresses (full 14.8m height) + 4 exterior fast-climb steel ladders
+    [[-HALF, -HALF], [HALF, -HALF], [-HALF, HALF], [HALF, HALF]].forEach(([cx, cz]) => {
+      box(cx, cz, 1.35, H_F * 3 + 1.2, 1.35, 0, { mat: fortDark, y: 0, noCollide: true, noEdge: true, noDeco: true });
+      box(cx, cz, 0.45, 0.45, 0.45, 0, { mat: beaconRed, y: H_F * 3 + 1.2, noCollide: true, noEdge: true, noDeco: true });
+    });
+    addLadder(0, -HALF, 0, -1, H_F);       // North fast ladder to Floor 1
+    addLadder(0, HALF, 0, 1, H_F);         // South fast ladder to Floor 1
+    addLadder(-HALF, -9.8, -1, 0, H_F * 3);// West full-tower assault ladder to Roof
+    addLadder(HALF, 9.8, 1, 0, H_F * 3);   // East full-tower assault ladder to Roof
+
+    // Floor 3 Rooftop Command Deck (y = 13.8): low 0.60m shooting battlements + yellow Helipad H + Comms Spire
+    const rY = H_F * 3;
+    [
+      [0, -HALF + 0.3, W, 0.60, 0.55], [0, HALF - 0.3, W, 0.60, 0.55],
+      [-HALF + 0.3, 0, 0.55, 0.60, W - 1.1], [HALF - 0.3, 0, 0.55, 0.60, W - 1.1]
+    ].forEach(([bx, bz, bw, bh, bd]) => box(bx, bz, bw, bh, bd, 0, { mat: sillM2, y: rY, noEdge: true }));
+    // Helipad 'H' decal & ring solidly centered on roof core deck ([-3.2..+3.2], clear of stairwell cutouts)
+    box(0, 0, 6.4, 0.05, 6.4, 0, { mat: fortDark, y: rY, noCollide: true, noEdge: true, noDeco: true });
+    box(-1.5, 0, 0.5, 0.07, 4.0, 0, { mat: whiteHeli, y: rY + 0.02, noCollide: true, noEdge: true, noDeco: true });
+    box(1.5, 0, 0.5, 0.07, 4.0, 0, { mat: whiteHeli, y: rY + 0.02, noCollide: true, noEdge: true, noDeco: true });
+    box(0, 0, 3.0, 0.07, 0.5, 0, { mat: whiteHeli, y: rY + 0.02, noCollide: true, noEdge: true, noDeco: true });
+    // Iconic rooftop communications spire + glowing crimson aviation beacon (visible from across the whole plain)
+    box(0, 0, 1.2, 3.2, 1.2, 0, { mat: fortDark, y: rY, noCollide: true, noEdge: true, noDeco: true });
+    box(0, 0, 0.36, 7.2, 0.36, 0, { mat: brisM(0x94a3b8, 0.4, 0.7), y: rY + 3.2, noCollide: true, noEdge: true, noDeco: true });
+    box(0, 0, 3.8, 0.16, 0.16, 0, { mat: fortDark, y: rY + 6.4, noCollide: true, noEdge: true, noDeco: true });
+    box(0, 0, 0.16, 0.16, 3.8, 0, { mat: fortDark, y: rY + 8.0, noCollide: true, noEdge: true, noDeco: true });
+    box(0, 0, 0.75, 0.75, 0.75, 0, { mat: beaconRed, y: rY + 10.3, noCollide: true, noEdge: true, noDeco: true });
+
+    // Glowing FINAL CITADEL signage on all 4 facades just under the rooftop battlements
+    glowBanner('cit_n', 'FINAL CITADEL', '#111827', '#fef08a', '#ef4444', 12.5, 1.45, 0, rY - 0.1, -HALF - 0.25, Math.PI);
+    glowBanner('cit_s', 'FINAL CITADEL', '#111827', '#fef08a', '#ef4444', 12.5, 1.45, 0, rY - 0.1, HALF + 0.25, 0);
+    glowBanner('cit_w', 'FINAL CITADEL', '#111827', '#fef08a', '#ef4444', 12.5, 1.45, -HALF - 0.25, rY - 0.1, 0, -Math.PI / 2);
+    glowBanner('cit_e', 'FINAL CITADEL', '#111827', '#fef08a', '#ef4444', 12.5, 1.45, HALF + 0.25, rY - 0.1, 0, Math.PI / 2);
+
+    // Low perimeter defenses in the open kill-zone (h <= 1.5m so they NEVER block upper-window sightlines!)
+    const sandM = brisM(0x9c8760, 0.92);
+    [[-28, 0, 1.4, 1.25, 12], [28, 0, 1.4, 1.25, 12], [0, -28, 12, 1.25, 1.4], [0, 28, 12, 1.25, 1.4]].forEach(([bx, bz, bw, bh, bd]) => {
+      box(bx, bz, bw, bh, bd, 0, { mat: sandM, y: 0 });
+    });
+    if (DET) {
+      // Tactical outer roadblock barricades + burning flares + 4 far-corner floodlight pylons illuminating the approaching 1,000-zombie flood
+      streetBarricade(-36, -36, 0, true);
+      streetBarricade(36, -36, 0, true);
+      streetBarricade(-36, 36, 0, true);
+      streetBarricade(36, 36, 0, true);
+      streetBarricade(0, -52, 0, true);
+      streetBarricade(0, 52, 0, true);
+      streetBarricade(-52, 0, 1, true);
+      streetBarricade(52, 0, 1, true);
+      parkedCar(-44, -18, 1, 0xffffff, 'police');
+      parkedCar(44, 18, 1, 0x3f4a2c, 'ute');
+      [[-68, -68], [68, -68], [-68, 68], [68, 68]].forEach(([px, pz]) => {
+        box(px, pz, 0.9, 11.5, 0.9, 0, { mat: fortDark, y: 0 });
+        box(px, pz, 2.4, 0.65, 2.4, 0, { mat: coreGlow, y: 11.5, noCollide: true, noEdge: true, noDeco: true });
+        groundGlow(px * 0.88, pz * 0.88, 16, 16, 0xfde68a, 0.24);
+      });
+      // Dramatic warm perimeter floodlight pools illuminating approaches right around the Citadel base
+      [[0, -22], [0, 22], [-22, 0], [22, 0]].forEach(([gx, gz]) => groundGlow(gx, gz, 15, 15, 0xfef08a, 0.28));
+    }
+
+    // Lighting across the open approach plain
+    vd.lamps = [[-26, -26], [26, -26], [-26, 26], [26, 26], [0, -44], [0, 44], [-44, 0], [44, 0], [-56, -56], [56, -56], [-56, 56], [56, 56]];
+    // Spawn on Floor 1 (y = 4.6) on solid wide North gun deck facing straight out the panoramic shooting windows!
+    vd.spawns = [[3.8, -10.6, H_F], [-3.8, -10.6, H_F], [0, -10.2, H_F], [0, 10.2, H_F], [-10.0, 0, H_F], [10.0, 0, H_F], [0, -7.8, 0], [0, 7.8, 0]];
+
+    // FULL ARMORY ON EVERY FLOOR (all placed strictly on solid armored gun decks clear of inner stairwells!)
+    vd.pickups = [
+      // Floor 1 (y = 4.6 — main spawn gun gallery): instant Dual RPG, Golden AK, GL-6, Gatling, Sniper, AA-12, Flamer, Katana + full medical/grenade wall
+      [-3.8, -11.6, 'rpg', H_F], [3.8, -11.6, 'rpg', H_F], [0, -11.6, 'golden', H_F],
+      [-9.2, -9.2, 'mgl', H_F], [9.2, -9.2, 'gatling', H_F], [-9.2, 9.2, 'sniper', H_F], [9.2, 9.2, 'auto12', H_F],
+      [-3.8, 10.8, 'flamer', H_F], [3.8, 10.8, 'katana', H_F],
+      [-2.4, -3.2, 'medkit', H_F], [2.4, -3.2, 'medkit', H_F], [0, 10.8, 'medkit', H_F],
+      [-2.4, 3.2, 'burger', H_F], [2.4, 3.2, 'burger', H_F], [0, -4.2, 'burger', H_F],
+      [-9.2, 0, 'vest', H_F], [9.2, 0, 'vest', H_F],
+      [-10.2, -3.2, 'nade', H_F], [10.2, -3.2, 'nade', H_F], [-10.2, 3.2, 'nade', H_F], [10.2, 3.2, 'nade', H_F],
+      // Floor 2 (y = 9.2 — heavy weapons panoramic deck)
+      [-3.8, -10.8, 'rpg', H_F * 2], [3.8, -10.8, 'rpg', H_F * 2], [0, -11.2, 'golden', H_F * 2],
+      [-9.6, -3.8, 'mgl', H_F * 2], [9.6, -3.8, 'gatling', H_F * 2], [-9.6, 3.8, 'sniper', H_F * 2], [9.6, 3.8, 'revolver', H_F * 2],
+      [0, 10.8, 'smg', H_F * 2],
+      [-8.6, 0, 'medkit', H_F * 2], [8.6, 0, 'medkit', H_F * 2],
+      [0, -4.2, 'burger', H_F * 2], [0, 4.2, 'burger', H_F * 2],
+      [-9.2, 9.2, 'vest', H_F * 2], [9.2, -9.2, 'vest', H_F * 2],
+      [-3.8, 10.8, 'nade', H_F * 2], [3.8, 10.8, 'nade', H_F * 2], [9.6, 0, 'nade', H_F * 2],
+      // Floor 3 (y = 13.8 — Rooftop Command Helipad)
+      [-3.8, -10.0, 'rpg', rY], [3.8, -10.0, 'rpg', rY], [0, -11.0, 'sniper', rY],
+      [-9.8, 0, 'mgl', rY], [9.8, 0, 'gatling', rY], [0, 11.0, 'golden', rY],
+      [-8.6, 8.0, 'medkit', rY], [8.6, -8.0, 'medkit', rY],
+      [-8.6, -8.0, 'burger', rY], [8.6, 8.0, 'burger', rY],
+      [-4.2, 10.0, 'vest', rY], [4.2, 10.0, 'vest', rY],
+      [-9.8, -4.5, 'nade', rY], [9.8, 4.5, 'nade', rY], [0, 8.4, 'nade', rY],
+      // Floor 0 (y = 0 — Ground Floor Bunker Armory)
+      [-8.2, -7.8, 'rpg', 0], [8.2, -7.8, 'auto12', 0], [-8.2, 7.8, 'flamer', 0], [8.2, 7.8, 'gatling', 0],
+      [-9.4, -3.5, 'shotgun', 0], [9.4, -3.5, 'axe', 0], [-9.4, 3.5, 'sledge', 0], [9.4, 3.5, 'golden', 0],
+      [-2.5, 0, 'medkit', 0], [2.5, 0, 'medkit', 0], [0, -7.8, 'burger', 0], [0, 7.8, 'burger', 0],
+      [-8.4, 0, 'vest', 0], [8.4, 0, 'vest', 0], [-9.8, -9.8, 'nade', 0], [9.8, 9.8, 'nade', 0]
+    ];
+
+    // 8 Pre-Mounted Permanent Automated .50-Cal M2 Browning MG Nests overlooking 360° across Floors 1, 2 & Roof!
+    vd.preTurrets = [
+      [-10.2, H_F, -12.8, Math.PI],
+      [10.2, H_F, 12.8, 0],
+      [12.8, H_F, -10.2, Math.PI / 2],
+      [-12.8, H_F, 10.2, -Math.PI / 2],
+      [10.2, H_F * 2, -12.8, Math.PI],
+      [-10.2, H_F * 2, 12.8, 0],
+      [-11.4, rY, -11.4, -Math.PI * 0.75],
+      [11.4, rY, 11.4, Math.PI * 0.25]
+    ];
+
+    // Smart Squad Window Firing Posts per floor (so all 3 bots hold clean panoramic shooting windows facing incoming hordes!)
+    vd.windowPosts = [
+      { y: 0, pts: [[-8.4, -12.0], [8.4, -12.0], [-8.4, 12.0], [8.4, 12.0], [12.0, -8.4], [-12.0, 8.4]] },
+      { y: H_F, pts: [[-3.8, -12.2], [3.8, -12.2], [-3.8, 12.2], [3.8, 12.2], [12.2, 7.6], [-12.2, -9.0], [7.8, -12.2], [-7.8, 12.2]] },
+      { y: H_F * 2, pts: [[-9.2, -12.2], [9.2, -12.2], [-9.2, 12.2], [9.2, 12.2], [12.2, -8.2], [-12.2, 8.2], [12.2, 8.2], [-12.2, -8.2]] },
+      { y: rY, pts: [[0, -11.5], [0, 11.5], [11.5, 0], [-11.5, 0], [-9.5, -4.5], [9.5, 4.5]] }
+    ];
+
+    // 24 Far-Horizon 360° Zombie Spawn Points (r = 78..84m out) so huge hordes stream visibly across the plain from afar!
+    vd.zspawns = [];
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * Math.PI * 2;
+      const rr = i % 2 === 0 ? 83 : 78;
+      vd.zspawns.push([Math.round(Math.cos(a) * rr), Math.round(Math.sin(a) * rr)]);
+    }
+  };
+
   // ---- buildings ----
-  if (!TOWN) ({ docks: buildDocks, campus: buildCampus, sunnybank: buildSunnybank, marketsq: buildMarketSq, gardencity: buildGardenCity, brisbane: buildBrisbane }[V] || buildCampus)();
+  if (!TOWN) ({ docks: buildDocks, campus: buildCampus, sunnybank: buildSunnybank, marketsq: buildMarketSq, gardencity: buildGardenCity, brisbane: buildBrisbane, citadel: buildCitadel }[V] || buildCampus)();
   if (TOWN) {
   building(-40, -38, 22, 9, 12, 0xef6a86, 0x9b2c46, 'BARRACKS', 'z+', '#1f2937', '#fde68a', 'x+');
   building(38, -40, 20, 8, 12, 0x5b8def, 0x223f8a, 'MOON EDEN MARKET', 'z+', '#fef3c7', '#1e3a8a');
@@ -8662,7 +8992,7 @@ function buildShootoutMap(scene, cinematic, zmap = false, venue = 'town') {
   // building is overrun. Picked automatically: a spanning tree over the roofs by shortest gap, plus a few extra short
   // links, never through another building and never crossing another bridge. Colliders are a chain of small raised boxes
   // (bottom > 1.8 m, so ground pathing and the flow field ignore them) with knee-high rails so you can't walk off.
-  if (zmap) {
+  if (zmap && V !== 'citadel') {
     const roofs = colliders.filter(c => c.bottom >= 4 && c.bottom <= 5.2 && c.top >= 4.6 && c.top <= 5.1 && (c.maxX - c.minX) * (c.maxZ - c.minZ) > 30);
     const rectGap = (a, b) => Math.hypot(Math.max(0, a.minX - b.maxX, b.minX - a.maxX), Math.max(0, a.minZ - b.maxZ, b.minZ - a.maxZ));
     const ctr = r => [(r.minX + r.maxX) / 2, (r.minZ + r.maxZ) / 2];
@@ -8750,8 +9080,8 @@ function buildShootoutMap(scene, cinematic, zmap = false, venue = 'town') {
     });
     colliders.bridges = bridges;
   }
-  if (!TOWN) return { colliders, solids, spawns: vd.spawns, pickupSpots: vd.pickups, clouds, pads, rooms, portals, ladders, zspawns: zmap ? vd.zspawns : null, lamps, bound: L, venue: V, sunset: (V === 'docks' || V === 'brisbane') && !zmap, bridges: colliders.bridges || [] };
-  return { colliders, solids, spawns, pickupSpots, clouds, pads, rooms, portals, ladders, zspawns, lamps, bound: L, venue: V, bridges: colliders.bridges || [] };
+  if (!TOWN) return { colliders, solids, spawns: vd.spawns, pickupSpots: vd.pickups, clouds, pads, rooms, portals, ladders, zspawns: zmap ? vd.zspawns : null, lamps, bound: L, venue: V, sunset: (V === 'docks' || V === 'brisbane') && !zmap, bridges: colliders.bridges || [], preTurrets: vd.preTurrets || [], windowPosts: vd.windowPosts || [] };
+  return { colliders, solids, spawns, pickupSpots, clouds, pads, rooms, portals, ladders, zspawns, lamps, bound: L, venue: V, bridges: colliders.bridges || [], preTurrets: [], windowPosts: [] };
 }
 
 function makeSmokeTexture() {
@@ -10127,6 +10457,16 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     let squadLead = null; // set to `me` once it exists
     const pickSpawn = self => {
       if (zombie) {
+        if (map.venue === 'citadel') {
+          const flY = 4.6;
+          if (squadLead && self !== squadLead && !self.isMe && squadLead.pos && !squadLead.dead) {
+            const n = fighters.filter(f => f !== squadLead && !f.isMe).indexOf(self);
+            const slots = [[-3.8, -4.5], [3.8, -4.5], [0, -3.2], [-6.2, -3.5]];
+            const [sx, sz] = slots[Math.max(0, n) % slots.length];
+            return [sx, sz, Math.abs(squadLead.pos.y - flY) < 2 ? flY : Math.max(0, Math.round(squadLead.pos.y / 4.6) * 4.6)];
+          }
+          return [0, -6.5, flY];
+        }
         // bots form up BEHIND you in a fan (never in front of your gun); you spawn near the centre
         if (squadLead && self !== squadLead && !self.isMe && squadLead.pos && !squadLead.dead) {
           const n = fighters.filter(f => f !== squadLead && !f.isMe).indexOf(self);
@@ -10140,22 +10480,25 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       }
       const list = siege ? (self.team === 'atk' ? (obj.stage > 0 ? map.spawns.atkFwd : map.spawns.atk) : map.spawns.def) : map.spawns;
       let best = list[0], bd = -1;
-      list.forEach(([x, z]) => {
+      list.forEach(sp => {
+        const [x, z] = sp;
         let md = 1e9;
         fighters.forEach(f => {
           if (f !== self && !f.dead) md = Math.min(md, Math.hypot(f.pos.x - x, f.pos.z - z));
         });
         const score = md + Math.random() * 12;
-        if (score > bd) { bd = score; best = [x, z]; }
+        if (score > bd) { bd = score; best = sp; }
       });
+      if (best[2]) return [best[0], best[1], best[2]];
       return freeSpot(best[0], best[1]);
     };
 
     // 2026-12-02 owner: "only work on the laptop version and leave the Shootout mobile version alone" — everything
     // from this pass is gated on DESK (zombie mode, not a touch device). Phones keep the 2026-12-02 morning build.
     const DESK = zombie && !IS_TOUCH;
-    const NADE_MAX = zombie ? 5 : 2; // 2026-12-01 owner: "the explosive is quite limited" (zombie was 3)
-    const NADE_CD = zombie ? (DESK ? 3 : 6) : 10; // laptop: a grenade every 3 s (owner) // recharging grenade pool: grenades are always available (pickups still top up to 4)
+    const CITADEL = DESK && map.venue === 'citadel';
+    const NADE_MAX = CITADEL ? 8 : (zombie ? 5 : 2); // 2026-12-01 owner: "the explosive is quite limited" (zombie was 3)
+    const NADE_CD = CITADEL ? 2 : (zombie ? (DESK ? 3 : 6) : 10); // laptop: a grenade every 3 s (2 s on Final Citadel)
     const me = createFighter(myId, name || 'Panda', cls, { isMe: true, team: myTeam });
     me.yaw = 0;
     squadLead = me;
@@ -10165,7 +10508,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       : [{ key: 'ak', mag: SHOOT_WEAPONS.ak.mag }, { key: 'pistol', mag: SHOOT_WEAPONS.pistol.mag }];
     me.grenades = NADE_MAX;
     me.nadeCd = 0;
-    me.medkits = zombie ? 1 : 0;
+    me.medkits = CITADEL ? 3 : (zombie ? 1 : 0);
     me.slot = 0;
     me.reloadT = 0;
     me.shotCd = 0;
@@ -10176,22 +10519,22 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     me.shake = 0;
     me.dancing = false;
     const spawnMe = () => {
-      const [x, z] = pickSpawn(me);
-      me.pos.set(x, 0, z);
+      const [x, z, sy = 0] = pickSpawn(me);
+      me.pos.set(x, sy, z);
       me.vel.set(0, 0, 0);
       me.yaw = Math.atan2(x, z); // face the centre
       if (zombie && map.venue && map.venue !== 'town') {
-        if (['sunnybank', 'marketsq', 'gardencity', 'brisbane'].includes(map.venue)) me.yaw = 0; // face -Z toward real Brisbane hero landmarks
+        if (['sunnybank', 'marketsq', 'gardencity', 'brisbane', 'citadel'].includes(map.venue)) me.yaw = 0; // face -Z toward hero landmarks / Citadel North windows
         else me.yaw += Math.PI; // central landmark (fountain, forklift): face out into the open
       }
       me.pitch = 0;
       me.hp = 100;
-      me.armor = zombie ? ARMOR_START : 0;
+      me.armor = CITADEL ? 100 : (zombie ? ARMOR_START : 0);
       me.dead = false;
       me.downed = false;
       me.revive = 0;
       me.protT = 2.5;
-      me.grenades = Math.max(me.grenades || 0, 2);
+      me.grenades = Math.max(me.grenades || 0, CITADEL ? 6 : 2);
       me.nadeCd = 0;
       el.style.filter = '';
     };
@@ -10552,15 +10895,15 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
             if (side.lengthSq() > 1e-4) side.normalize(); else side.set(1, 0, 0);
             [-1, 1].forEach(sg => {
               const d2 = fwd.clone().addScaledVector(side, -sg * 0.012).normalize();
-              fireRocket(from.clone().addScaledVector(side, sg * 0.42), d2, me);
+              fireRocket(from.clone().addScaledVector(side, sg * 0.42), d2, me, def.boom || 1, def.rspeed || 48);
             });
             me.shake = Math.max(me.shake, 0.2);
           } else fireRocket(from, fwd.clone(), me, def.boom || 1, def.rspeed || 48);
         }
-        for (let i = 0; i < 8; i++) {
+        for (let i = 0; i < (CITADEL ? 4 : 8); i++) {
           spawnFx({ pos: origin.clone().addScaledVector(fwd, -1.2).add(new THREE.Vector3(0.3, -0.3, 0)), size: 0.6, grow: 2.6, life: 1.1 + Math.random() * 0.5, color: 0xd1d5db, smoke: true, opacity: 0.55, vx: -fwd.x * (5 + Math.random() * 4) + rnd() * 2, vy: rnd() * 1.5 + 0.5, vz: -fwd.z * (5 + Math.random() * 4) + rnd() * 2, drag: 2.2 });
         }
-        me.shake = Math.max(me.shake, 0.35);
+        me.shake = Math.max(me.shake, !IS_TOUCH ? 0.22 : 0.35);
         puff(muzzle, '#d1d5db', 6, 3);
         if (w.mag === 0) startReload();
         return;
@@ -10632,16 +10975,18 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       const w = me.weapons[me.slot];
       const def = SHOOT_WEAPONS[w.key];
       if (me.reloadT > 0 || w.mag >= weaponMag(w)) return;
-      me.reloadT = def.reload * (DESK && def.rocket ? 0.45 : 1); // laptop: RPG 1.2 → 0.54 s, GL-6 1.7 → 0.77 s
+      me.reloadT = def.reload * (DESK && def.rocket ? 0.45 : 1); // laptop: RPG 0.78 -> 0.35 s, GL-6 1.7 -> 0.77 s
       sfx.play('reload');
       if (zombie && zombies.some(zz => zz.pos.distanceTo(me.pos) < 20)) callout(me, 'reload');
     };
     const rockets = [];
     const booms = [];
     const RK = {
-      bodyGeo: new THREE.CylinderGeometry(0.07, 0.07, 0.55, 10), bodyMat: new THREE.MeshStandardMaterial({ color: 0x1f2125, roughness: 0.5 }),
-      headGeo: new THREE.ConeGeometry(0.13, 0.42, 12), headMat: new THREE.MeshStandardMaterial({ color: 0x3f5a3a, roughness: 0.5 }),
-      fireMat: new THREE.SpriteMaterial({ map: makeGlowTexture('rgba(255,210,120,1)', 'rgba(255,90,20,0)'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })
+      bodyGeo: new THREE.CylinderGeometry(0.07, 0.07, 0.58, 10), bodyMat: new THREE.MeshStandardMaterial({ color: 0x1f242c, roughness: 0.45, metalness: 0.55 }),
+      headGeo: new THREE.ConeGeometry(0.135, 0.44, 12), headMat: new THREE.MeshStandardMaterial({ color: 0x456338, roughness: 0.42, metalness: 0.3 }),
+      bandGeo: new THREE.CylinderGeometry(0.138, 0.138, 0.06, 12), bandMat: new THREE.MeshBasicMaterial({ color: 0xfacc15 }),
+      finGeo: new THREE.BoxGeometry(0.28, 0.02, 0.16),
+      fireMat: new THREE.SpriteMaterial({ map: makeGlowTexture('rgba(255,220,130,1)', 'rgba(255,90,20,0)'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })
     };
     const fireRocket = (origin, dir, owner, boom = 1, speed = 48) => {
       const g = new THREE.Group();
@@ -10651,9 +10996,20 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       head.rotation.x = Math.PI / 2;
       head.position.z = 0.48;
       const fire = new THREE.Sprite(RK.fireMat);
-      fire.scale.set(0.9, 0.9, 1);
-      fire.position.z = -0.4;
+      fire.scale.set(!IS_TOUCH ? 1.25 : 0.9, !IS_TOUCH ? 1.25 : 0.9, 1);
+      fire.position.z = -0.44;
       g.add(body, head, fire);
+      if (!IS_TOUCH) {
+        const band = new THREE.Mesh(RK.bandGeo, RK.bandMat);
+        band.rotation.x = Math.PI / 2;
+        band.position.z = 0.34;
+        const fin1 = new THREE.Mesh(RK.finGeo, RK.bodyMat);
+        fin1.position.z = -0.22;
+        const fin2 = new THREE.Mesh(RK.finGeo, RK.bodyMat);
+        fin2.position.z = -0.22;
+        fin2.rotation.z = Math.PI / 2;
+        g.add(band, fin1, fin2);
+      }
       g.position.copy(origin);
       g.lookAt(origin.clone().add(dir));
       scene.add(g);
@@ -10682,28 +11038,29 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     const blastV = new THREE.Vector3(), blastO = new THREE.Vector3(), blastDown = new THREE.Vector3(0, -1, 0), blastUp = new THREE.Vector3(0, 1, 0), blastTmp = new THREE.Vector3();
     const explodeAt = (point, owner, visualOnly, start, scale = 1) => {
       const R = 7 * scale, core = 1.6 * scale;
+      const fxK = CITADEL ? (fxs.length > 120 ? 0.35 : 0.6) : (fxs.length > 160 ? 0.55 : 1);
       boomLight.position.set(point.x, point.y + 1.5, point.z);
       boomLight.intensity = 10 * Math.min(1.8, scale);
       spawnFx({ pos: point, size: 1.6 * scale, grow: 5.5 * scale, life: 0.16, color: 0xffd9a0, add: true, opacity: 0.9 });
-      const nFire = Math.round(13 * scale);
+      const nFire = Math.max(3, Math.round(13 * scale * fxK));
       for (let i = 0; i < nFire; i++) {
         blastTmp.set(rnd(), Math.random() * 0.8, rnd()).normalize();
         spawnFx({ pos: point.clone().addScaledVector(blastTmp, 0.4 * scale), size: (1.2 + Math.random() * 1.2) * scale, grow: 3.8 * scale, life: 0.5 + Math.random() * 0.45, color: [0xffb347, 0xff7a1a, 0xe2420f][i % 3], add: true, opacity: 0.9, vx: blastTmp.x * 7 * scale, vy: blastTmp.y * 7 * scale + 2, vz: blastTmp.z * 7 * scale, drag: 3 });
       }
-      for (let i = 0; i < Math.round(12 * scale); i++) {
-        spawnFx({ pos: point.clone().add(new THREE.Vector3(rnd() * 1.6 * scale, Math.random(), rnd() * 1.6 * scale)), size: 1.4 * scale, grow: 6.5 * scale, life: 2.4 + Math.random() * 1.6, color: i % 2 ? 0x2e2a28 : 0x4a423c, smoke: true, opacity: 0.9, vx: rnd() * 3, vy: 1.8 + Math.random() * 2.6, vz: rnd() * 3, drag: 1.1 });
+      for (let i = 0; i < Math.max(2, Math.round(12 * scale * fxK)); i++) {
+        spawnFx({ pos: point.clone().add(new THREE.Vector3(rnd() * 1.6 * scale, Math.random(), rnd() * 1.6 * scale)), size: 1.4 * scale, grow: 6.5 * scale, life: 2.0 + Math.random() * 1.2, color: i % 2 ? 0x2e2a28 : 0x4a423c, smoke: true, opacity: 0.9, vx: rnd() * 3, vy: 1.8 + Math.random() * 2.6, vz: rnd() * 3, drag: 1.1 });
       }
-      for (let i = 0; i < Math.round(26 * scale); i++) {
+      for (let i = 0; i < Math.max(5, Math.round(26 * scale * fxK)); i++) {
         blastTmp.set(rnd(), Math.random() * 0.9 + 0.1, rnd()).normalize();
-        spawnFx({ pos: point, size: 0.09, life: 0.7 + Math.random() * 0.9, color: 0xffb347, add: true, vx: blastTmp.x * 17 * scale, vy: blastTmp.y * 17 + 3, vz: blastTmp.z * 17 * scale, g: 18, drag: 0.5 });
+        spawnFx({ pos: point, size: 0.09, life: 0.65 + Math.random() * 0.7, color: 0xffb347, add: true, vx: blastTmp.x * 17 * scale, vy: blastTmp.y * 17 + 3, vz: blastTmp.z * 17 * scale, g: 18, drag: 0.5 });
       }
-      puff(point, '#2d2a28', Math.round(10 * scale), 11 * scale);
-      puff(point, '#7a5a3a', Math.round(6 * scale), 8 * scale);
+      puff(point, '#2d2a28', Math.max(3, Math.round(10 * scale * fxK)), 11 * scale);
+      puff(point, '#7a5a3a', Math.max(2, Math.round(6 * scale * fxK)), 8 * scale);
       // rising fireball column, ground-hugging shockwave dust, and chunks of debris thrown out
-      for (let i = 0; i < Math.round(6 * scale); i++) {
+      for (let i = 0; i < Math.max(2, Math.round(6 * scale * fxK)); i++) {
         spawnFx({ pos: point.clone().add(new THREE.Vector3(rnd() * 0.8 * scale, 0.3 + i * 0.35 * scale, rnd() * 0.8 * scale)), size: (1.6 - i * 0.12) * scale, grow: 2.4 * scale, life: 0.45 + Math.random() * 0.3, color: i < 3 ? 0xffd28a : 0xff8a2a, add: true, opacity: 0.85, vy: 5 + Math.random() * 5, vx: rnd() * 2, vz: rnd() * 2, drag: 1.6 });
       }
-      const nDust = IS_TOUCH ? 5 : 9;
+      const nDust = IS_TOUCH ? 5 : Math.max(3, Math.round(9 * fxK));
       for (let i = 0; i < nDust; i++) {
         const a = (i / nDust) * Math.PI * 2 + Math.random() * 0.4;
         spawnFx({ pos: new THREE.Vector3(point.x, Math.max(0.3, point.y - 0.6), point.z), size: 1.1 * scale, grow: 4.2 * scale, life: 0.9 + Math.random() * 0.5, color: 0x9a8f80, smoke: true, opacity: 0.45, vx: Math.cos(a) * 15 * scale, vy: 0.2, vz: Math.sin(a) * 15 * scale, drag: 3.2 });
@@ -11024,26 +11381,41 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       return g;
     };
     const turrets = [];
-    const turretOf = f => turrets.find(t => t.owner === f);
+    const turretOf = f => turrets.find(t => !t.permanent && t.owner === f);
     const removeTurret = t => {
       scene.remove(t.mesh);
       disposeObj(t.mesh);
       turrets.splice(turrets.indexOf(t), 1);
     };
-    const placeTurret = (f, x, y, z, yaw, sim) => {
-      const old = turretOf(f);
-      if (old) removeTurret(old);
+    const placeTurret = (f, x, y, z, yaw, sim, opts = {}) => {
+      const permanent = !!opts.permanent;
+      if (!permanent) {
+        const maxOwn = CITADEL && f && f.isMe ? 4 : 1;
+        const owned = turrets.filter(t => !t.permanent && t.owner === f);
+        while (owned.length >= maxOwn) removeTurret(owned.shift());
+      }
       const mesh = buildTurret();
       mesh.position.set(x, y, z);
       mesh.rotation.y = yaw;
       scene.add(mesh);
-      const t = { owner: f, mesh, x, y, z, yaw, aim: 0, sim, belt: TURRET_BELT, life: TURRET_LIFE, fireT: 0, flashT: 0, firing: false, tgt: null, thinkT: 0, popT: 0 };
-      mesh.scale.setScalar(0.01);
+      const t = {
+        owner: f, mesh, x, y, z, yaw, aim: 0, pitch: 0, sim, permanent,
+        belt: permanent ? 99999 : (CITADEL ? (f && f.isMe ? 500 : 400) : TURRET_BELT),
+        life: permanent ? 99999 : (CITADEL ? (f && f.isMe ? 120 : 90) : TURRET_LIFE),
+        fireT: 0, flashT: 0, firing: false, tgt: null, thinkT: Math.random() * 0.25, popT: permanent ? 0.35 : 0
+      };
+      mesh.scale.setScalar(permanent ? 1 : 0.01);
       turrets.push(t);
-      if (mesh.position.distanceTo(camera.position) < 45) puff(new THREE.Vector3(x, y + 0.2, z), '#9c8760', 5, 4);
-      play3d('reload', new THREE.Vector3(x, y, z), 0.8, 0.7, 40);
+      if (!permanent) {
+        if (mesh.position.distanceTo(camera.position) < 45) puff(new THREE.Vector3(x, y + 0.2, z), '#9c8760', 5, 4);
+        play3d('reload', new THREE.Vector3(x, y, z), 0.8, 0.7, 40);
+      }
       return t;
     };
+    // 2026-12-11 Final Citadel: mount all 8 permanent automated .50-cal Fortress M2 MG Nests immediately!
+    if (CITADEL && map.preTurrets && map.preTurrets.length) {
+      map.preTurrets.forEach(([tx, ty, tz, tyaw]) => placeTurret(me, tx, ty + 0.01, tz, tyaw, true, { permanent: true }));
+    }
     // 2026-12-02 owner: "it got sunk into the building again". Two causes: the check only looked at a 0.5 m patch
     // (the barrel swings 1.7 m all round and the sandbags reach 1.2 m, so near a wall they went through it), and roof
     // clutter (AC units, vents, parapet coping) has no collision box, so the nest was dropped inside it.
@@ -11052,7 +11424,8 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     const turretRayO = new THREE.Vector3(), turretDown = new THREE.Vector3(0, -1, 0);
     const turretFits = (x, z, y, yaw) => {
       const near = (c, r) => Math.hypot(Math.max(c.minX - x, 0, x - c.maxX), Math.max(c.minZ - z, 0, z - c.maxZ)) < r;
-      const hits = c => !c.off && ((c.top > y + 0.85 && c.bottom < y + 1.5 && near(c, 1.75)) || (c.top > y + 0.12 && c.bottom < y + 0.85 && near(c, 1.25)));
+      const rHi = CITADEL ? 1.2 : 1.75, rLo = CITADEL ? 0.95 : 1.25;
+      const hits = c => !c.off && ((c.top > y + 0.85 && c.bottom < y + 1.5 && near(c, rHi)) || (c.top > y + 0.12 && c.bottom < y + 0.85 && near(c, rLo)));
       if (nearColliders(x - 1.8, x + 1.8, z - 1.8, z + 1.8).some(hits)) return false;
       if ((colliders.deco || []).some(c => c.maxX > x - 1.8 && c.minX < x + 1.8 && c.maxZ > z - 1.8 && c.minZ < z + 1.8 && hits(c))) return false;
       if (y > 1.2) {
@@ -11088,35 +11461,40 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       const sp = turretSpot(me, yaw);
       if (!sp) { announceNow('NO ROOM FOR THE MG HERE · step away from walls', '#94a3b8'); return; }
       placeTurret(me, sp[0], sp[1], sp[2], sp[3], true);
-      me.turCd = DESK ? 40 : TURRET_CD;
-      announceNow('MG NEST UP · .50 CAL ONLINE', '#facc15');
+      me.turCd = CITADEL ? 8 : (DESK ? 40 : TURRET_CD);
+      const ownN = turrets.filter(t => !t.permanent && t.owner === me).length;
+      announceNow(CITADEL ? `MG NEST #${ownN}/4 UP · .50 CAL ONLINE` : 'MG NEST UP · .50 CAL ONLINE', '#facc15');
       sfx.play('powerup');
     };
     const turretMuzzle = new THREE.Vector3(), turretTgt = new THREE.Vector3();
     const tickTurrets = dt => {
-      if (me.turCd > 0 && !turretOf(me)) me.turCd = Math.max(0, me.turCd - dt);
+      if (me.turCd > 0 && (CITADEL || !turretOf(me))) me.turCd = Math.max(0, me.turCd - dt);
+      const tRange = CITADEL ? 86 : TURRET_RANGE;
+      const tVert = CITADEL ? 22 : 7;
       for (let i = turrets.length - 1; i >= 0; i--) {
         const t = turrets[i];
-        if (match.over || !fighters.includes(t.owner)) { removeTurret(t); continue; }
+        if (match.over || (!t.permanent && !fighters.includes(t.owner))) { removeTurret(t); continue; }
         const { head, flash } = t.mesh.userData;
         if (t.sim) {
-          t.life -= dt;
-          if (t.life <= 0 || t.belt <= 0) {
-            if (t.owner.isMe) announceNow('MG NEST PACKED UP · recharging', '#94a3b8');
-            removeTurret(t);
-            continue;
+          if (!t.permanent) {
+            t.life -= dt;
+            if (t.life <= 0 || t.belt <= 0) {
+              if (t.owner.isMe) announceNow('MG NEST PACKED UP · recharging', '#94a3b8');
+              removeTurret(t);
+              continue;
+            }
           }
-          // pick a target 4x a second: closest zombie in range it can see (bombers first)
+          // pick a target 4x a second: closest zombie in range it can see (bombers & bosses first)
           t.thinkT -= dt;
           if (t.thinkT <= 0) {
-            t.thinkT = 0.25;
-            turretMuzzle.set(t.x, t.y + 1.08, t.z);
+            t.thinkT = CITADEL ? 0.3 : 0.25;
+            turretMuzzle.set(t.x, t.y + 1.15, t.z);
             let best = null, bs = 1e9;
             for (const z of zombies) {
               if (z.dead || z.hp <= 0 || z.rise > 0) continue;
               const d = Math.hypot(z.pos.x - t.x, z.pos.z - t.z);
-              if (d > TURRET_RANGE || Math.abs(z.pos.y - t.y) > 7) continue;
-              const sc = d - (z.def.bomb ? 25 : 0) - (z.def.scream ? 10 : 0);
+              if (d > tRange || Math.abs(z.pos.y - t.y) > tVert) continue;
+              const sc = d - (z.def.bomb ? 25 : 0) - (z.def.scream ? 12 : 0) - (z.def.boss ? 18 : 0);
               if (sc >= bs) continue;
               turretTgt.set(z.pos.x, z.pos.y + z.s * 0.95, z.pos.z);
               if (!hasLOS(turretMuzzle, turretTgt)) continue;
@@ -11128,26 +11506,33 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           const z = t.tgt && !t.tgt.dead && t.tgt.hp > 0 ? t.tgt : null;
           t.firing = false;
           if (z) {
-            const want = Math.atan2(z.pos.x - t.x, z.pos.z - t.z) - t.yaw;
+            const dx = z.pos.x - t.x, dz = z.pos.z - t.z, horiz = Math.hypot(dx, dz) || 1;
+            const dy = (z.pos.y + z.s * 0.95) - (t.y + 1.06);
+            const wantP = Math.max(-0.68, Math.min(0.45, Math.atan2(dy, horiz)));
+            t.pitch = (t.pitch || 0) + (wantP - (t.pitch || 0)) * Math.min(1, dt * 8);
+            const want = Math.atan2(dx, dz) - t.yaw;
             let da = Math.atan2(Math.sin(want - t.aim), Math.cos(want - t.aim));
-            t.aim += Math.sign(da) * Math.min(Math.abs(da), 5.5 * dt);
+            t.aim += Math.sign(da) * Math.min(Math.abs(da), 6.5 * dt);
             da = Math.atan2(Math.sin(want - t.aim), Math.cos(want - t.aim));
             t.fireT -= dt;
-            if (Math.abs(da) < 0.14) {
+            if (Math.abs(da) < 0.16) {
               t.firing = true;
               if (t.fireT <= 0) {
-                t.fireT = 0.11;
-                t.belt -= 1;
-                const ga = t.yaw + t.aim;
-                turretMuzzle.set(t.x + Math.sin(ga) * 1.5, t.y + 1.06, t.z + Math.cos(ga) * 1.5);
+                t.fireT = CITADEL ? 0.115 : 0.11;
+                if (!t.permanent) t.belt -= 1;
+                const ga = t.yaw + t.aim, cp = Math.cos(t.pitch || 0), sp2 = Math.sin(t.pitch || 0);
+                turretMuzzle.set(t.x + Math.sin(ga) * 1.5 * cp, t.y + 1.06 + sp2 * 1.5, t.z + Math.cos(ga) * 1.5 * cp);
                 turretTgt.set(z.pos.x + (Math.random() - 0.5) * 0.5, z.pos.y + z.s * (0.7 + Math.random() * 0.5), z.pos.z + (Math.random() - 0.5) * 0.5);
                 spawnTracer(turretMuzzle, turretTgt, 0xffc25a);
-                const kd = Math.hypot(z.pos.x - t.x, z.pos.z - t.z) || 1;
-                hurtZombie(z, TURRET_DMG * (t.owner.isBot ? 1 + 0.1 * Math.max(0, zW() - 1) : 1), false, t.owner, false, [((z.pos.x - t.x) / kd) * 2.5, ((z.pos.z - t.z) / kd) * 2.5, 0.06]);
+                const kd = horiz;
+                const dmgScale = CITADEL ? (1.35 + 0.12 * Math.max(0, zW() - 1)) : (t.owner.isBot ? 1 + 0.1 * Math.max(0, zW() - 1) : 1);
+                hurtZombie(z, TURRET_DMG * dmgScale, false, t.owner, false, [(dx / kd) * 2.5, (dz / kd) * 2.5, 0.06]);
                 t.flashT = 0.05;
-                play3d('shot_gatling', turretMuzzle, 0.55, 0.62, 70);
+                if (!CITADEL || Math.random() < 0.45) play3d('shot_gatling', turretMuzzle, CITADEL ? 0.32 : 0.55, 0.62, 70);
               }
             }
+          } else {
+            t.pitch = (t.pitch || 0) * Math.exp(-dt * 4);
           }
         } else {
           // someone else's nest: ease to the yaw they send, flash + tracers while they report firing
@@ -11172,7 +11557,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           t.mesh.scale.setScalar(Math.max(0.01, back));
         }
         head.rotation.y = t.aim;
-        head.rotation.x = t.firing ? (Math.random() - 0.5) * 0.03 : 0;
+        head.rotation.x = -(t.pitch || 0) + (t.firing ? (Math.random() - 0.5) * 0.03 : 0);
         t.flashT -= dt;
         flash.visible = t.flashT > 0;
         if (flash.visible) { flash.scale.setScalar(0.8 + Math.random() * 0.6); flash.rotation.z = Math.random() * 6.28; }
@@ -11191,22 +11576,24 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       t.firing = !!a[5];
       t.seen = performance.now();
     };
-    // host: one bot digs in a nest when the squad holds a spot with zombies coming
+    // host: bots dig in MG nests when defending with zombies coming (on Citadel all 3 bots deploy nests!)
     let botTurT = 0;
     const botTurretTick = dt => {
       botTurT -= dt;
       if (botTurT > 0 || !net.isHost || zd.phase !== 'wave') return;
       botTurT = 1.5;
       const LD = fighters.find(f => !f.isBot && !f.dead && !f.downed);
-      const crew = fighters.filter(f => f.isBot && !f.dead && !f.downed && !turretOf(f) && (f.turCd || 0) <= 0 && f.nearD > 7 && f.nearD < 40 && !(DESK && LD && LD.pos.y > 1.5 && (Math.abs(f.pos.y - LD.pos.y) > 1 || Math.hypot(f.pos.x - LD.pos.x, f.pos.z - LD.pos.z) > 7)));
-      if (!crew.length || turrets.filter(t => t.sim && t.owner.isBot).length >= (DESK ? 2 : 1)) return; // laptop: two bot nests at once
+      const maxD = CITADEL ? 88 : 40;
+      const crew = fighters.filter(f => f.isBot && !f.dead && !f.downed && !turretOf(f) && (f.turCd || 0) <= 0 && f.nearD > 6 && f.nearD < maxD && (CITADEL || !(DESK && LD && LD.pos.y > 1.5 && (Math.abs(f.pos.y - LD.pos.y) > 1 || Math.hypot(f.pos.x - LD.pos.x, f.pos.z - LD.pos.z) > 7))));
+      const maxBotNests = CITADEL ? 3 : (DESK ? 2 : 1);
+      if (!crew.length || turrets.filter(t => !t.permanent && t.sim && t.owner.isBot).length >= maxBotNests) return;
       const b = crew[0];
       const z = b.nearZ;
       const yaw = z ? Math.atan2(z.pos.x - b.pos.x, z.pos.z - b.pos.z) : b.face || 0;
       const sp = turretSpot(b, yaw);
       if (!sp) return;
       placeTurret(b, sp[0], sp[1], sp[2], sp[3], true);
-      b.turCd = DESK ? 45 : TURRET_CD + 20;
+      b.turCd = CITADEL ? 25 : (DESK ? 45 : TURRET_CD + 20);
       pushFeed(`${b.name} set up an MG nest`, '#facc15');
     };
     const tickOffices = dt => {
@@ -11452,18 +11839,19 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         const nAtk = fighters.filter(f => f.team === 'atk').length, nDef = fighters.filter(f => f.team === 'def').length;
         const b = createFighter(`${myId}_b${i}`, RIVAL_NAMES[i % RIVAL_NAMES.length], klass, { isBot: true, team: zombie ? 'surv' : siege ? (nAtk <= nDef ? 'atk' : 'def') : null });
         b.skill = 0.85 + Math.random() * 0.5;
-        b.wkey = zombie ? (DESK ? ['mgl', 'gatling', 'ak', 'rpg'] : ['rpg', 'gatling', 'ak', 'ak'])[i % 4] : ['ak', 'ak', 'ak', 'gatling', 'rpg'][Math.floor(Math.random() * 5)];
+        b.wkey = zombie ? (CITADEL ? ['mgl', 'gatling', 'rpg', 'golden'] : DESK ? ['mgl', 'gatling', 'ak', 'rpg'] : ['rpg', 'gatling', 'ak', 'ak'])[i % 4] : ['ak', 'ak', 'ak', 'gatling', 'rpg'][Math.floor(Math.random() * 5)];
         swapGun(b, b.mesh, b.wkey);
         b.dropSeeker = Math.random() < 0.5;
         if (zombie) {
-          b.nades = DESK ? 4 : 2;
-          b.medkits = 1;
+          b.nades = CITADEL ? 6 : (DESK ? 4 : 2);
+          b.medkits = CITADEL ? 2 : 1;
+          if (CITADEL) b.armor = 100;
           b.mag = DESK ? (BOT_GUN[b.wkey] || BOT_GUN.ak).mag : 30;
-          if (DESK) { b.rk = b.wkey === 'mgl' ? 6 : b.wkey === 'rpg' ? 3 : b.rk; b.skill = 0.85 + Math.random() * 0.2; }
+          if (DESK) { b.rk = b.wkey === 'mgl' ? 6 : b.wkey === 'rpg' ? (CITADEL ? 6 : 3) : b.rk; b.skill = 0.85 + Math.random() * 0.2; }
           b.dropSeeker = false;
         }
-        const [x, z] = pickSpawn(b);
-        b.pos.set(x, 0, z);
+        const [x, z, sy = 0] = pickSpawn(b);
+        b.pos.set(x, sy, z);
       }
     };
     const randomGoal = () => {
@@ -11716,9 +12104,8 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     const isBossWave = w => w > 0 && w % 5 === 0;
     const isFinalWave = w => zmode === 'raid' && w >= ZOMBIE_RAID_WAVES;
     const EXTRACT = zmode === 'extract'; // LAST CHOPPER OUT: non-stop zombies until the helicopter comes
-    // 2026-12-11 owner (LAPTOP raid/incoming): "start wave 1 with the level of wave 7-8". The wave NUMBER (banner, boss
-    // waves 5/10, raid length, tips) stays real; everything that sets how hard it is uses the THREAT level zW() = wave + 6.
-    const THREAT_OFF = DESK && !EXTRACT ? 6 : 0;
+    // 2026-12-11 owner (LAPTOP raid/incoming): "start wave 1 with the level of wave 7-8" (and Wave 10 straight away on Final Citadel!).
+    const THREAT_OFF = CITADEL ? 9 : (DESK && !EXTRACT ? 6 : 0);
     const zW = () => (zd.wave || 1) + THREAT_OFF;
     // ---- coach tips: the game reveals itself in layers, each tip once, right when it becomes useful ----
     const TIPS_KEY = 'ngmi_tips_v1';
@@ -11737,30 +12124,35 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       const alive = fighters.filter(f => !f.dead);
       const far = ([x, z]) => Math.min(...alive.map(f => Math.hypot(f.pos.x - x, f.pos.z - z)), 999);
       const ok = pts.map(sp => [far(sp), sp]).filter(([d]) => d > minD).sort((a, b) => a[0] - b[0]);
-      if (ok.length) return ok[Math.floor(Math.random() * Math.min(5, ok.length))][1];
+      // On Final Citadel pick freely across ALL 360° far-horizon points so hordes pour in from every distant flank!
+      if (ok.length) return ok[Math.floor(Math.random() * (CITADEL ? ok.length : Math.min(5, ok.length)))][1];
       return pts.reduce((a, b) => (far(b) > far(a) ? b : a), pts[0]);
     };
     const pickKind = horde => {
       const w = zW(), r = Math.random();
+      const capM = CITADEL ? 14 : 1; // 1000-zombie waves keep special zombies surging across all 10+ hordes
       if (horde) {
-        if (w >= 4 && (zd.bombers || 0) < 2 + Math.floor(w / 4) && r < 0.06) { zd.bombers = (zd.bombers || 0) + 1; return 'bomber'; }
-        if (w >= 3 && (zd.pyros || 0) < 2 + Math.floor(w / 3) && r < 0.12) { zd.pyros = (zd.pyros || 0) + 1; return 'pyro'; }
-        if (w >= 4 && r > 0.93) return 'jumper';
-        if (w >= 2 && r > 0.86) return 'chef';
-        return r < 0.5 ? 'runner' : r < 0.62 && w >= 3 ? 'crawler' : 'walker';
+        if (w >= 4 && (zd.bombers || 0) < (2 + Math.floor(w / 4)) * capM && r < 0.065) { zd.bombers = (zd.bombers || 0) + 1; return 'bomber'; }
+        if (w >= 3 && (zd.pyros || 0) < (2 + Math.floor(w / 3)) * capM && r < 0.13) { zd.pyros = (zd.pyros || 0) + 1; return 'pyro'; }
+        if (CITADEL && r > 0.94) return 'brute';
+        if (CITADEL && r > 0.89) return 'diamond';
+        if (w >= 4 && r > 0.84) return 'jumper';
+        if (w >= 2 && r > 0.77) return 'chef';
+        if (CITADEL && r > 0.71) return 'riot';
+        return r < 0.46 ? 'runner' : r < 0.58 && w >= 3 ? 'crawler' : 'walker';
       }
       let t = 0;
-      if (w >= 3 && (zd.bombers || 0) < 1 + Math.floor(w / 3) && r < (t += 0.05 + w * 0.006)) { zd.bombers = (zd.bombers || 0) + 1; return 'bomber'; }
-      if (w >= 2 && (zd.pyros || 0) < 2 + Math.floor(w / 3) && r < (t += 0.055 + w * 0.005)) { zd.pyros = (zd.pyros || 0) + 1; return 'pyro'; }
-      if (w >= 3 && (zd.riots || 0) < 1 + Math.floor(w / 3) && r < (t += 0.05 + w * 0.005)) { zd.riots = (zd.riots || 0) + 1; return 'riot'; }
-      if (w >= 2 && (zd.chefs || 0) < 2 + Math.floor(w / 2) && r < (t += 0.06 + w * 0.006)) { zd.chefs = (zd.chefs || 0) + 1; return 'chef'; }
-      if (w >= 4 && (zd.diamonds || 0) < 1 + Math.floor(w / 3) && r < (t += 0.05 + w * 0.005)) { zd.diamonds = (zd.diamonds || 0) + 1; return 'diamond'; }
-      if (w >= 5 && (zd.chargers || 0) < Math.floor(w / 4) && r < (t += 0.035 + w * 0.004)) { zd.chargers = (zd.chargers || 0) + 1; return 'charger'; }
-      if (w >= 3 && (zd.jumpers || 0) < 2 + Math.floor(w / 2) && r < (t += 0.06 + w * 0.006)) { zd.jumpers = (zd.jumpers || 0) + 1; return 'jumper'; }
+      if (w >= 3 && (zd.bombers || 0) < (1 + Math.floor(w / 3)) * capM && r < (t += 0.05 + w * 0.006)) { zd.bombers = (zd.bombers || 0) + 1; return 'bomber'; }
+      if (w >= 2 && (zd.pyros || 0) < (2 + Math.floor(w / 3)) * capM && r < (t += 0.055 + w * 0.005)) { zd.pyros = (zd.pyros || 0) + 1; return 'pyro'; }
+      if (w >= 3 && (zd.riots || 0) < (1 + Math.floor(w / 3)) * capM && r < (t += 0.05 + w * 0.005)) { zd.riots = (zd.riots || 0) + 1; return 'riot'; }
+      if (w >= 2 && (zd.chefs || 0) < (2 + Math.floor(w / 2)) * capM && r < (t += 0.06 + w * 0.006)) { zd.chefs = (zd.chefs || 0) + 1; return 'chef'; }
+      if (w >= 4 && (zd.diamonds || 0) < (1 + Math.floor(w / 3)) * capM && r < (t += 0.05 + w * 0.005)) { zd.diamonds = (zd.diamonds || 0) + 1; return 'diamond'; }
+      if (w >= 5 && (zd.chargers || 0) < Math.max(1, Math.floor(w / 4)) * capM && r < (t += 0.035 + w * 0.004)) { zd.chargers = (zd.chargers || 0) + 1; return 'charger'; }
+      if (w >= 3 && (zd.jumpers || 0) < (2 + Math.floor(w / 2)) * capM && r < (t += 0.06 + w * 0.006)) { zd.jumpers = (zd.jumpers || 0) + 1; return 'jumper'; }
       if (w >= 2 && r < (t += 0.04 + w * 0.01)) return 'bloater';
-      if (w >= 4 && zd.spitters < 1 + Math.floor(w / 3) && r < (t += 0.05 + w * 0.006)) { zd.spitters += 1; return 'spitter'; }
-      if (w >= 3 && zd.screamers < (w >= 7 ? 2 : 1) && r < (t += 0.045)) { zd.screamers += 1; return 'screamer'; }
-      if (w >= 2 && zd.brutes < 1 + Math.floor(w / 2) && r < (t += 0.05 + w * 0.009)) return 'brute';
+      if (w >= 4 && zd.spitters < (1 + Math.floor(w / 3)) * capM && r < (t += 0.05 + w * 0.006)) { zd.spitters += 1; return 'spitter'; }
+      if (w >= 3 && zd.screamers < (w >= 7 ? 2 : 1) * capM && r < (t += 0.045)) { zd.screamers += 1; return 'screamer'; }
+      if (w >= 2 && zd.brutes < (1 + Math.floor(w / 2)) * capM && r < (t += 0.05 + w * 0.009)) return 'brute';
       if (w >= 3 && r < (t += 0.06 + w * 0.008)) return 'crawler';
       return r < t + 0.14 + w * 0.04 ? 'runner' : 'walker';
     };
@@ -11768,7 +12160,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       const [fx, fz] = freeSpot(x + rnd() * 6, z + rnd() * 6);
       const def = ZOMBIE_KINDS[kind];
       const zz = makeZombie(kind, fx, fz, null, hp || Math.round(def.hp * zd.hpMul));
-      zz.rise = def.boss ? 0 : 0.9;
+      zz.rise = def.boss ? 0 : (CITADEL ? 0.35 : 0.9);
       if (kind === 'brute') zd.brutes += 1;
       return zz;
     };
@@ -11815,7 +12207,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       const block = new Uint8Array(N * N), q = new Int32Array(N * N);
       const PAD = 0.8;
       for (const c of colliders) {
-        if (c.bottom > 1.8 || c.top < 0.5) continue;
+        if (c.bottom > 1.8 || c.top < 0.5 || c.stair) continue;
         const x0 = Math.max(0, Math.floor(c.minX - PAD - O)), x1 = Math.min(N - 1, Math.floor(c.maxX + PAD - O));
         const z0 = Math.max(0, Math.floor(c.minZ - PAD - O)), z1 = Math.min(N - 1, Math.floor(c.maxZ + PAD - O));
         for (let gz = z0; gz <= z1; gz++) for (let gx = x0; gx <= x1; gx++) {
@@ -11900,7 +12292,10 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       const seeds = [];
       for (const f of fighters) {
         if (f.dead) continue;
-        if (f.pos.y > 2.6) {
+        if (map.venue === 'citadel' && f.pos.y > 2.6) {
+          // Guide ground hordes cleanly through the 4 fortress doors straight to both inner-core staircases!
+          seeds.push(FF.nearFree(-5.0, -5.0), FF.nearFree(5.0, -5.0));
+        } else if (f.pos.y > 2.6) {
           // up on a roof: the way up is the nearest ladder
           let lb = null, ld = 1e9;
           for (const l of map.ladders || []) {
@@ -11922,9 +12317,39 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       FF.start(ffSeeds());
       FF.work(3500);
     };
+    // Helper: floor-by-floor interior stair waypoint inside Final Citadel (disjoint E/W x=±5.0 & N/S z=±7.2 stairs!)
+    const citadelStairWp = (pos, targetY) => {
+      if (Math.abs(pos.x) > 14.3 || Math.abs(pos.z) > 14.3) return null;
+      const dy = targetY - pos.y;
+      if (Math.abs(dy) < 2.0) return null;
+      if (dy > 0) {
+        // Climbing UP floor-by-floor (Floor 0->1: x=±5.0 z:-5.0->+5.2; Floor 1->2: z=±7.2 x:-5.0->+5.2; Floor 2->3: x=±5.0 z:-5.0->+5.2)
+        if (pos.y < 4.2 || pos.y >= 8.8) {
+          const sx = pos.x < 0 ? -5.0 : 5.0;
+          return (Math.abs(pos.x - sx) < 1.8 && pos.z > -5.8 && pos.z < 4.8) ? [sx, 5.4] : [sx, -5.0];
+        } else {
+          const sz = pos.z < 0 ? -7.2 : 7.2;
+          return (Math.abs(pos.z - sz) < 1.8 && pos.x > -5.8 && pos.x < 4.8) ? [5.4, sz] : [-5.0, sz];
+        }
+      } else {
+        // Walking DOWN
+        if (pos.y >= 13.0 || (pos.y >= 4.0 && pos.y < 8.4)) {
+          const sx = pos.x < 0 ? -5.0 : 5.0;
+          return (Math.abs(pos.x - sx) < 1.8 && pos.z < 5.8 && pos.z > -4.6) ? [sx, -5.0] : [sx, 5.4];
+        } else {
+          const sz = pos.z < 0 ? -7.2 : 7.2;
+          return (Math.abs(pos.z - sz) < 1.8 && pos.x < 5.8 && pos.x > -4.6) ? [-5.0, sz] : [5.4, sz];
+        }
+      }
+    };
     // where to walk next: a point a few cells downhill, or null = walk straight at the target
     const flowWp = (zz, t) => {
       if (!FF) return navStep(zz.pos, t.pos);
+      if (map.venue === 'citadel') {
+        const swp = citadelStairWp(zz.pos, t.pos.y);
+        if (swp) return swp;
+        if (zz.pos.y > 2.6 && t.pos.y > 2.6 && Math.abs(t.pos.y - zz.pos.y) < 2.4) return null;
+      }
       if (zz.pos.y > 2.6 && t.pos.y > 2.6 && Math.abs(t.pos.y - zz.pos.y) < 2.6) return null;
       const d = Math.hypot(t.pos.x - zz.pos.x, t.pos.z - zz.pos.z);
       if (d < 4 && Math.abs(t.pos.y - zz.pos.y) < 2.6 && regionOf(zz.pos) === regionOf(t.pos)) return null;
@@ -12388,7 +12813,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     };
 
     // ---- AI (host only) ----
-    const zBlocked = (x, z, y) => nearColliders(x - 0.7, x + 0.7, z - 0.7, z + 0.7).some(c => !c.off && c.top > y + 0.6 && c.bottom < y + 2 && x > c.minX - 0.6 && x < c.maxX + 0.6 && z > c.minZ - 0.6 && z < c.maxZ + 0.6);
+    const zBlocked = (x, z, y) => nearColliders(x - 0.7, x + 0.7, z - 0.7, z + 0.7).some(c => !c.off && (!c.stair || c.top > y + 0.95) && c.top > y + 0.6 && c.bottom < y + 2 && x > c.minX - 0.6 && x < c.maxX + 0.6 && z > c.minZ - 0.6 && z < c.maxZ + 0.6);
     const bossAct = zz => {
       if (zz.act === 2) {
         slamFx(zz.pos.x, zz.pos.y, zz.pos.z);
@@ -12655,18 +13080,26 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           if (!found) zz.avoid = -side;
         } else zz.avoid = 0;
       }
-      // shove apart so the horde doesn't stack into one blob
+      // shove apart so the horde doesn't stack into one blob (LOD: far-horizon zombies update separation every 2nd tick on Citadel)
       let sx = 0, sz = 0;
-      for (const o of zombies) {
-        if (o === zz || o.dead || o.rise > 0 || Math.abs(zz.pos.y - o.pos.y) > 2) continue;
-        const ox = zz.pos.x - o.pos.x, oz = zz.pos.z - o.pos.z;
-        const rr = (zz.s + o.s) * 0.5;
-        const dd = ox * ox + oz * oz;
-        if (dd < rr * rr && dd > 1e-4) {
-          const l = Math.sqrt(dd);
-          sx += (ox / l) * (rr - l);
-          sz += (oz / l) * (rr - l);
+      const farSep = CITADEL && zombies.length > 24 && Math.hypot(zz.pos.x - camera.position.x, zz.pos.z - camera.position.z) > 36;
+      if (farSep && (((zz.sepTick = (zz.sepTick || 0) + 1) & 1) === 1)) {
+        sx = zz.sepX || 0;
+        sz = zz.sepZ || 0;
+      } else {
+        for (const o of zombies) {
+          if (o === zz || o.dead || o.rise > 0 || Math.abs(zz.pos.y - o.pos.y) > 2) continue;
+          const ox = zz.pos.x - o.pos.x, oz = zz.pos.z - o.pos.z;
+          const rr = (zz.s + o.s) * 0.5;
+          const dd = ox * ox + oz * oz;
+          if (dd < rr * rr && dd > 1e-4) {
+            const l = Math.sqrt(dd);
+            sx += (ox / l) * (rr - l);
+            sz += (oz / l) * (rr - l);
+          }
         }
+        zz.sepX = sx;
+        zz.sepZ = sz;
       }
       if (zz.chargeT > 0 && !frozen) {
         // the charge: locked direction, 21 m/s, knocks survivors aside, ends early on a wall
@@ -13186,6 +13619,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         if (sp.t > 0 || !SHOOT_WEAPONS[sp.kind] || isMelee(sp.kind) || (sp.botBan || 0) > nowT) continue;
         if (sp.claim && sp.claim !== b && !sp.claim.dead && fighters.includes(sp.claim)) continue;
         if (sp.y > 1.5 && Math.abs(sp.y - b.pos.y) > 1.5) continue; // roof guns only for bots on that level
+        if (CITADEL && (Math.abs(sp.y - b.pos.y) > 1.8 || Math.abs(sp.x) > 14.5 || Math.abs(sp.z) > 14.5)) continue;
         const d = Math.hypot(sp.x - b.pos.x, sp.z - b.pos.z);
         if (d > maxD || (L && Math.hypot(sp.x - L.pos.x, sp.z - L.pos.z) > maxLD)) continue;
         let val, forMe = false;
@@ -13201,7 +13635,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         if (val > best) { best = val; pick = sp; pickForMe = forMe; }
       }
       // scouts also claim unclaimed golden AK airdrops after you've had 8 s of first dibs
-      if (!isGuard && !b.golden) {
+      if (!isGuard && !b.golden && !CITADEL) {
         for (const dp of drops) {
           if (!dp.landed || nowT - (dp.landedAt || nowT) < 8000) continue;
           if (dp.claim && dp.claim !== b && !dp.claim.dead && !dp.claim.golden && fighters.includes(dp.claim)) continue;
@@ -13243,6 +13677,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         if (sp.kind === 'burger' && !wantFood) continue;
         if (sp.claim && sp.claim !== b && !sp.claim.dead && fighters.includes(sp.claim)) continue;
         if (sp.y > 1.5 && Math.abs(sp.y - b.pos.y) > 1.5) continue;
+        if (CITADEL && (Math.abs(sp.y - b.pos.y) > 1.8 || Math.abs(sp.x) > 14.5 || Math.abs(sp.z) > 14.5)) continue;
         const d = Math.hypot(sp.x - b.pos.x, sp.z - b.pos.z);
         if (d > maxD || (L && Math.hypot(sp.x - L.pos.x, sp.z - L.pos.z) > maxLD)) continue;
         if (sp.kind === 'medkit' && humans.some(h => (h.medkits || 0) < 2 && Math.hypot(h.pos.x - sp.x, h.pos.z - sp.z) < d)) continue;
@@ -13335,11 +13770,11 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         b.vel.y -= 26 * dt;
         moveBody(b.pos, b.vel, 0.7, dt);
         if (b.respawnT <= 0) {
-          const [x, z] = pickSpawn(b);
-          b.pos.set(x, 0, z);
+          const [x, z, sy = 0] = pickSpawn(b);
+          b.pos.set(x, sy, z);
           b.vel.set(0, 0, 0);
           b.hp = 100;
-          b.armor = zombie ? ARMOR_START : 0;
+          b.armor = CITADEL ? 100 : (zombie ? ARMOR_START : 0);
           b.dead = false;
           b.downed = false;
           b.protT = 2.5;
@@ -13424,13 +13859,13 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           if (zz.dead || zz.hp <= 0 || zz.rise > 0) continue;
           const d = Math.hypot(zz.pos.x - b.pos.x, zz.pos.z - b.pos.z);
           if (d < nearest) { nearest = d; nearZ = zz; }
-          if (d < (DESK ? 80 : 55)) cand.push([d, zz]);
+          if (d < (CITADEL ? 95 : DESK ? 80 : 55)) cand.push([d, zz]);
         }
         b.nearZ = nearZ;
         b.nearD = nearest;
         cand.sort((x, y) => x[0] - y[0]);
         // 2026-12-01 smarter squad: also weigh the zombies closest to the HUMAN leader, not just the ones closest to me
-        const pool = cand.slice(0, DESK ? 9 : 6);
+        const pool = cand.slice(0, CITADEL ? 14 : DESK ? 9 : 6);
         const HL = b.leader && !b.leader.isBot && !b.leader.dead ? b.leader : null;
         // 2026-12-11 laptop: "follow the instruction" = shoot what YOU are shooting. The zombie nearest your crosshair
         // (within ~5°, 90 m) is the squad's priority target.
@@ -13440,7 +13875,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           let bestA = 0.09;
           for (const [, zz] of cand) {
             const vx = zz.pos.x - me.pos.x, vz = zz.pos.z - me.pos.z, vl = Math.hypot(vx, vz);
-            if (vl < 2 || vl > 90) continue;
+            if (vl < 2 || vl > 95) continue;
             const a = Math.acos(Math.max(-1, Math.min(1, (vx * fx + vz * fz) / vl)));
             if (a < bestA) { bestA = a; myMark = zz; }
           }
@@ -13460,7 +13895,8 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           if (zz.def.bomb) sc += d > 7 ? 22 : -10; // pop bombers before they reach the squad
           if (zz.def.spit) sc += 10;
           if (zz.def.scream) sc += 16; // silence the screamer before it calls more
-          if (zz.def.boss) sc += 5;
+          if (zz.def.boss) sc += CITADEL ? 20 : 5;
+          if (CITADEL && Math.abs(zz.pos.y - b.pos.y) < 2.2 && Math.abs(zz.pos.x) < 16 && Math.abs(zz.pos.z) < 16) sc += 32; // melt any climber breaching our floor!
           if (zz.isHvt) sc += 24; // hunt the active Alpha Bounty HVT!
           if (zz === pingZ) sc += 45; // player pinged this exact target: melt it!
           const tg = zz.target;
@@ -13602,6 +14038,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           const vLeadMax = DESK ? (isGuard ? 10 : 65) : 38;
           for (const sp of pickups) {
             if (sp.kind !== 'vest' || sp.t > 0 || (sp.claim && sp.claim !== b)) continue;
+            if (CITADEL && (Math.abs(sp.y - b.pos.y) > 1.8 || Math.abs(sp.x) > 14.5 || Math.abs(sp.z) > 14.5)) continue;
             const dv = Math.hypot(sp.x - b.pos.x, sp.z - b.pos.z);
             if (dv >= vd || (b.leader && Math.hypot(sp.x - b.leader.pos.x, sp.z - b.leader.pos.z) > vLeadMax)) continue;
             if (fighters.some(f => !f.isBot && !f.dead && Math.hypot(f.pos.x - sp.x, f.pos.z - sp.z) < dv)) continue;
@@ -13613,12 +14050,13 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         if (b.vestGoal && (b.armor || 0) >= 90) { b.vestGoal.claim = null; b.vestGoal = null; }
         // where to stand
         const L0 = b.leader;
-        const ladderUp = L0 && map.ladders && map.ladders.length && L0.pos.y - b.pos.y > 2.2 && b.pos.y < L0.pos.y - 1.5;
+        const citStair = CITADEL && L0 ? citadelStairWp(b.pos, L0.pos.y) : null;
+        const ladderUp = !citStair && L0 && map.ladders && map.ladders.length && L0.pos.y - b.pos.y > 2.2 && b.pos.y < L0.pos.y - 1.5;
         b.ladder = null;
         // badly hurt: fall back to the squad (and a teammate's medkit) instead of dying alone at the front
         const retreat = b.hp < 38 && !b.mate && b.leader && b.leader !== b && !b.leader.downed && Math.hypot(b.leader.pos.x - b.pos.x, b.leader.pos.z - b.pos.z) > 4.5 && !(b.nearZ && b.nearZ.kind === 'runner' && b.nearD < 5);
         const pingHold = DESK && world.ping && world.ping.t > 0 && world.ping.kind === 'pos' && !retreat && !b.mate && !b.medRole && !b.gunGoal && !b.kitGoal && !b.vestGoal && !isGuard;
-        b.urgent = !!(retreat || b.mate || b.medRole || b.gunGoal || b.kitGoal || b.vestGoal || pingHold);
+        b.urgent = !!(retreat || b.mate || b.medRole || b.gunGoal || b.kitGoal || b.vestGoal || pingHold || citStair);
         if (retreat) b.goal = new THREE.Vector3(b.leader.pos.x + Math.sin(b.leader.face + 2.8) * 2.2, b.leader.pos.y, b.leader.pos.z + Math.cos(b.leader.face + 2.8) * 2.2);
         else if (b.mate) b.goal = new THREE.Vector3(b.mate.pos.x, b.mate.pos.y, b.mate.pos.z); // commit to the revive: keep shooting on the way, don't turn back
         else if (b.gunGoal) b.goal = new THREE.Vector3(b.gunGoal.x, b.gunGoal.y || 0, b.gunGoal.z);
@@ -13646,10 +14084,29 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           const bots = fighters.filter(f => f.isBot);
           const a = (Math.max(0, bots.indexOf(b)) / Math.max(1, bots.length)) * Math.PI * 2;
           b.goal = new THREE.Vector3(ext.lz[0] + Math.sin(a) * 3, 0, ext.lz[1] + Math.cos(a) * 3);
+        } else if (citStair) {
+          b.goal = new THREE.Vector3(citStair[0], b.pos.y, citStair[1]);
         } else if (ladderUp) {
           const lt = map.ladders.reduce((a, l) => (Math.hypot(l.x - L0.pos.x, l.z - L0.pos.z) < Math.hypot(a.x - L0.pos.x, a.z - L0.pos.z) ? l : a), map.ladders[0]);
           b.goal = new THREE.Vector3(lt.x, 0, lt.z);
           b.ladder = lt;
+        } else if (CITADEL && !isGuard && L0 && Math.abs(L0.pos.y - b.pos.y) < 1.8 && Math.abs(L0.pos.x) < 15 && Math.abs(L0.pos.z) < 15 && map.windowPosts && map.windowPosts.length) {
+          // Smart Final Citadel Window Defenders (Bots 1 & 2): dynamically man open panoramic windows facing incoming hordes on your floor!
+          const fl = map.windowPosts.reduce((a, fp) => (Math.abs(fp.y - L0.pos.y) < Math.abs(a.y - L0.pos.y) ? fp : a), map.windowPosts[0]);
+          const bots = fighters.filter(f => f.isBot && !f.dead);
+          const bIdx = Math.max(0, bots.indexOf(b));
+          const threatPt = (zd.horde === 1 || zd.horde === 2) ? zd.hordeAt : (b.nearZ ? [b.nearZ.pos.x, b.nearZ.pos.z] : [0, -80]);
+          const ranked = fl.pts.map(([wx, wz]) => {
+            const dThr = Math.hypot(wx - threatPt[0], wz - threatPt[1]);
+            const crowded = fighters.some(o => o !== b && !o.dead && Math.hypot(o.pos.x - wx, o.pos.z - wz) < 2.2) ? 28 : 0;
+            return { wx, wz, sc: dThr + crowded };
+          }).sort((u, v) => u.sc - v.sc);
+          const pickPost = ranked[Math.min(ranked.length - 1, Math.max(0, bIdx - 1))];
+          if (pickPost && (!b.goal || Math.hypot(pickPost.wx - b.goal.x, pickPost.wz - b.goal.z) > 2.4 || Math.abs(b.goal.y - fl.y) > 1)) {
+            b.goal = new THREE.Vector3(pickPost.wx, fl.y, pickPost.wz);
+          }
+          b.fireSpot = true;
+          b.farLead = false;
         } else if (L0) {
           const bots = fighters.filter(f => f.isBot);
           // 2026-12-01 fix: slots are to the SIDES and behind the way the leader is LOOKING (smoothed), so bots never
@@ -14060,18 +14517,20 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     };
 
     // ---- director (host) ----
+    const hordeSz = (first, n) => (CITADEL ? Math.round(first * (1 + 0.06 * n)) : hordeSize(first, n));
     const onHorde = hs => {
       if (hs === 1) {
-        announceNow('⚠️ HORDE INCOMING!', '#f87171');
+        const hTag = CITADEL ? ` ${zd.hordeN || 1}/${zd.hordes || 10}` : '';
+        announceNow(`⚠️ HORDE${hTag} INCOMING!`, '#f87171');
         sfx.play('siren');
         sfx.play('braam', 1);
         sfx.setRush(true);
-        pushFeed('🚨 A horde is coming · check the minimap and group up', '#f87171');
+        pushFeed(CITADEL ? `🚨 HORDE ${zd.hordeN || 1}/${zd.hordes || 10} surging from the far perimeter — man the windows!` : '🚨 A horde is coming · check the minimap and group up', '#f87171');
         buzz([60, 40, 60]);
         const yeller = fighters.find(f => f.isBot && !f.dead) || me;
         if (yeller.isMe || net.isHost) callout(yeller, 'horde');
       } else if (hs === 2) {
-        announceNow('🧟 HERE THEY COME! · ♾️ BOTTOMLESS MAGS', '#fb923c');
+        announceNow(CITADEL ? `🧟 HORDE ${zd.hordeN || 1}/${zd.hordes || 10} CHARGE! · ♾️ BOTTOMLESS MAGS` : '🧟 HERE THEY COME! · ♾️ BOTTOMLESS MAGS', '#fb923c');
         world.frenzyT = 18;
       }
     };
@@ -14084,25 +14543,25 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           return;
         }
         if (ZSTORY[n - 1] && (zmode === 'raid' || n <= 5)) later(() => showTip('story' + n, ZSTORY[n - 1]), 2500); // story beats ride the tip chip, once each
-        announceNow(isBossWave(n) ? (isFinalWave(n) ? '👑 FINAL WAVE NEXT · STOCK UP' : '👹 BOSS WAVE NEXT · STOCK UP') : `🧟 WAVE ${n} · GET READY`, isBossWave(n) ? '#c084fc' : '#a3e635');
+        announceNow(CITADEL ? `🏰 FINAL CITADEL · WAVE ${n} · 1000+ INCOMING · STOCK UP` : (isBossWave(n) ? (isFinalWave(n) ? '👑 FINAL WAVE NEXT · STOCK UP' : '👹 BOSS WAVE NEXT · STOCK UP') : `🧟 WAVE ${n} · GET READY`), CITADEL ? '#f87171' : isBossWave(n) ? '#c084fc' : '#a3e635');
         sfx.setRush(false);
         // the squad regroups between waves: the fallen come back, the downed get up, supplies top up
         if (me.dead) spawnMe();
         else if (me.downed) reviveFighter(me, 'wave');
         else me.hp = Math.min(100, me.hp + 40);
-        if (!me.dead) me.armor = Math.min(100, (me.armor || 0) + 25);
+        if (!me.dead) me.armor = Math.min(100, (me.armor || 0) + (CITADEL ? 100 : 25));
         if (n >= 2) {
-          me.grenades = Math.min(4, (me.grenades || 0) + 1);
-          if (n % 2 === 1) me.medkits = Math.min(2, (me.medkits || 0) + 1);
+          me.grenades = Math.min(NADE_MAX, (me.grenades || 0) + (CITADEL ? 4 : 1));
+          if (n % 2 === 1 || CITADEL) me.medkits = Math.min(CITADEL ? 3 : 2, (me.medkits || 0) + 1);
         }
         if (net.isHost) fighters.forEach(f => {
           if (!f.isBot) return;
           if (f.dead) f.respawnT = 0;
           else if (f.downed) reviveFighter(f, 'wave');
           else f.hp = Math.min(100, f.hp + 40);
-          f.armor = Math.min(100, (f.armor || 0) + 25);
-          f.nades = Math.min(3, (f.nades || 0) + 1);
-          f.medkits = Math.min(1, (f.medkits || 0) + 1);
+          f.armor = Math.min(100, (f.armor || 0) + (CITADEL ? 100 : 25));
+          f.nades = Math.min(CITADEL ? 6 : 3, (f.nades || 0) + (CITADEL ? 3 : 1));
+          f.medkits = Math.min(CITADEL ? 2 : 1, (f.medkits || 0) + 1);
         });
         if (n >= 2) pushFeed('💚 Squad regrouped · +25 🛡️ armor · +1 💣 · fallen teammates are back', '#4ade80');
         if (n >= 2) pushFeed(`🔧 ARMORY UPGRADE · your guns now hit +${Math.round((armoryMul() - 1) * 100)}%`, '#fbbf24');
@@ -14125,7 +14584,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           sfx.setRush(true);
           world.frenzyT = 25;
         } else {
-          announceNow(`🧟 WAVE ${zd.wave}${zmode === 'incoming' ? '' : ` / ${ZOMBIE_RAID_WAVES}`}${THREAT_OFF ? ` · THREAT ${zW()}` : ''}`, '#a3e635');
+          announceNow(CITADEL ? `🏰 WAVE ${zd.wave} · THREAT ${zW()} · ${zd.hordes || 10} HORDES · 1000+ ZOMBIES` : `🧟 WAVE ${zd.wave}${zmode === 'incoming' ? '' : ` / ${ZOMBIE_RAID_WAVES}`}${THREAT_OFF ? ` · THREAT ${zW()}` : ''}`, CITADEL ? '#f87171' : '#a3e635');
           sfx.play('braam', 0.8);
         }
       } else if (ph === 'clear') {
@@ -14151,15 +14610,28 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     const startWave = () => {
       const w = zW(), c = crowd();
       zd.bossWave = isBossWave(zd.wave);
-      zd.hpMul = 1 + (w - 1) * (zmode === 'incoming' ? 0.18 : 0.16);
-      zd.dmgMul = 1 + (w - 1) * 0.08;
-      zd.spdMul = 1 + Math.min(0.3, (w - 1) * 0.03);
-      zd.toSpawn = Math.round((zd.bossWave ? 12 + w * 2 : 14 + w * 7) * c); // 2026-12-01: ~40 % more zombies
+      if (CITADEL) {
+        // Final Citadel Fortress Siege: Wave 1 = Threat 10 straight away, brutal strong zombies, 10+ hordes & 1,062+ zombies in Wave 1 alone!
+        zd.hpMul = 1 + (w - 1) * 0.22;
+        zd.dmgMul = 1 + (w - 1) * 0.12;
+        zd.spdMul = 1 + Math.min(0.42, (w - 1) * 0.042);
+        zd.toSpawn = 300 + (zd.wave - 1) * 80;
+        zd.hordes = 10 + (zd.wave - 1) * 2;
+        zd.hordeLeft = 60 + (zd.wave - 1) * 14;
+        zd.hordeLeft0 = zd.hordeLeft;
+      } else {
+        zd.hpMul = 1 + (w - 1) * (zmode === 'incoming' ? 0.18 : 0.16);
+        zd.dmgMul = 1 + (w - 1) * 0.08;
+        zd.spdMul = 1 + Math.min(0.3, (w - 1) * 0.03);
+        zd.toSpawn = Math.round((zd.bossWave ? 12 + w * 2 : 14 + w * 7) * c); // 2026-12-01: ~40 % more zombies
+        zd.hordeLeft = Math.round((zd.bossWave ? 12 + w : 9 + w * 4) * c);
+        zd.hordeLeft0 = zd.hordeLeft;
+        zd.hordes = hordesFor(w); // 2026-12-02 owner: 3-4 hordes every wave (3 on waves 1-3, 4 from wave 4), each one bigger than the last
+      }
       zd.spawned = 0;
       zd.horde = 0;
-      zd.hordeLeft = Math.round((zd.bossWave ? 12 + w : 9 + w * 4) * c);
       zd.bossDown = false;
-      fighters.forEach(f => { if (f.isBot && !f.dead) { f.nades = Math.max(f.nades || 0, DESK ? 4 : 2); if (w % 2 === 0) f.medkits = Math.max(f.medkits || 0, 1); } }); // resupply each wave
+      fighters.forEach(f => { if (f.isBot && !f.dead) { f.nades = Math.max(f.nades || 0, CITADEL ? 6 : DESK ? 4 : 2); if (w % 2 === 0 || CITADEL) f.medkits = Math.max(f.medkits || 0, CITADEL ? 2 : 1); } }); // resupply each wave
       zd.brutes = 0;
       zd.spitters = 0;
       zd.screamers = 0;
@@ -14171,15 +14643,14 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       zd.riots = 0;
       zd.pyros = 0;
       zd.hordeN = 0;
-      zd.hordes = hordesFor(w); // 2026-12-02 owner: 3-4 hordes every wave (3 on waves 1-3, 4 from wave 4), each one bigger than the last
-      setPhase('wave', 1.2);
+      setPhase('wave', CITADEL ? 0.6 : 1.2);
       if (zd.bossWave) {
         // 2026-12-01 owner: TWO Rug Lords, from two different sides (each ~62 % of the old single boss HP)
         const fin = isFinalWave(zd.wave);
         const hp = Math.round(4500 * 0.62 * (0.7 + 0.3 * fighters.length) * (1 + (w / 5 - 1) * 0.7) * (fin ? 1.3 : 1));
-        const p1 = zSpawnPoint(30);
+        const p1 = zSpawnPoint(CITADEL ? 58 : 30);
         const pts = (map.zspawns || map.spawns).filter(sp => Math.hypot(sp[0] - p1[0], sp[1] - p1[1]) > 40);
-        const p2 = pts.length ? pts[Math.floor(Math.random() * pts.length)] : zSpawnPoint(30);
+        const p2 = pts.length ? pts[Math.floor(Math.random() * pts.length)] : zSpawnPoint(CITADEL ? 58 : 30);
         [p1, p2].forEach(([bx, bz]) => {
           const boss = spawnZ('boss', bx, bz, hp);
           boss.final = fin;
@@ -15229,12 +15700,17 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         }
         return;
       }
-      // --- wave in progress: trickle spawns ---
-      if (zd.spawned < zd.toSpawn && zd.t <= 0 && zombies.length < ZMAX) {
-        zd.t = Math.max(0.25, 1.5 - zd.wave * 0.1) / crowd();
-        const [sx, sz] = zSpawnPoint(26);
-        spawnZ(pickKind(false), sx, sz);
-        zd.spawned += 1;
+      // --- wave in progress: trickle spawns (FPS-adaptive concurrent pool on Citadel for silky 10-horde defense) ---
+      const liveCap = CITADEL ? (fxSlow ? 32 : 46) : ZMAX;
+      if (zd.spawned < zd.toSpawn && zd.t <= 0 && zombies.length < liveCap) {
+        zd.t = CITADEL ? (fxSlow ? 0.24 : 0.14) : (Math.max(0.25, 1.5 - zd.wave * 0.1) / crowd());
+        const batch = CITADEL ? Math.min(3, zd.toSpawn - zd.spawned, liveCap - zombies.length) : 1;
+        for (let bi = 0; bi < batch; bi++) {
+          const [sx, sz] = zSpawnPoint(CITADEL ? 58 : 26);
+          const zz = spawnZ(pickKind(false), sx, sz);
+          if (CITADEL) zz.rush = true;
+          zd.spawned += 1;
+        }
       }
       // --- the INCOMING horde: siren, then a rush from one direction ---
       const boss = zombies.find(o => o.def.boss);
@@ -15242,26 +15718,39 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       let bHp = 0, bMax = 0;
       zombies.forEach(o => { if (o.def.boss) { bHp += Math.max(0, o.hp); bMax += o.maxHp; } });
       const bFrac = bMax ? bHp / bMax : 0;
-      // two hordes per wave (from wave 2): the first at ~35 % of the spawns, the second from a different side near the end
-      const hN = zd.hordeN || 0;
       // horde triggers spread evenly through the wave (by spawns), or by combined boss HP on boss waves
+      const hN = zd.hordeN || 0;
       const nH = zd.hordes || 1;
-      const HT = Array.from({ length: nH }, (_, i) => (nH === 1 ? 0.5 : 0.16 + (0.74 * i) / (nH - 1)));
+      const HT = CITADEL
+        ? Array.from({ length: nH }, (_, i) => 0.03 + (0.90 * i) / Math.max(1, nH - 1))
+        : Array.from({ length: nH }, (_, i) => (nH === 1 ? 0.5 : 0.16 + (0.74 * i) / (nH - 1)));
       const HB = Array.from({ length: nH }, (_, i) => 0.85 - (0.7 * i) / Math.max(1, nH - 1));
       const hordeDue = zd.bossWave
         ? (zd.bossDown || bFrac < (HB[hN] == null ? -1 : HB[hN]))
         : zd.spawned >= zd.toSpawn * (HT[hN] == null ? 2 : HT[hN]);
       if ((zd.horde === 0 || (zd.horde === 3 && hN < (zd.hordes || 1))) && hN < (zd.hordes || 1) && hordeDue) {
         const prev = zd.hordeAt;
-        let at = zSpawnPoint(32);
-        if (hN > 0) for (let k = 0; k < 6 && Math.hypot(at[0] - prev[0], at[1] - prev[1]) < 35; k++) at = zSpawnPoint(32);
+        const minH = CITADEL ? 62 : 32;
+        let at = zSpawnPoint(minH);
+        if (hN > 0) for (let k = 0; k < 6 && Math.hypot(at[0] - prev[0], at[1] - prev[1]) < 45; k++) at = zSpawnPoint(minH);
         zd.hordeAt = at;
         zd.hordeN = hN + 1;
-        if (hN > 0) zd.hordeLeft = hordeSize(zd.hordeLeft0, hN);
+        if (hN > 0) zd.hordeLeft = hordeSz(zd.hordeLeft0, hN);
         else zd.hordeLeft0 = zd.hordeLeft;
         zd.horde = 1;
-        zd.hordeT = 3.5;
+        zd.hordeT = CITADEL ? 2.4 : 3.5;
         onHorde(1);
+        // Final Citadel Wave 1 Threat-10 spectacle: unleash a Rug Lord on Horde 5 and TWO Rug Lords on the final 10th horde!
+        if (CITADEL && !zd.bossWave && (zd.hordeN === 5 || zd.hordeN === zd.hordes)) {
+          const bCnt = zd.hordeN === zd.hordes ? 2 : 1;
+          const bHpVal = Math.round(4500 * 0.72 * (0.7 + 0.3 * fighters.length) * (1 + (zW() / 5 - 1) * 0.55));
+          for (let bi = 0; bi < bCnt; bi++) {
+            const [bx, bz] = bi === 0 ? at : zSpawnPoint(62);
+            spawnZ('boss', bx, bz, bHpVal);
+          }
+          announceNow(bCnt > 1 ? '👹 TWO RUG LORDS LEAD THE FINAL HORDE!' : '👹 RUG LORD SURGING WITH HORDE 5!', '#c084fc');
+          sfx.play('roar');
+        }
       } else if (zd.horde === 1) {
         zd.hordeT -= dt;
         if (zd.hordeT <= 0) {
@@ -15271,10 +15760,14 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         }
       } else if (zd.horde === 2) {
         zd.hordeT -= dt;
-        if (zd.hordeT <= 0 && zombies.length < ZMAX + (IS_TOUCH ? 6 : 12)) {
-          zd.hordeT = Math.max(0.18, 0.3 - (zd.hordeN || 1) * 0.03);
-          for (let k = 0; k < (zd.hordeN >= 3 ? 4 : 3) && zd.hordeLeft > 0; k++) {
-            const zz = spawnZ(pickKind(true), zd.hordeAt[0], zd.hordeAt[1]);
+        const hordeCap = CITADEL ? (fxSlow ? 36 : 54) : (ZMAX + (IS_TOUCH ? 6 : 12));
+        if (zd.hordeT <= 0 && zombies.length < hordeCap) {
+          zd.hordeT = CITADEL ? (fxSlow ? 0.22 : 0.13) : Math.max(0.18, 0.3 - (zd.hordeN || 1) * 0.03);
+          const burst = CITADEL ? 5 : (zd.hordeN >= 3 ? 4 : 3);
+          for (let k = 0; k < burst && zd.hordeLeft > 0 && zombies.length < hordeCap; k++) {
+            // On Citadel spread horde surges across the active flank + adjacent far point so massive columns converge from afar
+            const sp = CITADEL && k >= 3 ? zSpawnPoint(62) : zd.hordeAt;
+            const zz = spawnZ(pickKind(true), sp[0], sp[1]);
             zz.rush = true;
             zz.rise = 0;
             zd.hordeLeft -= 1;
@@ -15324,12 +15817,12 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       const ph = ZPHASES[Math.round(n(zda, 1, 0, ZPHASES.length - 1))] || 'wave';
       zd.wave = Math.round(n(zda, 0, 0, 999));
       zd.t = n(zda, 2, -99, 999);
-      zd.toSpawn = Math.round(n(zda, 3, 0, 999));
-      zd.spawned = Math.round(n(zda, 4, 0, 999));
+      zd.toSpawn = Math.round(n(zda, 3, 0, 9999));
+      zd.spawned = Math.round(n(zda, 4, 0, 9999));
       zd.hordeAt = [n(zda, 6, -200, 200), n(zda, 7, -200, 200)];
       zd.bossDown = !!zda[8];
       zd.bossWave = !!zda[9];
-      zd.hordeLeft = Math.round(n(zda, 10, 0, 999));
+      zd.hordeLeft = Math.round(n(zda, 10, 0, 9999));
       zd.hpMul = n(zda, 11, 50, 2000, 100) / 100;
       zd.dmgMul = n(zda, 12, 50, 2000, 100) / 100;
       zd.spdMul = n(zda, 13, 50, 300, 100) / 100;
@@ -15706,8 +16199,9 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     };
 
     // ---- per-frame: simulate (host) or follow (clients), then animate ----
-    let groanT = 0;
+    let groanT = 0, zLodTick = 0;
     const animZombies = (dt, now, frozen) => {
+      zLodTick = (zLodTick + 1) & 1023;
       groanT -= dt;
       stepBudget = 4;
       rumbleT -= dt;
@@ -15742,14 +16236,20 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         zz.walk += dt * (2 + sp * 1.5);
         const gait = Math.min(1, sp / 2);
         const ss = Math.sin(zz.walk);
-        if ((zz.stepS || 0) * ss < 0 && gait > 0.3 && dt > 0) zStep(zz);
+        const dCamSq = (zz.pos.x - camera.position.x) ** 2 + (zz.pos.z - camera.position.z) ** 2;
+        if (dCamSq < 900 && (zz.stepS || 0) * ss < 0 && gait > 0.3 && dt > 0) zStep(zz);
         zz.stepS = ss;
-        if (dt > 0 && !zz.def.boss && Math.random() < dt * 0.35 && zz.pos.distanceTo(camera.position) < 7) play3d('zbreath', zz.pos, 0.8, 0.8 + Math.random() * 0.4, 9);
+        if (dt > 0 && !zz.def.boss && dCamSq < 49 && Math.random() < dt * 0.35) play3d('zbreath', zz.pos, 0.8, 0.8 + Math.random() * 0.4, 9);
         if (zz.swing > 0.9 && !zz.swipeSnd && dt > 0) { zz.swipeSnd = true; play3d('zswipe', zz.pos, 0.9, 1, 14); }
         if (zz.swing <= 0.1) zz.swipeSnd = false;
         zz.flinch = Math.max(0, zz.flinch - dt * 1.6);
         zz.swing = Math.max(0, zz.swing - dt * 3.5);
         const riseOff = zz.rise > 0 ? -Math.min(1, zz.rise / 0.9) * s0 * 1.6 : 0;
+        if (CITADEL && !def.crawl && !def.boss && dCamSq > 1444 && zz.tumbleT <= 0 && ((zLodTick + zz.id) & 1) === 1) {
+          m.position.set(zz.pos.x, zz.pos.y + riseOff, zz.pos.z);
+          m.rotation.y = zz.face;
+          continue;
+        }
         if (def.crawl) {
           ud.arms[0].rotation.x = -0.3 + Math.sin(zz.walk) * 0.9;
           ud.arms[1].rotation.x = -0.3 - Math.sin(zz.walk) * 0.9;
@@ -15973,8 +16473,8 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         }
         if (c.dir) c.m.rotation.x = c.rx0 + (c.dir * 1.45 - c.rx0) * Math.min(1, c.t / 0.45);
         ud.arms.forEach((a, j) => { a.rotation.x += ((j ? 0.6 : -0.4) - a.rotation.x) * Math.min(1, dt * 4); });
-        if (c.t > 3.2) c.m.position.y -= dt * 1.1;
-        if (c.t > 4.4) {
+        if (c.t > (CITADEL && corpses.length > 14 ? 1.5 : 3.2)) c.m.position.y -= dt * 1.4;
+        if (c.t > (CITADEL && corpses.length > 14 ? 2.2 : 4.4)) {
           poolZMesh(c.kind, c.m);
           corpses.splice(i, 1);
         }
@@ -16032,16 +16532,16 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
 
     // ---------- pickups ----------
     // walk-in roof slabs (the roofs you can stand on and the squad sets up on)
-    const ROOFS = zombie ? colliders.filter(c => c.bottom > 3.5 && c.bottom < 5.3 && c.top > 4.5 && c.top < 5.2 && c.maxX - c.minX > 5 && c.maxZ - c.minZ > 5) : [];
-    const pickSpots = [...map.pickupSpots, ...map.pickupSpots.filter(sp => sp[2] === 'burger' && !sp[3]).map(([bx, bz]) => [bx + 2.6, bz, 'vest'])];
+    const ROOFS = zombie && map.venue !== 'citadel' ? colliders.filter(c => c.bottom > 3.5 && c.bottom < 5.3 && c.top > 4.5 && c.top < 5.2 && c.maxX - c.minX > 5 && c.maxZ - c.minZ > 5) : [];
+    const pickSpots = map.venue === 'citadel' ? [...map.pickupSpots] : [...map.pickupSpots, ...map.pickupSpots.filter(sp => sp[2] === 'burger' && !sp[3]).map(([bx, bz]) => [bx + 2.6, bz, 'vest'])];
     // 2026-12-01 heavy weapons (zombie mode only): a grenade launcher beside every ground sniper, a 🔱 AA-12 beside every ground shotgun
-    if (zombie) pickSpots.push(...map.pickupSpots.filter(sp => (sp[2] === 'sniper' || sp[2] === 'shotgun') && !sp[3]).map(([bx, bz, k]) => [bx, bz + 2.6, k === 'sniper' ? 'mgl' : 'auto12']));
+    if (zombie && map.venue !== 'citadel') pickSpots.push(...map.pickupSpots.filter(sp => (sp[2] === 'sniper' || sp[2] === 'shotgun') && !sp[3]).map(([bx, bz, k]) => [bx, bz + 2.6, k === 'sniper' ? 'mgl' : 'auto12']));
     // LAPTOP (2026-12-02 owner: "more medkits and hamburgers around the venue", "more explosives"): appended AFTER every
     // existing spot, so a phone in the same room has identical indices for the shared ones and simply ignores the
     // extra ones (the 'p' packet handler checks pickups[i] exists).
     // Ground: a medkit next to every burger, a burger next to every medkit, an RPG next to every GL-6.
     // Roofs: every walk-in roof gets a medkit + a burger, and every second one a GL-6 (somewhere clear of AC units/vents).
-    if (DESK) {
+    if (DESK && map.venue !== 'citadel') {
       const ground = map.pickupSpots.filter(sp => !sp[3]);
       pickSpots.push(...ground.filter(sp => sp[2] === 'burger').map(([bx, bz]) => [bx - 2.6, bz, 'medkit']));
       pickSpots.push(...ground.filter(sp => sp[2] === 'medkit').map(([bx, bz]) => [bx - 2.6, bz, 'burger']));
@@ -17156,11 +17656,11 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
               me.armor = 100;
               sfx.play('shield', 0.9);
             } else if (p.kind === 'medkit') {
-              if (me.medkits >= 2) return;
+              if (me.medkits >= (CITADEL ? 3 : 2)) return;
               me.medkits += 1;
             } else if (p.kind === 'nade') {
               if (me.grenades >= Math.max(4, NADE_MAX)) return;
-              me.grenades = Math.min(Math.max(4, NADE_MAX), me.grenades + 2);
+              me.grenades = Math.min(Math.max(4, NADE_MAX), me.grenades + (CITADEL ? 3 : 2));
             } else {
               let got = addWeapon(p.kind);
               if (got === null) {
@@ -17179,7 +17679,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
               }
               pickMsg = got;
             }
-            p.t = p.kind === 'vest' ? 30 : DESK && (p.kind === 'medkit' || p.kind === 'burger') ? 9 : 15;
+            p.t = CITADEL ? (p.kind === 'medkit' || p.kind === 'burger' || p.kind === 'nade' ? 4 : 6) : (p.kind === 'vest' ? 30 : DESK && (p.kind === 'medkit' || p.kind === 'burger') ? 9 : 15);
             p.grp.visible = false;
             send({ t: 'p', id: myId, i: pi });
             announceNow(noEmoji(pickMsg || pd.label), pd.color);
@@ -17667,8 +18167,14 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           if (!coach.text && coach.q.length) { coach.text = coach.q.shift(); coach.until = now + 6500; }
           const bossList = zombies.filter(o => o.def.boss);
           const boss = bossList[0];
-          const left = Math.max(0, zd.toSpawn - zd.spawned) + (zd.horde < 3 ? zd.hordeLeft : 0) + zombies.length + (net.isHost ? Math.max(0, (zd.hordes || 1) - (zd.hordeN || 0) - (zd.horde < 3 && !(zd.hordeN || 0) ? 1 : 0)) * hordeSize(zd.hordeLeft0 || zd.hordeLeft || 0, (zd.hordeN || 0) + 1) : 0);
-          zHud = { wave: zd.wave, phase: zd.phase, t: Math.max(0, Math.ceil(zd.t)), left, horde: zd.horde, bossWave: zd.bossWave, final: isFinalWave(zd.wave), mode: zmode, ext: EXTRACT ? { T: Math.ceil(ext.T), chop: ext.chop, wait: Math.ceil(ext.waitT), lzD: ext.chop >= 1 ? Math.round(Math.hypot(ext.lz[0] - me.pos.x, ext.lz[1] - me.pos.z)) : 0, kills: zd.teamKills || 0, stage: zd.wave } : null, boss: boss ? { hp: Math.round(bossList.reduce((a, o) => a + Math.max(0, o.hp), 0)), max: bossList.reduce((a, o) => a + o.maxHp, 0), enraged: bossList.some(o => o.enraged), n: bossList.length } : null };
+          let remHordes = 0;
+          if (net.isHost) {
+            const firstH = zd.hordeLeft0 || zd.hordeLeft || 0;
+            const startIdx = zd.horde === 0 ? 1 : (zd.hordeN || 0);
+            for (let hi = startIdx; hi < (zd.hordes || 1); hi++) remHordes += hordeSz(firstH, hi);
+          }
+          const left = Math.max(0, zd.toSpawn - zd.spawned) + (zd.horde < 3 ? zd.hordeLeft : 0) + zombies.length + remHordes;
+          zHud = { wave: zd.wave, phase: zd.phase, t: Math.max(0, Math.ceil(zd.t)), left, horde: zd.horde, hordeN: zd.hordeN || 0, hordes: zd.hordes || 0, bossWave: zd.bossWave, final: isFinalWave(zd.wave), mode: zmode, ext: EXTRACT ? { T: Math.ceil(ext.T), chop: ext.chop, wait: Math.ceil(ext.waitT), lzD: ext.chop >= 1 ? Math.round(Math.hypot(ext.lz[0] - me.pos.x, ext.lz[1] - me.pos.z)) : 0, kills: zd.teamKills || 0, stage: zd.wave } : null, boss: boss ? { hp: Math.round(bossList.reduce((a, o) => a + Math.max(0, o.hp), 0)), max: bossList.reduce((a, o) => a + o.maxHp, 0), enraged: bossList.some(o => o.enraged), n: bossList.length } : null };
           squad = fighters.map(f => ({ id: f.id, name: f.name, color: f.color, hp: Math.max(0, Math.round(f.hp)), ar: Math.round(f.armor || 0), downed: !!f.downed, dead: f.dead, isMe: f.isMe, bot: f.isBot, role: f.sRole || null, kills: f.kills || 0, meds: f.medkits || 0, near: !f.isMe && !f.dead ? Math.round(Math.hypot(f.pos.x - me.pos.x, f.pos.z - me.pos.z)) : 0 }));
           if ((zd.horde === 1 || zd.horde === 2) && !me.dead) zmarks.push({ k: '⚠️', c: '#ef4444', ...proj(zd.hordeAt[0], 3, zd.hordeAt[1]) });
           if (EXTRACT && ext.chop >= 1 && ext.chop < 3) zmarks.push({ k: '🚁', c: '#4ade80', name: 'LZ', ...proj(ext.lz[0], 4, ext.lz[1]) });
@@ -17963,9 +18469,9 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
               {hud.zombie.phase === 'boot' ? (IS_TOUCH && isPortrait ? 'STICK TOGETHER' : '🔦 SURVIVORS · STICK TOGETHER')
                 : hud.zombie.phase === 'prep' ? (IS_TOUCH && isPortrait ? `NEXT IN ${hud.zombie.t}s` : `NEXT WAVE IN ${hud.zombie.t}s · grab weapons`)
                 : hud.zombie.phase === 'clear' ? '✅ WAVE CLEARED'
-                : hud.zombie.horde === 1 ? (IS_TOUCH && isPortrait ? '⚠️ HORDE INCOMING' : '⚠️ HORDE INCOMING · face the marker')
-                : hud.zombie.horde === 2 ? `🧟 HORDE · ${hud.zombie.left} LEFT`
-                : `🧟 ${hud.zombie.left} LEFT`}
+                : hud.zombie.horde === 1 ? (IS_TOUCH && isPortrait ? '⚠️ HORDE INCOMING' : `⚠️ HORDE ${hud.zombie.hordes >= 10 ? `${hud.zombie.hordeN}/${hud.zombie.hordes} ` : ''}INCOMING · face the marker`)
+                : hud.zombie.horde === 2 ? `🧟 HORDE ${hud.zombie.hordes >= 10 ? `${hud.zombie.hordeN}/${hud.zombie.hordes} ` : ''}· ${hud.zombie.left} LEFT`
+                : `🧟 ${hud.zombie.left} LEFT${hud.zombie.hordes >= 10 ? ` · HORDE ${hud.zombie.hordeN}/${hud.zombie.hordes}` : ''}`}
             </div>
             {hud.frenzy > 0 && (
               <div className={`${IS_TOUCH ? 'text-xs px-2.5 py-0.5' : 'text-sm md:text-lg px-3 py-1'} font-black rounded-full bg-amber-400 text-slate-950 animate-pulse`}>♾️ BOTTOMLESS MAGS · {hud.frenzy}s</div>
@@ -22203,7 +22709,7 @@ function App() {
                           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                             {Object.entries(SHOOT_VENUES).map(([id, vn]) => (
                               <button key={id} onClick={() => { sfx.unlock(); if (soVenue !== id) sfx.play('pop', 0.4); setSoVenue(id); }} className="relative text-left rounded-xl border-2 px-2.5 py-2 cursor-pointer transition bg-slate-950/90 backdrop-blur" style={soVenue === id ? { borderColor: vn.col, background: `${vn.col}1f`, boxShadow: `0 0 0 1px ${vn.col}` } : { borderColor: '#1e293b' }}>
-                                {['sunnybank', 'marketsq', 'gardencity', 'brisbane'].includes(id) && <span className="absolute right-1.5 top-1.5 text-[8px] font-black px-1 py-0.5 rounded bg-amber-300 text-slate-900">NEW</span>}
+                                {id === 'citadel' ? <span className="absolute right-1.5 top-1.5 text-[8px] font-black px-1 py-0.5 rounded bg-rose-500 text-white">🔥 1000+</span> : ['sunnybank', 'marketsq', 'gardencity', 'brisbane'].includes(id) && <span className="absolute right-1.5 top-1.5 text-[8px] font-black px-1 py-0.5 rounded bg-amber-300 text-slate-900">NEW</span>}
                                 <div className="text-2xl leading-none">{vn.icon}</div>
                                 <div className="font-game text-[12px] md:text-sm text-white mt-1 leading-tight">{vn.name}</div>
                               </button>
