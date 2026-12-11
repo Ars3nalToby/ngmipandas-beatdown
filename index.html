@@ -7233,6 +7233,152 @@ function buildShootoutMap(scene, cinematic, zmap = false, venue = 'town') {
     w, h, x, y, z, ry, 384, 768
   );
 
+  // ---- 2026-12-11 BRISBANE STREET-LIFE & ALLEYWAY PROPS (DET only; uses cached brisM/glowM so mergeSceneStatic keeps draw calls low!) ----
+  const parkedCar = (x, z, rot = 0, bodyHex = 0x2563eb, kind = 'sedan') => {
+    const bMat = brisM(bodyHex, 0.42, 0.35), glassM = brisM(0x132238, 0.2, 0.55), tireM = brisM(0x181b22, 0.9), trimM = brisM(0x334155, 0.5, 0.5);
+    const hlM = glowM(0xfef9c3), tlM = glowM(0xff2a3c);
+    const Lx = rot ? 2.15 : 4.65, Lz = rot ? 4.65 : 2.15;
+    box(x, z, Lx, 0.92, Lz, 0, { mat: bMat, y: 0.36 }); // lower body = waist-high solid cover!
+    // cabin greenhouse (slightly recessed for ute tray)
+    const cabOff = kind === 'ute' ? (rot ? -0.65 : -0.65) : 0;
+    const cx = rot ? x : x + cabOff, cz = rot ? z + cabOff : z;
+    const cLx = rot ? 1.88 : (kind === 'ute' ? 1.75 : 2.45), cLz = rot ? (kind === 'ute' ? 1.75 : 2.45) : 1.88;
+    box(cx, cz, cLx, 0.66, cLz, 0, { mat: glassM, y: 1.24, noCollide: true, noDeco: true });
+    box(cx, cz, cLx * 0.92, 0.14, cLz * 0.92, 0, { mat: bMat, y: 1.88, noCollide: true, noDeco: true });
+    // wheels (4 dark rubber blocks)
+    [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([sx, sz]) => {
+      const wx = x + sx * (rot ? 0.96 : 1.48), wz = z + sz * (rot ? 1.48 : 0.96);
+      box(wx, wz, rot ? 0.34 : 0.72, 0.68, rot ? 0.72 : 0.34, 0, { mat: tireM, y: 0.02, noCollide: true, noDeco: true });
+    });
+    // headlights (+axis) & tail-lights (-axis)
+    [-0.68, 0.68].forEach(off => {
+      const hx = rot ? x + off : x + 2.34, hz = rot ? z + 2.34 : z + off;
+      const tx = rot ? x + off : x - 2.34, tz = rot ? z - 2.34 : z + off;
+      box(hx, hz, rot ? 0.42 : 0.1, 0.24, rot ? 0.1 : 0.42, 0, { mat: hlM, y: 0.84, noCollide: true, noDeco: true });
+      box(tx, tz, rot ? 0.42 : 0.1, 0.22, rot ? 0.1 : 0.42, 0, { mat: tlM, y: 0.84, noCollide: true, noDeco: true });
+    });
+    if (kind === 'police') {
+      // Queensland Police royal-blue side stripe + glowing split red/blue rooftop lightbar!
+      box(x, z, Lx + 0.06, 0.24, Lz + 0.06, 0, { mat: brisM(0x1d4ed8, 0.45), y: 0.72, noCollide: true, noDeco: true });
+      const rx = rot ? x - 0.34 : x, rz = rot ? z : z - 0.34;
+      const bx = rot ? x + 0.34 : x, bz = rot ? z : z + 0.34;
+      box(rx, rz, rot ? 0.62 : 0.34, 0.24, rot ? 0.34 : 0.62, 0, { mat: glowM(0xef4444), y: 2.02, noCollide: true, noDeco: true });
+      box(bx, bz, rot ? 0.62 : 0.34, 0.24, rot ? 0.34 : 0.62, 0, { mat: glowM(0x38bdf8), y: 2.02, noCollide: true, noDeco: true });
+    } else if (kind === 'ute') {
+      // ute flatbed timber crate + red fuel can
+      const ux = rot ? x : x + 1.15, uz = rot ? z + 1.15 : z;
+      box(ux, uz, 1.0, 0.65, 1.0, 0, { mat: brisM(0x9a5b32, 0.8), y: 1.1, noCollide: true, noDeco: true });
+      box(ux + (rot ? 0.45 : 0.2), uz + (rot ? 0.2 : 0.45), 0.34, 0.55, 0.28, 0, { mat: brisM(0xdc2626, 0.5), y: 1.1, noCollide: true, noDeco: true });
+    } else {
+      box(x, z, rot ? 1.8 : 4.72, 0.16, rot ? 4.72 : 1.8, 0, { mat: trimM, y: 0.38, noCollide: true, noDeco: true });
+    }
+  };
+  const cityBus = (x, z, rot = 1) => {
+    const blueM = brisM(0x1d4ed8, 0.45, 0.2), yelM = brisM(0xfacc15, 0.5), darkM = brisM(0x181b22, 0.85), winM = glowM(0xfef08a, 0.85);
+    const Lx = rot ? 2.55 : 9.4, Lz = rot ? 9.4 : 2.55;
+    box(x, z, Lx, 2.75, Lz, 0, { mat: yelM, y: 0.35 }); // solid bus hull
+    box(x, z, Lx + 0.06, 1.15, Lz + 0.06, 0, { mat: blueM, y: 1.98, noCollide: true, noDeco: true });
+    box(x, z, Lx - 0.15, 0.22, Lz - 0.15, 0, { mat: brisM(0xe2e8f0, 0.6), y: 3.1, noCollide: true, noDeco: true });
+    // warm illuminated passenger windows along both flanks + amber CITY EXPRESS route sign
+    for (let i = -3; i <= 3; i++) {
+      const wx = rot ? x : x + i * 1.15, wz = rot ? z + i * 1.15 : z;
+      box(wx, wz, rot ? 2.66 : 0.86, 0.92, rot ? 0.86 : 2.66, 0, { mat: winM, y: 1.65, noCollide: true, noDeco: true });
+    }
+    const fx = rot ? x : x + 4.74, fz = rot ? z + 4.74 : z;
+    box(fx, fz, rot ? 1.8 : 0.12, 0.36, rot ? 0.12 : 1.8, 0, { mat: glowM(0xf59e0b), y: 2.68, noCollide: true, noDeco: true });
+    [-0.85, 0.85].forEach(off => {
+      box(rot ? x + off : x + 4.74, rot ? z + 4.74 : z + off, rot ? 0.44 : 0.1, 0.28, rot ? 0.1 : 0.44, 0, { mat: glowM(0xfef9c3), y: 0.82, noCollide: true, noDeco: true });
+      box(rot ? x + off : x - 4.74, rot ? z - 4.74 : z + off, rot ? 0.44 : 0.1, 0.28, rot ? 0.1 : 0.44, 0, { mat: glowM(0xff2a3c), y: 0.82, noCollide: true, noDeco: true });
+    });
+    [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([sx, sz]) => {
+      box(x + sx * (rot ? 1.18 : 2.8), z + sz * (rot ? 2.8 : 1.18), rot ? 0.38 : 0.95, 0.82, rot ? 0.95 : 0.38, 0, { mat: darkM, y: 0.02, noCollide: true, noDeco: true });
+    });
+  };
+  const streetBarricade = (x, z, rot = 0, flare = true) => {
+    const concM = brisM(0x9ca3af, 0.88), redM = brisM(0xdc2626, 0.55), whtM = brisM(0xf8fafc, 0.65), coneM = brisM(0xf97316, 0.6);
+    // waist-high concrete Jersey barrier (solid tactical cover you can shoot right over!)
+    box(x, z, rot ? 0.72 : 3.8, 1.02, rot ? 3.8 : 0.72, 0, { mat: concM });
+    // striped red/white hazard rail atop barrier
+    [-1.1, 0, 1.1].forEach((off, i) => {
+      const bx = rot ? x : x + off, bz = rot ? z + off : z;
+      box(bx, bz, rot ? 0.24 : 0.95, 0.28, rot ? 0.95 : 0.24, 0, { mat: i % 2 ? whtM : redM, y: 1.06, noCollide: true, noDeco: true });
+    });
+    // 2 bright orange safety cones flanking ends
+    [-2.25, 2.25].forEach(off => {
+      const cx = rot ? x : x + off, cz = rot ? z + off : z;
+      const cn = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.66, 7), coneM);
+      cn.position.set(cx, 0.33, cz); cn.raycast = noRay; scene.add(cn);
+      box(cx, cz, 0.48, 0.06, 0.48, 0, { mat: coneM, y: 0.02, noCollide: true, noDeco: true });
+    });
+    if (flare) {
+      // glowing emergency crimson road flare beside barricade!
+      const fx = rot ? x + 0.85 : x + 0.4, fz = rot ? z + 0.4 : z + 0.85;
+      box(fx, fz, 0.14, 0.1, 0.32, 0, { mat: redM, y: 0.04, noCollide: true, noDeco: true });
+      const fl = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.42, 6), glowM(0xff3b30));
+      fl.position.set(fx, 0.28, fz); fl.raycast = noRay; scene.add(fl);
+      const gl = new THREE.Mesh(new THREE.RingGeometry(0.2, 0.85, 12), glowM(0xff3b30, 0.5, true));
+      gl.rotation.x = -Math.PI / 2; gl.position.set(fx, 0.05, fz); gl.raycast = noRay; scene.add(gl);
+    }
+  };
+  const nightStall = (x, z, rot = 0, key, title, roofHex = 0xdc2626, fgHex = '#fde047') => {
+    const darkM = brisM(0x1f232a, 0.72), roofM = brisM(roofHex, 0.6), winM = glowM(0xffe8a3, 0.85), woodM = brisM(0xb47844, 0.75);
+    const Lx = rot ? 2.25 : 3.6, Lz = rot ? 3.6 : 2.25;
+    box(x, z, Lx, 2.55, Lz, 0, { mat: darkM });
+    box(x, z, Lx + 0.55, 0.36, Lz + 0.55, 0, { mat: roofM, y: 2.58, noCollide: true, noDeco: true });
+    // warm illuminated serving counter window on front (+axis)
+    const fx = rot ? x + 1.16 : x, fz = rot ? z : z + 1.16;
+    box(fx, fz, rot ? 0.12 : 2.8, 1.1, rot ? 2.8 : 0.12, 0, { mat: winM, y: 1.05, noCollide: true, noDeco: true });
+    box(fx + (rot ? 0.18 : 0), fz + (rot ? 0 : 0.18), rot ? 0.38 : 3.0, 0.12, rot ? 3.0 : 0.38, 0, { mat: woodM, y: 0.96, noCollide: true, noDeco: true });
+    glowBanner(`st_${key}`, title, '#14171c', fgHex, fgHex, 3.2, 0.65, fx + (rot ? 0.2 : 0), 2.75, fz + (rot ? 0 : 0.2), rot ? Math.PI / 2 : 0);
+  };
+  const busShelter = (x, z, rot = 0) => {
+    const steelM = brisM(0x1f2937, 0.55, 0.45), glassM = brisM(0x1e3a5f, 0.25, 0.4, 0.8), woodM = brisM(0x9a6437, 0.75);
+    const Lx = rot ? 1.85 : 4.8, Lz = rot ? 4.8 : 1.85;
+    // back windbreak (thin collider so you can run around or take cover!)
+    const bx = rot ? x - 0.75 : x, bz = rot ? z : z - 0.75;
+    box(bx, bz, rot ? 0.24 : 4.6, 2.55, rot ? 4.6 : 0.24, 0, { mat: glassM });
+    box(x, z, Lx, 0.18, Lz, 0, { mat: steelM, y: 2.65, noCollide: true, noDeco: true });
+    box(x, z, rot ? 0.4 : 4.2, 0.1, rot ? 4.2 : 0.4, 0, { mat: glowM(0xfffbeb), y: 2.52, noCollide: true, noDeco: true });
+    // slatted timber bench + glowing TransLink route lightbox on side panel
+    box(bx + (rot ? 0.35 : 0), bz + (rot ? 0 : 0.35), rot ? 0.48 : 3.2, 0.45, rot ? 3.2 : 0.48, 0, { mat: woodM, noCollide: true, noDeco: true });
+    const sx = rot ? x : x + 2.25, sz = rot ? z + 2.25 : z;
+    box(sx, sz, rot ? 1.55 : 0.26, 2.55, rot ? 0.26 : 1.55, 0, { mat: steelM, noCollide: true, noDeco: true });
+    box(sx, sz, rot ? 1.25 : 0.32, 1.65, rot ? 0.32 : 1.25, 0, { mat: glowM(0x7dd3fc, 0.85), y: 0.55, noCollide: true, noDeco: true });
+  };
+  const cafeCluster = (x, z, umbHex = 0xdc2626) => {
+    const darkM = brisM(0x1f232a, 0.7), woodM = brisM(0xc6935d, 0.72), umbM = brisM(umbHex, 0.65);
+    box(x, z, 0.32, 0.82, 0.32, 0, { mat: darkM });
+    box(x, z, 1.55, 0.1, 1.55, 0, { mat: woodM, y: 0.82, noCollide: true, noDeco: true });
+    box(x, z, 0.12, 2.75, 0.12, 0, { mat: darkM, noCollide: true, noDeco: true });
+    const um = new THREE.Mesh(new THREE.ConeGeometry(1.75, 0.72, 8), umbM);
+    um.position.set(x, 2.95, z); um.raycast = noRay; scene.add(um);
+    [[-1.0, 0], [1.0, 0]].forEach(([ox, oz]) => box(x + ox, z + oz, 0.46, 0.45, 0.46, 0, { mat: darkM, noCollide: true, noDeco: true }));
+  };
+  const vendingBank = (x, z, rot = 0) => {
+    const m1 = brisM(0x0284c7, 0.45), m2 = brisM(0x1e293b, 0.5), Lx = rot ? 0.85 : 2.2, Lz = rot ? 2.2 : 0.85;
+    box(x, z, Lx, 2.05, Lz, 0, { mat: m2 });
+    const ax = rot ? x : x - 0.55, az = rot ? z - 0.55 : z;
+    const bx = rot ? x : x + 0.55, bz = rot ? z + 0.55 : z;
+    box(ax, az, rot ? 0.92 : 0.92, 1.25, rot ? 0.92 : 0.92, 0, { mat: m1, y: 0.4, noCollide: true, noDeco: true });
+    box(ax + (rot ? 0.46 : 0), az + (rot ? 0 : 0.46), rot ? 0.08 : 0.72, 1.0, rot ? 0.72 : 0.08, 0, { mat: glowM(0xbae6fd), y: 0.72, noCollide: true, noDeco: true }); // drink vending glow
+    box(bx + (rot ? 0.46 : 0), bz + (rot ? 0 : 0.46), rot ? 0.08 : 0.62, 0.55, rot ? 0.62 : 0.08, 0, { mat: glowM(0x4ade80), y: 1.15, noCollide: true, noDeco: true }); // glowing $NGMI ATM screen
+  };
+  const festBulbGeo = new THREE.SphereGeometry(0.18, 6, 5);
+  festBulbGeo.userData.shared = true;
+  const overheadFestoon = (x1, z1, x2, z2, y = 6.4, col1 = 0xfde68a, col2 = 0xfb7185) => {
+    const dx = x2 - x1, dz = z2 - z1, len = Math.hypot(dx, dz), ang = Math.atan2(dx, dz);
+    const wire = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, len), brisM(0x181b22, 0.8));
+    wire.position.set((x1 + x2) / 2, y, (z1 + z2) / 2); wire.rotation.y = ang; wire.raycast = noRay; scene.add(wire);
+    const m1 = glowM(col1), m2 = glowM(col2), n = 7;
+    for (let i = 1; i < n; i++) {
+      const t = i / n, sag = Math.sin(t * Math.PI) * 0.65;
+      const b = new THREE.Mesh(festBulbGeo, i % 2 ? m1 : m2);
+      b.position.set(x1 + dx * t, y - 0.16 - sag, z1 + dz * t);
+      b.raycast = noRay;
+      scene.add(b);
+    }
+  };
+
   // ======== 1. SUNNYBANK PLAZA (358 Mains Rd — based on real Google Maps photos!) ========
   // Iconic pale-cream curved entrance parapet w/ glowing electric-cyan "SUNNYBANK PLAZA" + cyan neon roof tube,
   // mustard-yellow colonnade & bollards, Hakataya Ramen dark-slatted pod, Cafe Pegasus twin white tent roofs,
@@ -7354,6 +7500,31 @@ function buildShootoutMap(scene, cinematic, zmap = false, venue = 'town') {
         [-70, -70, 16, 12, 6, 0xec4899, 0x831843, 'BUBBLE TEA HUB', 'x+', '#4a044e', '#fbcfe8', { doors: [['x+', 0], ['z+', 0]], ladder: ['x-', 0] }],
         [70, 70, 14, 12, 6, 0x4ade80, 0x166534, 'PLAZA CLINIC ➕', 'x-', '#14532d', '#ffffff', { doors: [['x-', 0], ['z-', 0]], ladder: ['z+', 0] }]
       ].forEach(place);
+    }
+    if (DET) {
+      // Street-life props & cover between Sunnybank buildings (cars, Queensland Police, barricades w/ flares, night stalls, festoons)
+      parkedCar(-12, 6, 1, 0xffffff, 'police');
+      parkedCar(12, 6, 1, 0x2563eb, 'sedan');
+      parkedCar(-14, 26, 0, 0xdc2626, 'ute');
+      parkedCar(18, 28, 0, 0xf8fafc, 'sedan');
+      streetBarricade(-10, -4, 0, true);
+      streetBarricade(12, -10, 0, true);
+      vendingBank(-36, -34, 0);
+      jacarandaTree(-32, -28, 5.2);
+      jacarandaTree(32, 28, 5.2);
+      overheadFestoon(-37, -14, -37, -34, 6.2, 0xfef08a, 0xff5a5f);
+      overheadFestoon(37, -14, 37, -32, 6.2, 0xfef08a, 0xf59e0b);
+      overheadFestoon(-16, -37, -34, -37, 6.4, 0x38e8ff, 0xfde68a);
+      overheadFestoon(16, -37, 34, -37, 6.4, 0xfde68a, 0xfb7185);
+      if (zmap) {
+        parkedCar(-58, -8, 1, 0xffffff, 'police');
+        parkedCar(58, 10, 1, 0xf59e0b, 'ute');
+        cityBus(-58, 36, 1);
+        nightStall(58, -6, 1, 'sb_boba', 'BOBA & BAO', 0xdc2626, '#fde047');
+        nightStall(-58, 8, 1, 'sb_ram', 'LATE RAMEN', 0x0ea5e9, '#7dd3fc');
+        streetBarricade(58, 30, 0, true);
+        busShelter(18, -58, 0);
+      }
     }
     vd.lamps = [[-16, -12], [16, 18], [-28, 16], [28, -16], [-16, 31], [16, -12]];
     if (zmap) vd.lamps.push([-60, -42], [60, 42], [-42, 60], [42, -60], [-60, 42], [60, -42]);
@@ -7515,6 +7686,31 @@ function buildShootoutMap(scene, cinematic, zmap = false, venue = 'town') {
         [70, 70, 14, 12, 6, 0x70d6c2, 0x1b1f27, 'MARKET OFFICE', 'x-', '#1c1b21', '#fde68a', { doors: [['x-', 0], ['z-', 0]], ladder: ['z+', 0] }]
       ].forEach(place);
     }
+    if (DET) {
+      // Market Square alleyway night-market atmosphere, barricades, vending & overhead lantern strings
+      streetBarricade(-16, 30, 0, true);
+      streetBarricade(16, -30, 0, true);
+      cafeCluster(-20, -20, 0xdc2626);
+      cafeCluster(20, 20, 0xf59e0b);
+      vendingBank(-37, -18, 1);
+      vendingBank(37, 18, 1);
+      jacarandaTree(-32, 28, 5.2);
+      jacarandaTree(32, -28, 5.2);
+      overheadFestoon(-38, -14, -18, -36, 6.4, 0xff52dc, 0xfde68a);
+      overheadFestoon(38, -14, 18, -36, 6.4, 0xfde68a, 0xff6b35);
+      overheadFestoon(-38, 14, -18, 36, 6.4, 0x70d6c2, 0xfde68a);
+      overheadFestoon(38, 14, 18, 36, 6.4, 0xff52dc, 0xfde68a);
+      if (zmap) {
+        parkedCar(-58, -8, 1, 0xffffff, 'police');
+        parkedCar(58, 10, 1, 0x10b981, 'ute');
+        parkedCar(-18, 58, 0, 0x3b82f6, 'sedan');
+        parkedCar(18, -58, 0, 0xffffff, 'police');
+        nightStall(-58, 8, 1, 'ms_tea', 'MILK TEA BAR', 0xec4899, '#fbcfe8');
+        nightStall(58, -8, 1, 'ms_bbq', 'NIGHT SKEWERS', 0xdc4a28, '#fde047');
+        streetBarricade(58, 30, 0, true);
+        streetBarricade(-58, -32, 0, true);
+      }
+    }
     vd.lamps = [[-16, -24], [16, 24], [-28, 16], [28, -16], [-16, 28], [16, -24]];
     if (zmap) vd.lamps.push([-60, -42], [60, 42], [-42, 60], [42, -60], [-60, 42], [60, -42]);
     vd.spawns = [[0, 0], [0, 8], [-12, -20], [12, 20], [-12, 20], [12, -20], [-26, -16], [26, 16], [-28, 0], [28, 0], [-22, 22], [22, -22], [-56, -20]];
@@ -7668,6 +7864,30 @@ function buildShootoutMap(scene, cinematic, zmap = false, venue = 'town') {
         [-70, -70, 16, 12, 6, 0x15803d, 0x14532d, 'WOOLWORTHS', 'x+', '#15803d', '#ffffff', { doors: [['x+', 0], ['z+', 0]], ladder: ['x-', 0] }],
         [70, 70, 14, 12, 6, 0x4ade80, 0x166534, 'GARDEN TERRACE ➕', 'x-', '#14532d', '#ffffff', { doors: [['x-', 0], ['z-', 0]], ladder: ['z+', 0] }]
       ].forEach(place);
+    }
+    if (DET) {
+      // Westfield Garden City Town Square & Busway street life, TransLink bus, café clusters & overhead festoons
+      cafeCluster(-14, 24, 0x0ea5e9);
+      cafeCluster(14, 26, 0xf59e0b);
+      streetBarricade(-16, 33, 0, true);
+      streetBarricade(16, 33, 0, true);
+      vendingBank(-37, 16, 1);
+      vendingBank(37, -16, 1);
+      jacarandaTree(-32, 34, 5.4);
+      jacarandaTree(32, 28, 5.4);
+      overheadFestoon(-38, 14, -14, 36, 6.4, 0xffd275, 0x60a5fa);
+      overheadFestoon(38, 14, 14, 36, 6.4, 0xffd275, 0xf472b6);
+      overheadFestoon(-38, -14, -18, -36, 6.4, 0xffd275, 0x38bdf8);
+      if (zmap) {
+        cityBus(-62.5, 2, 1);
+        busShelter(-62.5, -13, 1);
+        cityBus(-18, 58, 0);
+        parkedCar(58, -10, 1, 0xffffff, 'police');
+        parkedCar(58, 22, 1, 0xdc2626, 'sedan');
+        parkedCar(20, -58, 0, 0xffffff, 'police');
+        nightStall(58, 2, 1, 'gc_cof', 'ESPRESSO BAR', 0x3a322d, '#fde68a');
+        streetBarricade(-58, 30, 0, true);
+      }
     }
     vd.lamps = [[-18, -30], [18, 28], [-30, 18], [30, -18], [-18, 28], [18, -22]];
     if (zmap) vd.lamps.push([-60, -42], [60, 42], [-42, 60], [42, -60], [-60, 42], [60, -42]);
@@ -7975,6 +8195,34 @@ function buildShootoutMap(scene, cinematic, zmap = false, venue = 'town') {
         [-42, 72, 14, 12, 6, 0x4ade80, 0x166534, 'BOTANIC KIOSK', 'z-', '#14532d', '#bbf7d0', { doors: [['z-', 0]], ladder: ['x-', 0] }]
       ].forEach(place);
     }
+    if (DET) {
+      // Brisbane CBD & Riverfront street life between buildings (Police Cruiser, TransLink bus, cafés, food carts, barricades & festoons)
+      cafeCluster(-15, -12, 0xdc2626);
+      cafeCluster(-15, 14, 0x0ea5e9);
+      cafeCluster(15, 14, 0xf59e0b);
+      parkedCar(-14, 30, 0, 0xffffff, 'police');
+      parkedCar(12, 24, 0, 0x1d4ed8, 'sedan');
+      streetBarricade(-16, -28, 0, true);
+      streetBarricade(26, 26, 0, true);
+      busShelter(26, -2, 1);
+      vendingBank(-36, 22, 1);
+      vendingBank(36, 24, 1);
+      nightStall(-22, -52, 0, 'br_gel', 'SOUTH BANK GELATO', 0xec4899, '#fbcfe8');
+      overheadFestoon(-37, -4, -9, -4, 6.8, 0xfde68a, 0x38bdf8);
+      overheadFestoon(37, 8, 9, 8, 6.8, 0xfde68a, 0xfacc15);
+      overheadFestoon(-37, 20, -14, 38, 6.6, 0xfde68a, 0xf43f5e);
+      overheadFestoon(37, 24, 14, 38, 6.6, 0xfde68a, 0x2dd4bf);
+      if (zmap) {
+        cityBus(-58, -4, 1);
+        parkedCar(58, 22, 1, 0xffffff, 'police');
+        parkedCar(58, -36, 1, 0xf97316, 'ute');
+        parkedCar(-58, -38, 1, 0x38bdf8, 'sedan');
+        nightStall(58, -2, 1, 'br_ram', 'CBD RAMEN CART', 0x7f1d1d, '#fde68a');
+        streetBarricade(-58, 46, 0, true);
+        streetBarricade(58, 48, 0, true);
+        busShelter(18, 58, 0);
+      }
+    }
     vd.lamps = [[-16, -24], [16, 24], [-24, 16], [24, -10], [-16, 26], [16, -26], [-20, -56], [20, -56]];
     if (zmap) vd.lamps.push([-60, -44], [60, -44], [-58, 62], [58, 62], [20, 60], [-30, -68], [30, -68]);
     vd.spawns = [[0, 0], [-24, -16], [24, 18], [-24, 18], [24, -12], [-18, -36], [18, 32], [-4, -24], [4, 24], [-28, 4], [28, 4], [-56, 8], [56, 8]];
@@ -8007,6 +8255,14 @@ function buildShootoutMap(scene, cinematic, zmap = false, venue = 'town') {
     walkIn(0, 74, 26, 14, 6, 0xa16207, 0x713f12, 'WAREHOUSE', { doors: [['z-', -7], ['z-', 7], ['x+', 0]], ladder: ['z+', 0], props: 'crates', signBg: '#1c1917', signFg: '#fbbf24' });
     walkIn(-70, -70, 14, 14, 4.8, 0x64748b, 0x1e293b, 'GARAGE', { doors: [['x+', 0], ['z+', 0]], ladder: ['x-', 0], signBg: '#111827', signFg: '#e5e7eb' });
     walkIn(70, 70, 16, 14, 4.8, 0xec4899, 0x831843, 'ARCADE', { doors: [['x-', 0], ['z-', 0]], split: { axis: 'x', at: [3], door: true }, ladder: ['z+', 0], signBg: '#4a044e', signFg: '#f0abfc' });
+    if (DET) {
+      parkedCar(-60, -18, 1, 0xffffff, 'police');
+      parkedCar(60, 18, 1, 0xdc2626, 'ute');
+      parkedCar(-18, -60, 0, 0x2563eb, 'sedan');
+      parkedCar(18, 60, 0, 0xffffff, 'police');
+      streetBarricade(-60, 22, 0, true);
+      streetBarricade(60, -22, 0, true);
+    }
   }
   } // TOWN buildings
 
@@ -12520,6 +12776,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       if (zombie) callout(f, kind === 'nade' ? 'nade' : 'med');
       sfx.play('dash', 0.5);
     };
+    let medRescueFn = null;
     const updateThrowables = dt => {
       for (let i = throwables.length - 1; i >= 0; i--) {
         const th = throwables[i];
@@ -12569,9 +12826,14 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           continue;
         }
         if (th.rest) th.m.rotation.y += dt * 1.5;
-        // medkit: flying into a teammate heals them; landed kits wait to be picked up
+        // medkit: flying into a teammate heals them; landed kits wait to be picked up (DESK: can also instant-rescue a stranded survivor!)
         if (th.auth) {
           const tp = th.m.position;
+          if (DESK && medRescueFn && medRescueFn(tp)) {
+            send({ t: 'mkx', id: myId, tid: th.id });
+            removeThrow(i);
+            continue;
+          }
           const hitF = fighters.find(f => !f.dead && (th.rest || f !== th.owner) && Math.hypot(f.pos.x - tp.x, f.pos.z - tp.z) < (th.rest ? 1.4 : 1.7) && Math.abs(f.pos.y + 1 - tp.y) < 2.2 && (f.downed || f.hp < 100));
           if (hitF) {
             giveHeal(hitF, 50, th.owner);
@@ -14354,12 +14616,270 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         tacGrp.visible = false;
       }
     };
+
+    // ---- 2026-12-11 RESCUABLE BRISBANE PANDA SURVIVORS (DESK: trapped civilians waving w/ SOS flares -> rescue for stash + 25s 5th-ally SMG backup!) ----
+    const SURV_ROSTER = [
+      { name: 'BARISTA BEN', vest: 0xf97316, icon: '☕', cry: 'HEY! OVER HERE! ZOMBIES CORNERED ME!', cheer: 'LEGEND!! TAKE MY STASH — I GOT YOUR BACK!' },
+      { name: 'UNI STUDENT MIA', vest: 0xec4899, icon: '🎒', cry: 'HELP!! TRAPPED IN THE ALLEY — GET THEM OFF ME!', cheer: 'THANK YOU!! COVER ME, I CAN SHOOT!' },
+      { name: 'BUS DRIVER DAVE', vest: 0x0ea5e9, icon: '🚌', cry: 'MATE! GIVE US A HAND — SURROUNDED!', cheer: 'BEAUTY!! HOPPING IN YOUR SQUAD!' },
+      { name: 'CHEF KEVIN', vest: 0xfacc15, icon: '🍜', cry: 'SOS! STUCK BEHIND THE BARRICADE!', cheer: 'TOP STUFF!! TIME TO COOK THESE ZOMBIES!' },
+      { name: 'PARAMEDIC SAM', vest: 0x10b981, icon: '➕', cry: 'PARAMEDIC HERE! GOT MEDKITS — NEED COVER!', cheer: 'SAVED!! PATCHING THE WHOLE SQUAD UP!' },
+      { name: 'SHOPPER CHLOE', vest: 0xa855f7, icon: '🛍️', cry: 'PLEASE HELP!! NEED AN ESCORT OUT!', cheer: 'OH THANK GOODNESS!! LET US CLEAR THIS STREET!' }
+    ];
+    let surv = null, survNextT = 14, survSeq = 0;
+    const survGrp = new THREE.Group();
+    survGrp.visible = false;
+    const survBeamMat = new THREE.MeshBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.34, fog: false, side: THREE.DoubleSide });
+    const survBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.62, 52, 10, 1, true), survBeamMat);
+    survBeam.position.y = 26; survBeam.raycast = noRay;
+    const survRingMat = new THREE.MeshBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0.85, fog: false, side: THREE.DoubleSide });
+    const survRing = new THREE.Mesh(new THREE.RingGeometry(4.1, 4.6, 32), survRingMat);
+    survRing.rotation.x = -Math.PI / 2; survRing.position.y = 0.08; survRing.raycast = noRay;
+    const survProgMat = new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.44, fog: false, side: THREE.DoubleSide });
+    const survProgDisc = new THREE.Mesh(new THREE.CircleGeometry(4.05, 28), survProgMat);
+    survProgDisc.rotation.x = -Math.PI / 2; survProgDisc.position.y = 0.05; survProgDisc.raycast = noRay;
+    const survBeaconGrp = new THREE.Group();
+    survBeaconGrp.add(survBeam, survRing, survProgDisc);
+    // Expressive FLIPSIDE Panda Civilian Mesh (hi-vis vest, reflective stripes, panda head/ears, waving arms, toggleable SMG)
+    const survBodyGrp = new THREE.Group();
+    const sWhiteM = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.65 });
+    const sBlackM = new THREE.MeshStandardMaterial({ color: 0x181b22, roughness: 0.72 });
+    const sVestM = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.55 });
+    const sStripeM = new THREE.MeshBasicMaterial({ color: 0xfef08a, fog: false });
+    const sEyeM = new THREE.MeshBasicMaterial({ color: 0x38bdf8, fog: false });
+    const sPantsM = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 });
+    const sGunM = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.4, metalness: 0.65 });
+    const sTorso = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.72, 0.42), sVestM); sTorso.position.y = 1.02;
+    const sStr1 = new THREE.Mesh(new THREE.BoxGeometry(0.71, 0.09, 0.44), sStripeM); sStr1.position.y = 0.92;
+    const sStr2 = new THREE.Mesh(new THREE.BoxGeometry(0.71, 0.09, 0.44), sStripeM); sStr2.position.y = 1.14;
+    const sPack = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.52, 0.24), sBlackM); sPack.position.set(0, 1.05, -0.3);
+    const sLegL = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.64, 0.26), sPantsM); sLegL.position.set(-0.18, 0.34, 0);
+    const sLegR = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.64, 0.26), sPantsM); sLegR.position.set(0.18, 0.34, 0);
+    const sHead = new THREE.Group(); sHead.position.set(0, 1.66, 0);
+    const sSkull = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 8), sWhiteM);
+    const sEarL = new THREE.Mesh(new THREE.SphereGeometry(0.11, 7, 6), sBlackM); sEarL.position.set(-0.24, 0.25, -0.02);
+    const sEarR = new THREE.Mesh(new THREE.SphereGeometry(0.11, 7, 6), sBlackM); sEarR.position.set(0.24, 0.25, -0.02);
+    const sPatL = new THREE.Mesh(new THREE.SphereGeometry(0.095, 7, 6), sBlackM); sPatL.position.set(-0.12, 0.04, 0.25); sPatL.scale.set(1.15, 0.9, 0.45);
+    const sPatR = new THREE.Mesh(new THREE.SphereGeometry(0.095, 7, 6), sBlackM); sPatR.position.set(0.12, 0.04, 0.25); sPatR.scale.set(1.15, 0.9, 0.45);
+    const sEyeL = new THREE.Mesh(new THREE.SphereGeometry(0.04, 6, 5), sEyeM); sEyeL.position.set(-0.12, 0.05, 0.3);
+    const sEyeR = new THREE.Mesh(new THREE.SphereGeometry(0.04, 6, 5), sEyeM); sEyeR.position.set(0.12, 0.05, 0.3);
+    const sSnout = new THREE.Mesh(new THREE.SphereGeometry(0.11, 7, 6), sWhiteM); sSnout.position.set(0, -0.08, 0.27); sSnout.scale.set(1.1, 0.8, 0.8);
+    const sNose = new THREE.Mesh(new THREE.SphereGeometry(0.042, 6, 5), sBlackM); sNose.position.set(0, -0.05, 0.35);
+    sHead.add(sSkull, sEarL, sEarR, sPatL, sPatR, sEyeL, sEyeR, sSnout, sNose);
+    const sArmL = new THREE.Group(); sArmL.position.set(-0.44, 1.3, 0);
+    const sArmLM = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.62, 0.2), sBlackM); sArmLM.position.y = -0.26; sArmL.add(sArmLM);
+    const sArmR = new THREE.Group(); sArmR.position.set(0.44, 1.3, 0);
+    const sArmRM = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.62, 0.2), sBlackM); sArmRM.position.y = -0.26; sArmR.add(sArmRM);
+    // Compact ally SMG held in right hand once rescued!
+    const sGun = new THREE.Group();
+    const sGunB = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.14, 0.56), sGunM); sGunB.position.set(0, -0.5, 0.24);
+    const sGunMuz = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.16), sStripeM); sGunMuz.position.set(0, -0.49, 0.54);
+    sGun.add(sGunB, sGunMuz); sGun.visible = false;
+    sArmR.add(sGun);
+    // Friendly glowing emerald halo above survivor's head so you never mistake them for a zombie!
+    const sHaloMat = new THREE.MeshBasicMaterial({ color: 0x34d399, fog: false, side: THREE.DoubleSide });
+    const sHalo = new THREE.Mesh(new THREE.RingGeometry(0.32, 0.44, 16), sHaloMat);
+    sHalo.rotation.x = -Math.PI / 2; sHalo.position.y = 2.22;
+    survBodyGrp.add(sTorso, sStr1, sStr2, sPack, sLegL, sLegR, sHead, sArmL, sArmR, sHalo);
+    if (FLIP_ART) addInk(survBodyGrp, 0.018);
+    survBodyGrp.traverse(o => { o.raycast = noRay; });
+    survGrp.add(survBeaconGrp, survBodyGrp);
+    scene.add(survGrp);
+
+    const pickSurvSpot = () => {
+      const cands = (map.spawns || [[0, 0]]).filter(s => {
+        const d = Math.hypot(s[0] - me.pos.x, s[1] - me.pos.z);
+        const dt = tacObj ? Math.hypot(s[0] - tacObj.x, s[1] - tacObj.z0) : 99;
+        return d > 16 && d < 58 && dt > 12;
+      });
+      const sp = cands.length ? cands[Math.floor(Math.random() * cands.length)] : [16, 16];
+      return freeSpot(sp[0], sp[1]);
+    };
+    const spawnSurvivor = () => {
+      if (!DESK || !net.isHost || surv) return;
+      const prof = SURV_ROSTER[(survSeq++) % SURV_ROSTER.length];
+      const [sx, sz] = pickSurvSpot();
+      sVestM.color.setHex(prof.vest);
+      sGun.visible = false;
+      survBeaconGrp.visible = true;
+      surv = {
+        ...prof,
+        state: 'trapped',
+        pos: new THREE.Vector3(sx, 0, sz),
+        vel: new THREE.Vector3(),
+        yaw: Math.atan2(me.pos.x - sx, me.pos.z - sz),
+        hp: 100, maxHp: 100,
+        prog: 0, need: 2.0,
+        t: 55, allyT: 25, fireCd: 0, flareT: 0, wavePhase: 0, kills: 0
+      };
+      survGrp.position.set(sx, 0, sz);
+      survBodyGrp.position.set(0, 0, 0);
+      survGrp.visible = true;
+      // Spawn 3 nearby zombies harassing the stranded civilian so the rescue feels dramatic!
+      for (let i = 0; i < 3; i++) {
+        if (zombies.length >= zCap() + 4) break;
+        const a = (i / 3) * Math.PI * 2 + Math.random() * 0.6;
+        const [zx, zz0] = freeSpot(sx + Math.cos(a) * 10, sz + Math.sin(a) * 10);
+        const hz = spawnZ(i === 0 ? 'runner' : 'walker', zx, zz0);
+        hz.rise = 0;
+      }
+      announceNow(`🆘 ${prof.name} NEEDS HELP!`, '#34d399');
+      pushFeed(`🆘 ${prof.icon} ${prof.name}: "${prof.cry}" · Run over or throw H Medkit!`, '#34d399');
+      speak({ id: 'surv_' + prof.name, isMe: false, pos: surv.pos }, prof.cry);
+      sfx.play('radio', 0.85);
+    };
+    const rescueSurvivor = (via = 'ring') => {
+      if (!surv || surv.state !== 'trapped') return;
+      surv.state = 'ally';
+      surv.allyT = 25;
+      surv.hp = 100;
+      survBeaconGrp.visible = false;
+      sGun.visible = true;
+      me.saved = (me.saved || 0) + 1;
+      // Thank-you stash reward!
+      me.hp = Math.min(100, me.hp + 30);
+      me.armor = Math.min(100, (me.armor || 0) + 35);
+      me.grenades = Math.min(NADE_MAX + 2, (me.grenades || 0) + 2);
+      me.medkits = Math.min(2, (me.medkits || 0) + 1);
+      if (surv.icon === '➕') fighters.forEach(f => { if (!f.dead) f.hp = Math.min(100, f.hp + 40); });
+      puff(surv.pos.clone().add(new THREE.Vector3(0, 1.3, 0)), '#34d399', 20, 12);
+      announceNow(`🤝 ${surv.name} RESCUED! +ARMOR +NADES +25s ALLY!`, '#34d399');
+      pushFeed(`🤝 ${surv.icon} ${surv.name}: "${surv.cheer}"${via === 'kit' ? ' (Instant Medkit Rescue!)' : ''} · Fighting beside you for 25s!`, '#34d399');
+      speak({ id: 'surv_' + surv.name, isMe: false, pos: surv.pos }, surv.cheer);
+      sfx.play('streak');
+      if (clipRef.current) clipRef.current.highlight('SURVIVOR SAVED');
+    };
+    medRescueFn = tp => {
+      if (!surv || surv.state !== 'trapped') return false;
+      if (Math.hypot(surv.pos.x - tp.x, surv.pos.z - tp.z) < 5.5 && Math.abs(surv.pos.y + 1 - tp.y) < 3.0) {
+        rescueSurvivor('kit');
+        return true;
+      }
+      return false;
+    };
+    const tickSurvivor = dt => {
+      if (!DESK) return;
+      if (!surv) {
+        survGrp.visible = false;
+        survNextT -= dt;
+        if (survNextT <= 0 && zombies.length >= 2) spawnSurvivor();
+        return;
+      }
+      surv.wavePhase += dt;
+      if (surv.state === 'trapped') {
+        surv.t -= dt;
+        // Count nearby zombies threatening the survivor
+        let nearZ = 0;
+        for (let i = 0; i < zombies.length; i++) {
+          const z = zombies[i];
+          if (z.dead || z.hp <= 0) continue;
+          const d = Math.hypot(z.pos.x - surv.pos.x, z.pos.z - surv.pos.z);
+          if (d < 3.4) { nearZ++; surv.hp -= dt * 4.5; }
+          else if (d < 6.5) nearZ++;
+        }
+        // Face player & wave BOTH arms frantically overhead!
+        surv.yaw = Math.atan2(me.pos.x - surv.pos.x, me.pos.z - surv.pos.z);
+        survBodyGrp.rotation.y = surv.yaw;
+        const wv = Math.sin(surv.wavePhase * 11);
+        sArmL.rotation.set(-2.55, 0, -0.35 + wv * 0.45);
+        sArmR.rotation.set(-2.55, 0, 0.35 - wv * 0.45);
+        sLegL.rotation.x = 0; sLegR.rotation.x = 0;
+        survBodyGrp.position.y = Math.abs(Math.sin(surv.wavePhase * 7)) * 0.14;
+        // Crackling emerald/gold SOS flare sparks!
+        surv.flareT -= dt;
+        if (surv.flareT <= 0) {
+          surv.flareT = 0.14;
+          spawnFx({ pos: new THREE.Vector3(surv.pos.x + 0.65, 0.25, surv.pos.z + 0.65), size: 0.22, life: 0.55, color: Math.random() < 0.5 ? 0x34d399 : 0xfef08a, add: true, opacity: 0.9, vy: 3.4, vx: rnd() * 0.5, vz: rnd() * 0.5 });
+        }
+        // Rescue progress when player stands in ring (twice as fast if area is clear!)
+        const dMe = Math.hypot(me.pos.x - surv.pos.x, me.pos.z - surv.pos.z);
+        const inRing = !me.dead && !me.downed && dMe < 4.8 && me.pos.y < 2.2;
+        if (inRing) surv.prog = Math.min(surv.need, surv.prog + dt * (nearZ === 0 ? 1.85 : 1.0));
+        else surv.prog = Math.max(0, surv.prog - dt * 0.3);
+        survProgDisc.scale.setScalar(Math.max(0.05, surv.prog / surv.need));
+        survProgMat.color.setHex(inRing ? 0xfacc15 : 0x34d399);
+        survGrp.position.copy(surv.pos);
+        survGrp.visible = true;
+        if (surv.prog >= surv.need) {
+          rescueSurvivor('ring');
+        } else if (surv.hp <= 0 || surv.t <= 0) {
+          pushFeed(`💨 ${surv.name} ducked into a side building — watch for the next SOS flare!`, '#94a3b8');
+          surv = null;
+          survNextT = 22;
+          survGrp.visible = false;
+        }
+        return;
+      }
+      // ALLY MODE (25 s): sprints beside you & lays down SMG cover fire!
+      surv.allyT -= dt;
+      surv.fireCd = Math.max(0, surv.fireCd - dt);
+      const tgtX = me.pos.x + Math.sin(me.yaw + 1.1) * 3.2;
+      const tgtZ = me.pos.z + Math.cos(me.yaw + 1.1) * 3.2;
+      const dx = tgtX - surv.pos.x, dz = tgtZ - surv.pos.z, dist = Math.hypot(dx, dz);
+      if (dist > 34) {
+        const [rx, rz] = freeSpot(tgtX, tgtZ);
+        surv.pos.set(rx, 0, rz);
+      } else if (dist > 2.4) {
+        const spd = Math.min(9.8, 5.5 + dist * 0.45);
+        surv.vel.set((dx / dist) * spd, 0, (dz / dist) * spd);
+        moveBody(surv.pos, surv.vel, 0.62, dt);
+        surv.pos.y = 0;
+        const sw = Math.sin(surv.wavePhase * 12) * 0.65;
+        sLegL.rotation.x = sw; sLegR.rotation.x = -sw;
+        survBodyGrp.position.y = Math.abs(sw) * 0.1;
+      } else {
+        sLegL.rotation.x *= 0.8; sLegR.rotation.x *= 0.8;
+        survBodyGrp.position.y = 0;
+      }
+      // Acquire nearest visible zombie within 38 m and fire snappy SMG bursts!
+      let bestZ = null, bestD = 38;
+      const eye = new THREE.Vector3(surv.pos.x, 1.5, surv.pos.z);
+      for (let i = 0; i < zombies.length; i++) {
+        const z = zombies[i];
+        if (z.dead || z.hp <= 0 || z.rise > 0) continue;
+        const d = Math.hypot(z.pos.x - surv.pos.x, z.pos.z - surv.pos.z);
+        if (d < bestD) { bestD = d; bestZ = z; }
+      }
+      if (bestZ) {
+        surv.yaw = Math.atan2(bestZ.pos.x - surv.pos.x, bestZ.pos.z - surv.pos.z);
+        sArmR.rotation.set(-1.45, 0, 0);
+        sArmL.rotation.set(-0.9, 0.3, 0);
+        if (surv.fireCd <= 0) {
+          surv.fireCd = 0.24;
+          const aimPt = new THREE.Vector3(bestZ.pos.x, bestZ.pos.y + bestZ.s * 1.15, bestZ.pos.z);
+          if (!wallHit(eye, aimPt.clone().sub(eye).normalize(), bestD - 0.6)) {
+            const muz = new THREE.Vector3(surv.pos.x + Math.sin(surv.yaw) * 0.85, 1.38, surv.pos.z + Math.cos(surv.yaw) * 0.85);
+            spawnTracer(muz, aimPt, 0x34d399);
+            spawnFx({ pos: muz, size: 0.3, life: 0.08, color: 0xfef08a, add: true, opacity: 0.9 });
+            hurtZombie(bestZ, 34, me, false);
+            if (bestZ.hp <= 0) surv.kills++;
+            sfx.play('smg', Math.max(0.08, 0.32 - me.pos.distanceTo(surv.pos) / 60), 1.18);
+          }
+        }
+      } else {
+        if (dist > 2.4) surv.yaw = Math.atan2(dx, dz);
+        sArmR.rotation.set(-0.85, 0, 0);
+        sArmL.rotation.set(Math.sin(surv.wavePhase * 10) * 0.35, 0, 0);
+      }
+      survBodyGrp.rotation.y = surv.yaw;
+      survGrp.position.copy(surv.pos);
+      survGrp.visible = true;
+      if (surv.allyT <= 0) {
+        puff(surv.pos.clone().add(new THREE.Vector3(0, 1.2, 0)), '#34d399', 16, 10);
+        pushFeed(`🚁 ${surv.name} reached evac safely${surv.kills ? ` (${surv.kills} assists!)` : ''} — next survivor SOS soon!`, '#86efac');
+        surv = null;
+        survNextT = 24;
+        survGrp.visible = false;
+      }
+    };
+
     const zTick = dt => {
       if (zd.phase === 'over' || zd.phase === 'won') return;
       if (EXTRACT && zd.phase === 'wave') {
         tickFlow(dt);
         botOfficeTick(dt);
         tickTacObj(dt);
+        tickSurvivor(dt);
         if (fighters.length && fighters.every(f => f.dead || f.downed)) { setPhase('over', 0); return; }
         extractTick(dt);
         return;
@@ -14372,7 +14892,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       }
       // 2026-12-01 owner: Delta Force removed ("not necessary anymore"); the code stays so old guests' zfx 4 still parse
       if (false && zd.phase === 'wave' && zd.teamKills >= zd.deltaAt && !deltas.length) callDelta();
-      if (zd.phase === 'wave') { botOfficeTick(dt); tickTacObj(dt); }
+      if (zd.phase === 'wave') { botOfficeTick(dt); tickTacObj(dt); tickSurvivor(dt); }
       tickFlow(dt);
       if (zd.phase !== 'boot' && fighters.length && fighters.every(f => f.dead || f.downed)) {
         setPhase('over', 0);
@@ -16878,6 +17398,14 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
             const nm = tacObj.kind === 'pod' ? 'SUPPLY POD' : tacObj.kind === 'relay' ? 'POWER RELAY' : 'ALPHA BOUNTY';
             zmarks.push({ k: ic, c: tacObj.color, name: nm, ...proj(tacObj.x, tacObj.kind === 'hvt' ? 3.2 : 3.6, tacObj.z0) });
           }
+          if (DESK && surv && !me.dead) {
+            zmarks.push({
+              k: surv.state === 'trapped' ? '🆘' : '🤝',
+              c: surv.state === 'trapped' ? '#34d399' : '#a7f3d0',
+              name: surv.state === 'trapped' ? `HELP ${surv.name}` : surv.name,
+              ...proj(surv.pos.x, surv.pos.y + 2.75, surv.pos.z)
+            });
+          }
           if (DESK && world.ping && world.ping.t > 0 && !me.dead) {
             const pz = world.ping.kind === 'z' ? world.ping.z0 : world.ping.z;
             zmarks.push({ k: world.ping.kind === 'z' ? '🎯' : '📍', c: world.ping.kind === 'z' ? '#f87171' : '#38bdf8', name: world.ping.kind === 'z' ? 'FOCUS' : 'PING', ...proj(world.ping.x, (world.ping.y || 0) + 2.5, pz) });
@@ -16922,6 +17450,8 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           cook: !IS_TOUCH && me.cooking ? { rem: Math.max(0.28, 1.9 - (me.cookT || 0)), pct: Math.min(1, (me.cookT || 0) / 1.65) } : null,
           combo: !IS_TOUCH && (me.combo || 0) >= 2 && (me.comboT || 0) > 0 ? { n: me.combo, pct: Math.min(1, me.comboT / 4.0) } : null,
           tacObj: DESK && tacObj ? { kind: tacObj.kind, title: tacObj.title, sub: tacObj.sub, color: tacObj.color, pct: Math.min(100, Math.round((tacObj.prog / Math.max(0.01, tacObj.need)) * 100)), t: Math.max(0, Math.ceil(tacObj.t)), dist: Math.round(Math.hypot(tacObj.x - me.pos.x, tacObj.z0 - me.pos.z)) } : null,
+          surv: DESK && surv ? { name: surv.name, icon: surv.icon, state: surv.state, hp: Math.max(0, Math.round(surv.hp)), pct: Math.min(100, Math.round((surv.prog / Math.max(0.01, surv.need)) * 100)), t: Math.max(0, Math.ceil(surv.state === 'trapped' ? surv.t : surv.allyT)), dist: Math.round(Math.hypot(surv.pos.x - me.pos.x, surv.pos.z - me.pos.z)), kills: surv.kills || 0 } : null,
+          saved: DESK ? (me.saved || 0) : 0,
           reviveHint: zombie && me.nearDowned && !me.revTo && !me.dead ? me.nearDowned.name : null,
           ladderHint: !!me.nearLadder && !me.climbing,
           siege,
@@ -17178,6 +17708,26 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
             <div className="text-[11px] font-bold text-slate-200 mt-0.5 truncate">{hud.tacObj.sub}{hud.tacObj.kind !== 'hvt' && hud.tacObj.pct > 0 ? ` · ${hud.tacObj.pct}%` : ''}</div>
           </div>
         )}
+        {!IS_TOUCH && hud.surv && (
+          hud.surv.state === 'trapped' ? (
+            <div className="w-[280px] md:w-[380px] px-3 py-1.5 rounded-xl bg-emerald-950/92 border-2 border-emerald-400 shadow-lg text-left">
+              <div className="flex items-center justify-between gap-2 text-xs md:text-sm font-black">
+                <span className="truncate text-emerald-300">🆘 {hud.surv.icon} {hud.surv.name} NEEDS HELP!</span>
+                <span className="font-mono text-white shrink-0">{hud.surv.dist}m · {hud.surv.t}s</span>
+              </div>
+              <div className="h-2 mt-1 bg-slate-800 rounded-full overflow-hidden">
+                <div className={`h-full transition-all duration-100 ${hud.surv.pct > 0 ? 'bg-amber-400' : 'bg-emerald-400'}`} style={{ width: `${hud.surv.pct > 0 ? hud.surv.pct : hud.surv.hp}%` }} />
+              </div>
+              <div className="text-[11px] font-bold text-emerald-100 mt-0.5 truncate">
+                {hud.surv.pct > 0 ? `RESCUING · ${hud.surv.pct}% — hold ring!` : `Stand in green ring (2s) or throw H Medkit · HP ${hud.surv.hp}%`}
+              </div>
+            </div>
+          ) : (
+            <div className="text-xs md:text-sm px-3 py-0.5 font-black rounded-full bg-emerald-400 text-slate-950 border border-slate-900 shadow">
+              🤝 {hud.surv.icon} {hud.surv.name} FIGHTING WITH YOU · {hud.surv.t}s{hud.surv.kills ? ` · ${hud.surv.kills} KILLS` : ''}
+            </div>
+          )
+        )}
         {story !== null && CHAPTERS[story] && (
           <div className="text-[9px] md:text-[10px] font-black px-2 py-0.5 rounded-full border max-w-[62vw] truncate" style={{ background: 'rgba(2,6,23,0.8)', borderColor: CHAPTERS[story].color, color: CHAPTERS[story].color }}>📖 CH.{CHAPTERS[story].n} · {CHAPTERS[story].goal}</div>
         )}
@@ -17195,6 +17745,9 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
             <div className="leading-none"><span className={`${IS_TOUCH && isPortrait ? 'text-[9px]' : 'text-[11px] md:text-sm'} text-lime-200 font-black block`}>{IS_TOUCH && isPortrait ? '🧟 KILLS' : '🧟 YOU KILLED'}</span><span className={`font-game text-lime-300 ${IS_TOUCH ? 'text-xl' : 'text-3xl md:text-4xl'}`}>{hud.kills}</span></div>
           ) : (
             <div className="leading-none"><span className={`${IS_TOUCH && isPortrait ? 'text-[9px]' : 'text-[11px] md:text-sm'} text-slate-300 font-black block`}>K / D</span><span className={`font-game text-emerald-300 ${IS_TOUCH ? 'text-lg' : 'text-2xl md:text-3xl'}`}>{hud.kills}<span className="text-slate-500">/</span><span className="text-rose-300">{hud.deaths}</span></span></div>
+          )}
+          {!IS_TOUCH && hud.zombie && hud.saved > 0 && (
+            <div className="leading-none pl-1 border-l border-slate-700"><span className="text-[11px] md:text-sm text-emerald-300 font-black block">🆘 SAVED</span><span className="font-game text-emerald-300 text-2xl md:text-3xl">{hud.saved}</span></div>
           )}
           {hud.acc != null && !(IS_TOUCH && isPortrait) && (
             <div className="leading-none"><span className="text-[11px] md:text-sm text-slate-300 font-black block">ACC</span><span className={`font-game ${IS_TOUCH ? 'text-lg' : 'text-xl md:text-2xl'} ${hud.acc >= 60 ? 'text-emerald-300' : hud.acc >= 35 ? 'text-amber-300' : 'text-rose-300'}`}>{hud.acc}%</span></div>
@@ -17536,7 +18089,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
               <span className="keycap">F</span><span>Tap quick-throw · <b>HOLD to aim 3D arc &amp; cook frag grenade</b> 💣</span>
               {variant === 'zombie' && (<>
                 <span className="keycap">MID 🖱️ / ALT</span><span><b>Tactical Squad Ping</b> · mark zombie target 🎯 or tell scouts where to hold 📍</span>
-                <span className="keycap">H</span><span>Throw a medkit ➕ at a teammate (or instant self-heal)</span>
+                <span className="keycap">H</span><span>Throw a medkit ➕ at a teammate, <b>instant-rescue a 🆘 survivor</b>, or self-heal</span>
                 <span className="keycap">T</span><span>Shout "ON ME!" · bots regroup on you (clears ping)</span>
                 <span className="keycap">HOLD 🖱️</span><span>Hold left click next to a downed teammate to revive</span>
                 <span className="text-2xl text-center">🪜</span><span>Walk into a yellow ladder to climb onto the roof</span>
