@@ -175,6 +175,11 @@
     .flip-banner-k { display: block; width: 0.35em; background: var(--fr); } /* plain red accent bar (2026-12-01: the 一二三 counter read like a wrong countdown) */
     .flip-banner-t { padding: 0.04em 0.4em 0.08em; font-weight: 900; line-height: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-bottom: 3px solid var(--fr); }
     @keyframes flipIn { from { opacity: 0; transform: translateX(-28px) skewX(-8deg); clip-path: inset(0 100% 0 0); } to { opacity: 1; transform: none; clip-path: inset(0 0 0 0); } }
+    @media (hover: hover) and (pointer: fine) {
+      .so-flip [class*="shadow-lg"], .so-flip .flip-banner, .so-flip [class*="bg-white"]:not(.rounded-full), .so-flip [class*="bg-sky-300"] { box-shadow: 3px 3px 0 rgba(8, 10, 18, 0.92) !important; }
+      .so-flip .so-sos-card { background-color: rgba(6, 40, 32, 0.94) !important; border-color: #34d399 !important; box-shadow: 3px 3px 0 rgba(8, 10, 18, 0.92) !important; }
+      .so-flip .so-sos-card .so-sos-title { color: #6ee7b7 !important; }
+    }
     #root { height: 100%; height: 100dvh; }
   </style>
 </head>
@@ -7233,135 +7238,277 @@ function buildShootoutMap(scene, cinematic, zmap = false, venue = 'town') {
     w, h, x, y, z, ry, 384, 768
   );
 
-  // ---- 2026-12-11 BRISBANE STREET-LIFE & ALLEYWAY PROPS (DET only; uses cached brisM/glowM so mergeSceneStatic keeps draw calls low!) ----
+  // ---- 2026-12-11 PRO FLIPSIDE BRISBANE STREET-LIFE & VEHICLE ART (DET only; cached brisM/glowM + shared geometries keep draw calls low!) ----
+  const _ggM = new Map();
+  const groundGlow = (x, z, rx, rz, colHex, op = 0.42) => {
+    const oq = Math.round(op * 10) / 10;
+    const k = `${colHex}_${oq}`;
+    let m = _ggM.get(k);
+    if (!m) {
+      m = new THREE.MeshBasicMaterial({ map: softDotTex(), color: colHex, transparent: true, opacity: oq, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 });
+      m.userData.noFlip = true; m.userData.noInk = true; m.userData.shared = true;
+      _ggM.set(k, m);
+    }
+    const p = new THREE.Mesh(new THREE.PlaneGeometry(rx, rz), m);
+    p.rotation.x = -Math.PI / 2; p.position.set(x, 0.045, z); p.raycast = noRay; scene.add(p);
+  };
+  const carWheelGeo = new THREE.CylinderGeometry(0.36, 0.36, 0.28, 10);
+  const carRimGeo = new THREE.CylinderGeometry(0.21, 0.21, 0.3, 8);
+  const busWheelGeo = new THREE.CylinderGeometry(0.46, 0.46, 0.34, 10);
+  const busRimGeo = new THREE.CylinderGeometry(0.27, 0.27, 0.36, 8);
+  [carWheelGeo, carRimGeo, busWheelGeo, busRimGeo].forEach(g => { g.userData.shared = true; });
+  const addWheel = (wx, wy, wz, rot, isBus = false) => {
+    const tireM = brisM(0x161920, 0.92), rimM = brisM(0xcbd5e1, 0.3, 0.75);
+    const w = new THREE.Mesh(isBus ? busWheelGeo : carWheelGeo, tireM);
+    const r = new THREE.Mesh(isBus ? busRimGeo : carRimGeo, rimM);
+    if (rot) { w.rotation.z = Math.PI / 2; r.rotation.z = Math.PI / 2; }
+    else { w.rotation.x = Math.PI / 2; r.rotation.x = Math.PI / 2; }
+    w.position.set(wx, wy, wz); r.position.set(wx, wy, wz);
+    w.raycast = noRay; r.raycast = noRay;
+    scene.add(w, r);
+  };
   const parkedCar = (x, z, rot = 0, bodyHex = 0x2563eb, kind = 'sedan') => {
-    const bMat = brisM(bodyHex, 0.42, 0.35), glassM = brisM(0x132238, 0.2, 0.55), tireM = brisM(0x181b22, 0.9), trimM = brisM(0x334155, 0.5, 0.5);
+    const bMat = brisM(bodyHex, 0.4, 0.35), glassM = brisM(0x0f2036, 0.18, 0.58), darkM = brisM(0x181c24, 0.8), chromeM = brisM(0xcbd5e1, 0.25, 0.8);
     const hlM = glowM(0xfef9c3), tlM = glowM(0xff2a3c);
     const Lx = rot ? 2.15 : 4.65, Lz = rot ? 4.65 : 2.15;
-    box(x, z, Lx, 0.92, Lz, 0, { mat: bMat, y: 0.36 }); // lower body = waist-high solid cover!
-    // cabin greenhouse (slightly recessed for ute tray)
-    const cabOff = kind === 'ute' ? (rot ? -0.65 : -0.65) : 0;
+    // Lower waist-high chassis (exact same collider footprint for 100% reachability!)
+    box(x, z, Lx, 0.78, Lz, 0, { mat: bMat, y: 0.38 });
+    // Dark lower rocker skirt & sculpted front/rear bumpers
+    box(x, z, rot ? 2.02 : 4.78, 0.24, rot ? 4.78 : 2.02, 0, { mat: darkM, y: 0.22, noCollide: true, noDeco: true });
+    // Sculpted upper hood lip + metallic front radiator grille + crisp QLD license plate
+    const fx = rot ? x : x + 2.38, fz = rot ? z + 2.38 : z;
+    box(fx, fz, rot ? 1.15 : 0.08, 0.32, rot ? 0.08 : 1.15, 0, { mat: darkM, y: 0.68, noCollide: true, noDeco: true });
+    box(fx, fz, rot ? 0.56 : 0.1, 0.16, rot ? 0.1 : 0.56, 0, { mat: brisM(0xf8fafc, 0.5), y: 0.48, noCollide: true, noDeco: true });
+    // Cabin greenhouse w/ angled front windshield & rear glass, dark window pillars, roof panel & wing mirrors
+    const cabOff = kind === 'ute' ? -0.45 : -0.15;
     const cx = rot ? x : x + cabOff, cz = rot ? z + cabOff : z;
-    const cLx = rot ? 1.88 : (kind === 'ute' ? 1.75 : 2.45), cLz = rot ? (kind === 'ute' ? 1.75 : 2.45) : 1.88;
-    box(cx, cz, cLx, 0.66, cLz, 0, { mat: glassM, y: 1.24, noCollide: true, noDeco: true });
-    box(cx, cz, cLx * 0.92, 0.14, cLz * 0.92, 0, { mat: bMat, y: 1.88, noCollide: true, noDeco: true });
-    // wheels (4 dark rubber blocks)
-    [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([sx, sz]) => {
-      const wx = x + sx * (rot ? 0.96 : 1.48), wz = z + sz * (rot ? 1.48 : 0.96);
-      box(wx, wz, rot ? 0.34 : 0.72, 0.68, rot ? 0.72 : 0.34, 0, { mat: tireM, y: 0.02, noCollide: true, noDeco: true });
+    const cLen = kind === 'ute' ? 1.55 : 2.18, cWid = 1.84;
+    box(cx, cz, rot ? cWid : cLen, 0.62, rot ? cLen : cWid, 0, { mat: glassM, y: 1.15, noCollide: true, noDeco: true });
+    box(cx, cz, rot ? cWid - 0.08 : cLen - 0.12, 0.14, rot ? cLen - 0.12 : cWid - 0.08, 0, { mat: bMat, y: 1.76, noCollide: true, noDeco: true });
+    // Sloped front windshield + rear slope
+    const wf = new THREE.Mesh(new THREE.BoxGeometry(rot ? cWid - 0.1 : 0.65, 0.58, rot ? 0.65 : cWid - 0.1), glassM);
+    wf.position.set(rot ? x : cx + cLen * 0.5 + 0.14, 1.44, rot ? cz + cLen * 0.5 + 0.14 : z);
+    if (rot) wf.rotation.x = -0.52; else wf.rotation.z = 0.52;
+    wf.raycast = noRay; scene.add(wf);
+    if (kind !== 'ute') {
+      const wr = new THREE.Mesh(new THREE.BoxGeometry(rot ? cWid - 0.1 : 0.58, 0.56, rot ? 0.58 : cWid - 0.1), glassM);
+      wr.position.set(rot ? x : cx - cLen * 0.5 - 0.12, 1.44, rot ? cz - cLen * 0.5 - 0.12 : z);
+      if (rot) wr.rotation.x = 0.52; else wr.rotation.z = -0.52;
+      wr.raycast = noRay; scene.add(wr);
+    }
+    // Side wing mirrors
+    [-1.08, 1.08].forEach(sd => {
+      const mx = rot ? x + sd : cx + cLen * 0.44, mz = rot ? cz + cLen * 0.44 : z + sd;
+      box(mx, mz, 0.22, 0.14, 0.22, 0, { mat: darkM, y: 1.12, noCollide: true, noDeco: true });
     });
-    // headlights (+axis) & tail-lights (-axis)
-    [-0.68, 0.68].forEach(off => {
+    // Cylindrical tyres + metallic alloy rims
+    [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([sx, sz]) => {
+      addWheel(x + sx * (rot ? 0.96 : 1.46), 0.36, z + sz * (rot ? 1.46 : 0.96), rot, false);
+    });
+    // Headlights (+axis) & tail-lights (-axis) + projected warm asphalt headlight cone!
+    [-0.72, 0.72].forEach(off => {
       const hx = rot ? x + off : x + 2.34, hz = rot ? z + 2.34 : z + off;
       const tx = rot ? x + off : x - 2.34, tz = rot ? z - 2.34 : z + off;
-      box(hx, hz, rot ? 0.42 : 0.1, 0.24, rot ? 0.1 : 0.42, 0, { mat: hlM, y: 0.84, noCollide: true, noDeco: true });
-      box(tx, tz, rot ? 0.42 : 0.1, 0.22, rot ? 0.1 : 0.42, 0, { mat: tlM, y: 0.84, noCollide: true, noDeco: true });
+      box(hx, hz, rot ? 0.42 : 0.1, 0.22, rot ? 0.1 : 0.42, 0, { mat: hlM, y: 0.76, noCollide: true, noDeco: true });
+      box(tx, tz, rot ? 0.42 : 0.1, 0.2, rot ? 0.1 : 0.42, 0, { mat: tlM, y: 0.78, noCollide: true, noDeco: true });
     });
+    if (zmap) {
+      groundGlow(rot ? x : x + 4.4, rot ? z + 4.4 : z, rot ? 3.8 : 5.4, rot ? 5.4 : 3.8, 0xfef3c7, 0.26);
+      groundGlow(rot ? x : x - 3.0, rot ? z - 3.0 : z, 2.4, 2.4, 0xff2a3c, 0.22);
+    }
     if (kind === 'police') {
-      // Queensland Police royal-blue side stripe + glowing split red/blue rooftop lightbar!
-      box(x, z, Lx + 0.06, 0.24, Lz + 0.06, 0, { mat: brisM(0x1d4ed8, 0.45), y: 0.72, noCollide: true, noDeco: true });
-      const rx = rot ? x - 0.34 : x, rz = rot ? z : z - 0.34;
-      const bx = rot ? x + 0.34 : x, bz = rot ? z : z + 0.34;
-      box(rx, rz, rot ? 0.62 : 0.34, 0.24, rot ? 0.34 : 0.62, 0, { mat: glowM(0xef4444), y: 2.02, noCollide: true, noDeco: true });
-      box(bx, bz, rot ? 0.62 : 0.34, 0.24, rot ? 0.34 : 0.62, 0, { mat: glowM(0x38bdf8), y: 2.02, noCollide: true, noDeco: true });
+      // Queensland Police Sillitoe Tartan blue-and-white checkered livery + push bullbar + whip antenna + glowing dual siren lightbar!
+      const drawQps = (g, cw, ch) => {
+        g.fillStyle = '#1d4ed8'; g.fillRect(0, 0, cw, ch);
+        const sq = ch / 2;
+        g.fillStyle = '#ffffff';
+        for (let i = 0; i < Math.ceil(cw / sq); i++) { g.fillRect(i * sq, (i % 2) * sq, sq, sq); }
+      };
+      [-1.09, 1.09].forEach(sd => {
+        neonPlane('qps_chk', drawQps, 4.3, 0.34, rot ? x + sd : x, 0.78, rot ? z : z + sd, rot ? (sd > 0 ? Math.PI / 2 : -Math.PI / 2) : (sd > 0 ? 0 : Math.PI), 256, 32);
+      });
+      // Matte-black push bullbar on nose + rear whip antenna
+      box(rot ? x : x + 2.48, rot ? z + 2.48 : z, rot ? 1.45 : 0.16, 0.56, rot ? 0.16 : 1.45, 0, { mat: darkM, y: 0.46, noCollide: true, noDeco: true });
+      box(rot ? x + 0.7 : x - 1.9, rot ? z - 1.9 : z + 0.7, 0.05, 1.55, 0.05, 0, { mat: darkM, y: 1.15, noCollide: true, noDeco: true });
+      // Sculpted chrome-mount crimson & electric-blue lightbar + dramatic road siren glow!
+      box(cx, cz, rot ? 1.48 : 0.4, 0.12, rot ? 0.4 : 1.48, 0, { mat: chromeM, y: 1.9, noCollide: true, noDeco: true });
+      box(rot ? cx - 0.38 : cx, rot ? cz : cz - 0.38, rot ? 0.64 : 0.36, 0.24, rot ? 0.36 : 0.64, 0, { mat: glowM(0xef4444), y: 2.02, noCollide: true, noDeco: true });
+      box(rot ? cx + 0.38 : cx, rot ? cz : cz + 0.38, rot ? 0.64 : 0.36, 0.24, rot ? 0.36 : 0.64, 0, { mat: glowM(0x38bdf8), y: 2.02, noCollide: true, noDeco: true });
+      if (zmap) {
+        groundGlow(rot ? x - 2.4 : x, rot ? z : z - 2.4, 5.2, 5.2, 0xef4444, 0.28);
+        groundGlow(rot ? x + 2.4 : x, rot ? z : z + 2.4, 5.2, 5.2, 0x38bdf8, 0.28);
+      }
     } else if (kind === 'ute') {
-      // ute flatbed timber crate + red fuel can
-      const ux = rot ? x : x + 1.15, uz = rot ? z + 1.15 : z;
-      box(ux, uz, 1.0, 0.65, 1.0, 0, { mat: brisM(0x9a5b32, 0.8), y: 1.1, noCollide: true, noDeco: true });
-      box(ux + (rot ? 0.45 : 0.2), uz + (rot ? 0.2 : 0.45), 0.34, 0.55, 0.28, 0, { mat: brisM(0xdc2626, 0.5), y: 1.1, noCollide: true, noDeco: true });
-    } else {
-      box(x, z, rot ? 1.8 : 4.72, 0.16, rot ? 4.72 : 1.8, 0, { mat: trimM, y: 0.38, noCollide: true, noDeco: true });
+      // Chrome sports rollbar behind cab + flatbed cargo crate & red fuel jerrycan
+      const rbx = rot ? x : cx + 0.85, rbz = rot ? cz + 0.85 : z;
+      box(rbx, rbz, rot ? 1.72 : 0.1, 0.1, rot ? 0.1 : 1.72, 0, { mat: chromeM, y: 1.78, noCollide: true, noDeco: true });
+      [-0.82, 0.82].forEach(sd => box(rot ? x + sd : rbx, rot ? rbz : z + sd, 0.1, 0.68, 0.1, 0, { mat: chromeM, y: 1.15, noCollide: true, noDeco: true }));
+      const ux = rot ? x : x + 1.25, uz = rot ? z + 1.25 : z;
+      box(ux, uz, 1.0, 0.58, 1.0, 0, { mat: brisM(0x9a5b32, 0.8), y: 1.12, noCollide: true, noDeco: true });
+      box(ux + (rot ? 0.45 : 0.22), uz + (rot ? 0.22 : 0.45), 0.34, 0.52, 0.28, 0, { mat: brisM(0xdc2626, 0.5), y: 1.12, noCollide: true, noDeco: true });
     }
   };
   const cityBus = (x, z, rot = 1) => {
-    const blueM = brisM(0x1d4ed8, 0.45, 0.2), yelM = brisM(0xfacc15, 0.5), darkM = brisM(0x181b22, 0.85), winM = glowM(0xfef08a, 0.85);
+    const blueM = brisM(0x1d4ed8, 0.4, 0.2), yelM = brisM(0xfacc15, 0.45), whtM = brisM(0xf1f5f9, 0.6), darkM = brisM(0x141820, 0.78);
+    const glassM = brisM(0x11243d, 0.2, 0.55), winM = glowM(0xfef08a, 0.85);
     const Lx = rot ? 2.55 : 9.4, Lz = rot ? 9.4 : 2.55;
-    box(x, z, Lx, 2.75, Lz, 0, { mat: yelM, y: 0.35 }); // solid bus hull
-    box(x, z, Lx + 0.06, 1.15, Lz + 0.06, 0, { mat: blueM, y: 1.98, noCollide: true, noDeco: true });
-    box(x, z, Lx - 0.15, 0.22, Lz - 0.15, 0, { mat: brisM(0xe2e8f0, 0.6), y: 3.1, noCollide: true, noDeco: true });
-    // warm illuminated passenger windows along both flanks + amber CITY EXPRESS route sign
+    // Lower Brisbane TransLink gold-yellow body + dark bumper sill + white livery stripe + royal-blue upper fascia
+    box(x, z, Lx, 2.75, Lz, 0, { mat: yelM, y: 0.38 });
+    box(x, z, Lx + 0.08, 0.26, Lz + 0.08, 0, { mat: darkM, y: 0.24, noCollide: true, noDeco: true });
+    box(x, z, Lx + 0.06, 0.22, Lz + 0.06, 0, { mat: whtM, y: 1.28, noCollide: true, noDeco: true });
+    box(x, z, Lx + 0.05, 1.55, Lz + 0.05, 0, { mat: blueM, y: 1.54, noCollide: true, noDeco: true });
+    box(x, z, Lx - 0.14, 0.18, Lz - 0.14, 0, { mat: whtM, y: 3.12, noCollide: true, noDeco: true });
+    // Twin rooftop HVAC AC pods
+    [-2.1, 1.8].forEach(off => {
+      box(rot ? x : x + off, rot ? z + off : z, rot ? 1.55 : 2.1, 0.34, rot ? 2.1 : 1.55, 0, { mat: brisM(0xcbd5e1, 0.55), y: 3.26, noCollide: true, noDeco: true });
+    });
+    // Recessed dark window band framing 7 warm illuminated cabin windows w/ crisp mullions
+    box(x, z, rot ? 2.64 : 8.2, 1.12, rot ? 8.2 : 2.64, 0, { mat: darkM, y: 1.56, noCollide: true, noDeco: true });
     for (let i = -3; i <= 3; i++) {
-      const wx = rot ? x : x + i * 1.15, wz = rot ? z + i * 1.15 : z;
-      box(wx, wz, rot ? 2.66 : 0.86, 0.92, rot ? 0.86 : 2.66, 0, { mat: winM, y: 1.65, noCollide: true, noDeco: true });
+      const wx = rot ? x : x + i * 1.12, wz = rot ? z + i * 1.12 : z;
+      box(wx, wz, rot ? 2.68 : 0.86, 0.88, rot ? 0.86 : 2.68, 0, { mat: winM, y: 1.66, noCollide: true, noDeco: true });
     }
+    // Panoramic dark front windshield + glowing amber "40 CITY LOOP" LED destination header + side mirrors!
     const fx = rot ? x : x + 4.74, fz = rot ? z + 4.74 : z;
-    box(fx, fz, rot ? 1.8 : 0.12, 0.36, rot ? 0.12 : 1.8, 0, { mat: glowM(0xf59e0b), y: 2.68, noCollide: true, noDeco: true });
-    [-0.85, 0.85].forEach(off => {
-      box(rot ? x + off : x + 4.74, rot ? z + 4.74 : z + off, rot ? 0.44 : 0.1, 0.28, rot ? 0.1 : 0.44, 0, { mat: glowM(0xfef9c3), y: 0.82, noCollide: true, noDeco: true });
-      box(rot ? x + off : x - 4.74, rot ? z - 4.74 : z + off, rot ? 0.44 : 0.1, 0.28, rot ? 0.1 : 0.44, 0, { mat: glowM(0xff2a3c), y: 0.82, noCollide: true, noDeco: true });
+    box(fx, fz, rot ? 2.18 : 0.1, 1.35, rot ? 0.1 : 2.18, 0, { mat: glassM, y: 1.18, noCollide: true, noDeco: true });
+    glowBanner('bus_40', '40 CITY LOOP', '#111827', '#fbbf24', '#f59e0b', 2.0, 0.42, rot ? x : x + 4.78, 2.74, rot ? z + 4.78 : z, rot ? 0 : Math.PI / 2);
+    [-1.38, 1.38].forEach(sd => box(rot ? x + sd : x + 4.5, rot ? z + 4.5 : z + sd, 0.18, 0.42, 0.18, 0, { mat: darkM, y: 1.68, noCollide: true, noDeco: true }));
+    [-0.86, 0.86].forEach(off => {
+      box(rot ? x + off : x + 4.74, rot ? z + 4.74 : z + off, rot ? 0.46 : 0.1, 0.26, rot ? 0.1 : 0.46, 0, { mat: glowM(0xfef9c3), y: 0.78, noCollide: true, noDeco: true });
+      box(rot ? x + off : x - 4.74, rot ? z - 4.74 : z + off, rot ? 0.46 : 0.1, 0.26, rot ? 0.1 : 0.46, 0, { mat: glowM(0xff2a3c), y: 0.78, noCollide: true, noDeco: true });
     });
+    // Cylindrical bus tyres with alloy hubs + warm headlight spill!
     [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([sx, sz]) => {
-      box(x + sx * (rot ? 1.18 : 2.8), z + sz * (rot ? 2.8 : 1.18), rot ? 0.38 : 0.95, 0.82, rot ? 0.95 : 0.38, 0, { mat: darkM, y: 0.02, noCollide: true, noDeco: true });
+      addWheel(x + sx * (rot ? 1.18 : 2.75), 0.46, z + sz * (rot ? 2.75 : 1.18), rot, true);
     });
+    if (zmap) groundGlow(rot ? x : x + 6.6, rot ? z + 6.6 : z, rot ? 4.4 : 6.2, rot ? 6.2 : 4.4, 0xfef3c7, 0.28);
   };
   const streetBarricade = (x, z, rot = 0, flare = true) => {
-    const concM = brisM(0x9ca3af, 0.88), redM = brisM(0xdc2626, 0.55), whtM = brisM(0xf8fafc, 0.65), coneM = brisM(0xf97316, 0.6);
-    // waist-high concrete Jersey barrier (solid tactical cover you can shoot right over!)
-    box(x, z, rot ? 0.72 : 3.8, 1.02, rot ? 3.8 : 0.72, 0, { mat: concM });
-    // striped red/white hazard rail atop barrier
-    [-1.1, 0, 1.1].forEach((off, i) => {
+    const concM = brisM(0x9ca3af, 0.88), concDark = brisM(0x6b7280, 0.9), redM = brisM(0xdc2626, 0.55), whtM = brisM(0xf8fafc, 0.65), coneM = brisM(0xf97316, 0.55), bagM = brisM(0xa69476, 0.92);
+    // Trapezoidal concrete Jersey barrier profile (wide flared foot + chamfered top spine!)
+    box(x, z, rot ? 0.72 : 3.8, 0.34, rot ? 3.8 : 0.72, 0, { mat: concDark });
+    box(x, z, rot ? 0.44 : 3.74, 0.68, rot ? 3.74 : 0.44, 0, { mat: concM, y: 0.34, noCollide: true, noDeco: true });
+    // Bold red/white hazard warning board + glowing amber barricade beacon!
+    [-1.15, 0, 1.15].forEach((off, i) => {
       const bx = rot ? x : x + off, bz = rot ? z + off : z;
-      box(bx, bz, rot ? 0.24 : 0.95, 0.28, rot ? 0.95 : 0.24, 0, { mat: i % 2 ? whtM : redM, y: 1.06, noCollide: true, noDeco: true });
+      box(bx, bz, rot ? 0.2 : 0.96, 0.28, rot ? 0.96 : 0.2, 0, { mat: i % 2 ? whtM : redM, y: 1.06, noCollide: true, noDeco: true });
     });
-    // 2 bright orange safety cones flanking ends
+    box(x, z, 0.22, 0.22, 0.22, 0, { mat: glowM(0xf59e0b), y: 1.34, noCollide: true, noDeco: true });
+    // Stacked sandbags reinforcing rear + reflective-striped orange safety cones
+    [-0.9, 0, 0.9].forEach(off => {
+      const sx = rot ? x - 0.52 : x + off, sz = rot ? z + off : z - 0.52;
+      box(sx, sz, rot ? 0.42 : 0.78, 0.24, rot ? 0.78 : 0.42, 0, { mat: bagM, y: 0.04, noCollide: true, noDeco: true });
+    });
     [-2.25, 2.25].forEach(off => {
       const cx = rot ? x : x + off, cz = rot ? z + off : z;
-      const cn = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.66, 7), coneM);
-      cn.position.set(cx, 0.33, cz); cn.raycast = noRay; scene.add(cn);
+      const cn = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.68, 7), coneM);
+      cn.position.set(cx, 0.34, cz); cn.raycast = noRay; scene.add(cn);
+      const rf = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 0.12, 7), whtM);
+      rf.position.set(cx, 0.44, cz); rf.raycast = noRay; scene.add(rf);
       box(cx, cz, 0.48, 0.06, 0.48, 0, { mat: coneM, y: 0.02, noCollide: true, noDeco: true });
     });
     if (flare) {
-      // glowing emergency crimson road flare beside barricade!
       const fx = rot ? x + 0.85 : x + 0.4, fz = rot ? z + 0.4 : z + 0.85;
-      box(fx, fz, 0.14, 0.1, 0.32, 0, { mat: redM, y: 0.04, noCollide: true, noDeco: true });
-      const fl = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.42, 6), glowM(0xff3b30));
+      box(fx, fz, 0.14, 0.1, 0.34, 0, { mat: redM, y: 0.04, noCollide: true, noDeco: true });
+      const fl = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.44, 6), glowM(0xff3b30));
       fl.position.set(fx, 0.28, fz); fl.raycast = noRay; scene.add(fl);
-      const gl = new THREE.Mesh(new THREE.RingGeometry(0.2, 0.85, 12), glowM(0xff3b30, 0.5, true));
-      gl.rotation.x = -Math.PI / 2; gl.position.set(fx, 0.05, fz); gl.raycast = noRay; scene.add(gl);
+      groundGlow(fx, fz, 4.6, 4.6, 0xff3b30, 0.42);
     }
   };
   const nightStall = (x, z, rot = 0, key, title, roofHex = 0xdc2626, fgHex = '#fde047') => {
-    const darkM = brisM(0x1f232a, 0.72), roofM = brisM(roofHex, 0.6), winM = glowM(0xffe8a3, 0.85), woodM = brisM(0xb47844, 0.75);
+    const darkM = brisM(0x1f232a, 0.72), roofM = brisM(roofHex, 0.55), creamM = brisM(0xf8fafc, 0.72), winM = glowM(0xffe8a3, 0.85), woodM = brisM(0xb47844, 0.72), steelM = brisM(0x94a3b8, 0.35, 0.75);
     const Lx = rot ? 2.25 : 3.6, Lz = rot ? 3.6 : 2.25;
     box(x, z, Lx, 2.55, Lz, 0, { mat: darkM });
-    box(x, z, Lx + 0.55, 0.36, Lz + 0.55, 0, { mat: roofM, y: 2.58, noCollide: true, noDeco: true });
-    // warm illuminated serving counter window on front (+axis)
+    // Striped angled fabric canopy ribs + stainless roof exhaust flue!
     const fx = rot ? x + 1.16 : x, fz = rot ? z : z + 1.16;
-    box(fx, fz, rot ? 0.12 : 2.8, 1.1, rot ? 2.8 : 0.12, 0, { mat: winM, y: 1.05, noCollide: true, noDeco: true });
-    box(fx + (rot ? 0.18 : 0), fz + (rot ? 0 : 0.18), rot ? 0.38 : 3.0, 0.12, rot ? 3.0 : 0.38, 0, { mat: woodM, y: 0.96, noCollide: true, noDeco: true });
-    glowBanner(`st_${key}`, title, '#14171c', fgHex, fgHex, 3.2, 0.65, fx + (rot ? 0.2 : 0), 2.75, fz + (rot ? 0 : 0.2), rot ? Math.PI / 2 : 0);
+    for (let i = -2; i <= 2; i++) {
+      const rMat = i % 2 === 0 ? roofM : creamM;
+      const rib = new THREE.Mesh(new THREE.BoxGeometry(rot ? 1.55 : 0.74, 0.14, rot ? 0.74 : 1.55), rMat);
+      rib.position.set(rot ? x + 1.48 : x + i * 0.74, 2.38, rot ? z + i * 0.74 : z + 1.48);
+      if (rot) rib.rotation.z = -0.26; else rib.rotation.x = 0.26;
+      rib.raycast = noRay; scene.add(rib);
+    }
+    box(x, z, Lx + 0.3, 0.24, Lz + 0.3, 0, { mat: roofM, y: 2.56, noCollide: true, noDeco: true });
+    const flue = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 1.1, 8), steelM);
+    flue.position.set(x - (rot ? 0.45 : 0.8), 3.25, z - (rot ? 0.8 : 0.45)); flue.raycast = noRay; scene.add(flue);
+    // Warm illuminated serving window, timber counter ledge, 2 bar stools & 3 glowing hanging paper lanterns!
+    box(fx, fz, rot ? 0.12 : 2.85, 1.12, rot ? 2.85 : 0.12, 0, { mat: winM, y: 1.05, noCollide: true, noDeco: true });
+    box(fx + (rot ? 0.22 : 0), fz + (rot ? 0 : 0.22), rot ? 0.44 : 3.05, 0.12, rot ? 3.05 : 0.44, 0, { mat: woodM, y: 0.96, noCollide: true, noDeco: true });
+    [-0.95, 0, 0.95].forEach((off, idx) => {
+      const lx = rot ? x + 1.72 : x + off, lz = rot ? z + off : z + 1.72;
+      const lan = new THREE.Mesh(new THREE.SphereGeometry(0.18, 7, 6), glowM(idx === 1 ? 0xfef08a : 0xff6b4a));
+      lan.scale.set(0.85, 1.25, 0.85); lan.position.set(lx, 2.04, lz); lan.raycast = noRay; scene.add(lan);
+    });
+    [-0.75, 0.75].forEach(off => {
+      const sx = rot ? x + 1.78 : x + off, sz = rot ? z + off : z + 1.78;
+      box(sx, sz, 0.36, 0.62, 0.36, 0, { mat: roofM, y: 0.02, noCollide: true, noDeco: true });
+    });
+    glowBanner(`st_${key}`, title, '#14171c', fgHex, fgHex, 3.2, 0.65, fx + (rot ? 0.2 : 0), 2.82, fz + (rot ? 0 : 0.2), rot ? Math.PI / 2 : 0);
+    if (zmap) groundGlow(rot ? x + 2.4 : x, rot ? z : z + 2.4, 5.2, 5.2, 0xfde68a, 0.34);
   };
   const busShelter = (x, z, rot = 0) => {
-    const steelM = brisM(0x1f2937, 0.55, 0.45), glassM = brisM(0x1e3a5f, 0.25, 0.4, 0.8), woodM = brisM(0x9a6437, 0.75);
-    const Lx = rot ? 1.85 : 4.8, Lz = rot ? 4.8 : 1.85;
-    // back windbreak (thin collider so you can run around or take cover!)
+    const steelM = brisM(0x1f2937, 0.5, 0.5), glassM = brisM(0x1b3759, 0.22, 0.45, 0.8), woodM = brisM(0x9a6437, 0.75);
+    const Lx = rot ? 1.9 : 4.8, Lz = rot ? 4.8 : 1.9;
     const bx = rot ? x - 0.75 : x, bz = rot ? z : z - 0.75;
     box(bx, bz, rot ? 0.24 : 4.6, 2.55, rot ? 4.6 : 0.24, 0, { mat: glassM });
-    box(x, z, Lx, 0.18, Lz, 0, { mat: steelM, y: 2.65, noCollide: true, noDeco: true });
-    box(x, z, rot ? 0.4 : 4.2, 0.1, rot ? 4.2 : 0.4, 0, { mat: glowM(0xfffbeb), y: 2.52, noCollide: true, noDeco: true });
-    // slatted timber bench + glowing TransLink route lightbox on side panel
-    box(bx + (rot ? 0.35 : 0), bz + (rot ? 0 : 0.35), rot ? 0.48 : 3.2, 0.45, rot ? 3.2 : 0.48, 0, { mat: woodM, noCollide: true, noDeco: true });
+    box(x, z, Lx, 0.16, Lz, 0, { mat: steelM, y: 2.66, noCollide: true, noDeco: true });
+    box(x, z, rot ? 0.35 : 4.2, 0.1, rot ? 4.2 : 0.35, 0, { mat: glowM(0xfffbeb), y: 2.54, noCollide: true, noDeco: true });
+    box(bx + (rot ? 0.38 : 0), bz + (rot ? 0 : 0.38), rot ? 0.5 : 3.2, 0.45, rot ? 3.2 : 0.5, 0, { mat: woodM, noCollide: true, noDeco: true });
     const sx = rot ? x : x + 2.25, sz = rot ? z + 2.25 : z;
-    box(sx, sz, rot ? 1.55 : 0.26, 2.55, rot ? 0.26 : 1.55, 0, { mat: steelM, noCollide: true, noDeco: true });
-    box(sx, sz, rot ? 1.25 : 0.32, 1.65, rot ? 0.32 : 1.25, 0, { mat: glowM(0x7dd3fc, 0.85), y: 0.55, noCollide: true, noDeco: true });
+    box(sx, sz, rot ? 1.55 : 0.26, 2.58, rot ? 0.26 : 1.55, 0, { mat: steelM, noCollide: true, noDeco: true });
+    // Backlit TransLink route map poster!
+    neonPlane('tl_map', (g, cw, ch) => {
+      g.fillStyle = '#0f172a'; g.fillRect(0, 0, cw, ch);
+      g.fillStyle = '#0284c7'; g.fillRect(0, 0, cw, 48);
+      g.fillStyle = '#ffffff'; g.font = '900 26px sans-serif'; g.textAlign = 'center'; g.fillText('TRANSLINK', cw / 2, 33);
+      g.strokeStyle = '#38bdf8'; g.lineWidth = 6; g.beginPath(); g.moveTo(28, 76); g.lineTo(cw - 28, 130); g.lineTo(64, 210); g.stroke();
+      g.strokeStyle = '#facc15'; g.beginPath(); g.moveTo(40, 210); g.lineTo(cw - 34, 86); g.stroke();
+      g.fillStyle = '#f8fafc'; [[28, 76], [cw - 28, 130], [64, 210], [cw - 34, 86]].forEach(([px, py]) => { g.beginPath(); g.arc(px, py, 7, 0, 6.28); g.fill(); });
+    }, 1.25, 1.65, rot ? sx : sx + 0.16, 1.38, rot ? sz + 0.16 : sz, rot ? 0 : Math.PI / 2, 160, 224);
+    if (zmap) groundGlow(x, z, 5.2, 5.2, 0x7dd3fc, 0.24);
   };
   const cafeCluster = (x, z, umbHex = 0xdc2626) => {
-    const darkM = brisM(0x1f232a, 0.7), woodM = brisM(0xc6935d, 0.72), umbM = brisM(umbHex, 0.65);
+    const darkM = brisM(0x1f232a, 0.7), woodM = brisM(0xc6935d, 0.72), umbM = brisM(umbHex, 0.6), creamM = brisM(0xf8fafc, 0.75);
     box(x, z, 0.32, 0.82, 0.32, 0, { mat: darkM });
-    box(x, z, 1.55, 0.1, 1.55, 0, { mat: woodM, y: 0.82, noCollide: true, noDeco: true });
-    box(x, z, 0.12, 2.75, 0.12, 0, { mat: darkM, noCollide: true, noDeco: true });
-    const um = new THREE.Mesh(new THREE.ConeGeometry(1.75, 0.72, 8), umbM);
-    um.position.set(x, 2.95, z); um.raycast = noRay; scene.add(um);
-    [[-1.0, 0], [1.0, 0]].forEach(([ox, oz]) => box(x + ox, z + oz, 0.46, 0.45, 0.46, 0, { mat: darkM, noCollide: true, noDeco: true }));
+    const top = new THREE.Mesh(new THREE.CylinderGeometry(0.84, 0.84, 0.08, 10), woodM);
+    top.position.set(x, 0.85, z); top.raycast = noRay; scene.add(top);
+    // Warm glowing tabletop lantern!
+    const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.24, 6), glowM(0xfef08a));
+    lamp.position.set(x + 0.32, 1.02, z + 0.12); lamp.raycast = noRay; scene.add(lamp);
+    box(x, z, 0.1, 2.75, 0.1, 0, { mat: darkM, noCollide: true, noDeco: true });
+    // Ribbed octagonal patio umbrella + crisp cream valance skirt
+    const um = new THREE.Mesh(new THREE.ConeGeometry(1.78, 0.68, 8), umbM);
+    um.position.set(x, 2.98, z); um.raycast = noRay; scene.add(um);
+    const val = new THREE.Mesh(new THREE.CylinderGeometry(1.76, 1.78, 0.16, 8, 1, true), creamM);
+    val.position.set(x, 2.58, z); val.raycast = noRay; scene.add(val);
+    [[-1.05, 0], [1.05, 0]].forEach(([ox, oz]) => {
+      box(x + ox, z + oz, 0.46, 0.45, 0.46, 0, { mat: darkM, noCollide: true, noDeco: true });
+      box(x + ox * 1.2, z + oz, 0.1, 0.44, 0.44, 0, { mat: woodM, y: 0.45, noCollide: true, noDeco: true });
+    });
+    if (zmap) groundGlow(x, z, 3.8, 3.8, 0xfde68a, 0.22);
   };
   const vendingBank = (x, z, rot = 0) => {
     const m1 = brisM(0x0284c7, 0.45), m2 = brisM(0x1e293b, 0.5), Lx = rot ? 0.85 : 2.2, Lz = rot ? 2.2 : 0.85;
     box(x, z, Lx, 2.05, Lz, 0, { mat: m2 });
     const ax = rot ? x : x - 0.55, az = rot ? z - 0.55 : z;
     const bx = rot ? x : x + 0.55, bz = rot ? z + 0.55 : z;
-    box(ax, az, rot ? 0.92 : 0.92, 1.25, rot ? 0.92 : 0.92, 0, { mat: m1, y: 0.4, noCollide: true, noDeco: true });
-    box(ax + (rot ? 0.46 : 0), az + (rot ? 0 : 0.46), rot ? 0.08 : 0.72, 1.0, rot ? 0.72 : 0.08, 0, { mat: glowM(0xbae6fd), y: 0.72, noCollide: true, noDeco: true }); // drink vending glow
-    box(bx + (rot ? 0.46 : 0), bz + (rot ? 0 : 0.46), rot ? 0.08 : 0.62, 0.55, rot ? 0.62 : 0.08, 0, { mat: glowM(0x4ade80), y: 1.15, noCollide: true, noDeco: true }); // glowing $NGMI ATM screen
+    box(ax, az, 0.92, 1.32, 0.92, 0, { mat: m1, y: 0.4, noCollide: true, noDeco: true });
+    // Detailed 3-row glowing Japanese/Brisbane drink vending display!
+    neonPlane('vend_drk', (g, cw, ch) => {
+      g.fillStyle = '#e0f2fe'; g.fillRect(0, 0, cw, ch);
+      const cols = ['#ef4444', '#22c55e', '#3b82f6', '#f59e0b', '#ec4899', '#14b8a6'];
+      for (let r = 0; r < 3; r++) {
+        g.fillStyle = '#1e293b'; g.fillRect(8, 36 + r * 44, cw - 16, 6);
+        for (let c = 0; c < 6; c++) { g.fillStyle = cols[(r * 2 + c) % cols.length]; g.fillRect(14 + c * 22, 12 + r * 44, 15, 24); }
+      }
+    }, 0.78, 1.05, ax + (rot ? 0.48 : 0), 1.24, az + (rot ? 0 : 0.48), rot ? Math.PI / 2 : 0, 160, 160);
+    // Glowing green $NGMI ATM screen
+    neonPlane('atm_ngmi', (g, cw, ch) => {
+      g.fillStyle = '#052e16'; g.fillRect(0, 0, cw, ch);
+      g.fillStyle = '#4ade80'; g.font = '900 32px sans-serif'; g.textAlign = 'center'; g.fillText('$NGMI', cw / 2, 54);
+      g.font = '700 18px sans-serif'; g.fillStyle = '#bbf7d0'; g.fillText('ATM · 24H', cw / 2, 88);
+    }, 0.66, 0.58, bx + (rot ? 0.48 : 0), 1.42, bz + (rot ? 0 : 0.48), rot ? Math.PI / 2 : 0, 160, 128);
+    if (zmap) groundGlow(x + (rot ? 1.2 : 0), z + (rot ? 0 : 1.2), 3.6, 3.6, 0x7dd3fc, 0.24);
   };
   const festBulbGeo = new THREE.SphereGeometry(0.18, 6, 5);
   festBulbGeo.userData.shared = true;
@@ -8347,20 +8494,37 @@ function buildShootoutMap(scene, cinematic, zmap = false, venue = 'town') {
     head.rotation.z = -0.12;
   });
 
-  // ---- outside: trees (classic also gets sphere hills & puffy clouds; FLIPSIDE uses clean poster horizon) ----
-  const leafMats = [0x3d5a34, 0x4a6638, 0x34502f].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.95 }));
+  // ---- outside: trees (classic also gets sphere hills & puffy clouds; FLIPSIDE desktop gets sculpted multi-cluster canopy trees!) ----
+  const leafMats = (DET ? [0x244233, 0x2e5339, 0x1e3830] : [0x3d5a34, 0x4a6638, 0x34502f]).map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.95 }));
   const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4f3d2c, roughness: 0.95 });
+  const detCrownGeo = DET ? new THREE.DodecahedronGeometry(1, 0) : null;
+  if (detCrownGeo) detCrownGeo.userData.shared = true;
   for (let i = 0; i < 70; i++) {
     const a = (i / 70) * Math.PI * 2 + Math.random() * 0.05;
     if ((V === 'docks' || V === 'brisbane') && Math.sin(a) < -0.15) continue; // the harbour / river side is open water
     const r = (zmap ? 100 : 72) + Math.random() * 38;
     const t = new THREE.Group();
-    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.5, 2.5, 6), trunkMat);
-    trunk.position.y = 1.25;
-    const h = 7 + Math.random() * 6;
-    const crown = new THREE.Mesh(new THREE.ConeGeometry(2.6 + Math.random(), h, 8), leafMats[i % 3]);
-    crown.position.y = 2.5 + h / 2;
-    t.add(trunk, crown);
+    if (DET) {
+      const th = 3.2 + (i % 4) * 0.7;
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.52, th, 6), trunkMat);
+      trunk.position.y = th / 2;
+      t.add(trunk);
+      const rad = 2.6 + (i % 3) * 0.65;
+      const c1 = new THREE.Mesh(detCrownGeo, leafMats[i % 3]);
+      c1.position.set(0, th + rad * 0.75, 0); c1.scale.set(rad * 1.15, rad * 0.85, rad * 1.15);
+      const c2 = new THREE.Mesh(detCrownGeo, leafMats[(i + 1) % 3]);
+      c2.position.set(rad * 0.55, th + rad * 0.45, rad * 0.35); c2.scale.set(rad * 0.85, rad * 0.72, rad * 0.85);
+      const c3 = new THREE.Mesh(detCrownGeo, leafMats[(i + 2) % 3]);
+      c3.position.set(-rad * 0.5, th + rad * 1.15, -rad * 0.3); c3.scale.set(rad * 0.78, rad * 0.68, rad * 0.78);
+      t.add(c1, c2, c3);
+    } else {
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.5, 2.5, 6), trunkMat);
+      trunk.position.y = 1.25;
+      const h = 7 + Math.random() * 6;
+      const crown = new THREE.Mesh(new THREE.ConeGeometry(2.6 + Math.random(), h, 8), leafMats[i % 3]);
+      crown.position.y = 2.5 + h / 2;
+      t.add(trunk, crown);
+    }
     t.position.set(Math.cos(a) * r, 0, Math.sin(a) * r);
     scene.add(t);
   }
@@ -9091,11 +9255,24 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       hemi.intensity = 0.6;
       (map.clouds || []).forEach(c => { c.visible = false; });
       if (FLIP_ART) {
-        const moonMesh = new THREE.Mesh(new THREE.CircleGeometry(14, 28), new THREE.MeshBasicMaterial({ color: 0xfef3c7, fog: false, depthWrite: false }));
+        const moonMesh = new THREE.Mesh(new THREE.CircleGeometry(14, 28), new THREE.MeshBasicMaterial({ color: 0xfef9c3, fog: false, depthWrite: false }));
         moonMesh.position.set(-90, 80, -120);
         moonMesh.lookAt(0, 0, 0);
+        moonMesh.renderOrder = 2;
         moonMesh.raycast = noRay;
         scene.add(moonMesh);
+        if (!IS_TOUCH) {
+          // Silky additive atmospheric moonlight glow behind the graphic-novel Full Moon
+          const moonHalo = new THREE.Mesh(
+            new THREE.PlaneGeometry(78, 78),
+            new THREE.MeshBasicMaterial({ map: softDotTex(), color: 0xfde68a, transparent: true, opacity: 0.42, blending: THREE.AdditiveBlending, fog: false, depthWrite: false })
+          );
+          moonHalo.position.set(-92, 81, -122);
+          moonHalo.lookAt(0, 0, 0);
+          moonHalo.renderOrder = 1;
+          moonHalo.raycast = noRay;
+          scene.add(moonHalo);
+        }
       } else {
         const moonSp = new THREE.Sprite(new THREE.SpriteMaterial({ map: makeGlowTexture('rgba(235,240,255,1)', 'rgba(120,150,255,0)'), transparent: true, depthWrite: false, fog: false }));
         moonSp.position.set(-90, 80, -120);
@@ -9113,12 +9290,12 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       (map.clouds || []).forEach(c => { c.visible = false; });
       if (zombie) {
         scene.background = new THREE.Color(FLIP.night);
-        scene.fog = new THREE.Fog(FLIP.night, 22, 120);
-        hemi.color.set(0x8d9fd6);
-        hemi.groundColor.set(0x3a4670);
-        hemi.intensity = 0.72;
-        sun.color.set(0xc9d4ff);
-        sun.intensity = 0.42;
+        scene.fog = new THREE.Fog(FLIP.night, !IS_TOUCH ? 34 : 22, !IS_TOUCH ? 162 : 120);
+        hemi.color.set(!IS_TOUCH ? 0x9cb2eb : 0x8d9fd6);
+        hemi.groundColor.set(!IS_TOUCH ? 0x45517a : 0x3a4670);
+        hemi.intensity = !IS_TOUCH ? 0.82 : 0.72;
+        sun.color.set(!IS_TOUCH ? 0xdbe6ff : 0xc9d4ff);
+        sun.intensity = !IS_TOUCH ? 0.54 : 0.42;
       } else {
         const sky = map.sunset ? 0xf0d9c4 : 0xf1e9dc;
         scene.background = new THREE.Color(sky);
@@ -9130,28 +9307,67 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         sun.intensity = 0.7;
         if (!map.sunset) sun.position.set(-40, 46, 30); // lower sun = longer graphic shadows
       }
-      // salt mounds on the horizon: flat-shaded pyramids (muted indigo at night so they frame the horizon without popping)
-      const pg = [];
-      const cone = new THREE.ConeGeometry(1, 1, 4, 1);
-      for (let i = 0; i < 26; i++) {
-        const a = (i / 26) * Math.PI * 2 + Math.sin(i * 7.3) * 0.08, rr = 175 + ((i * 53) % 60);
-        const hgt = 16 + ((i * 37) % 22), wid = hgt * (1.25 + ((i * 11) % 5) * 0.08);
-        const gg = cone.clone().toNonIndexed();
-        gg.scale(wid, hgt, wid);
-        gg.rotateY(Math.PI / 4 + i);
-        gg.translate(Math.cos(a) * rr, hgt / 2 - 0.5, Math.sin(a) * rr);
-        pg.push(gg);
+      if (!IS_TOUCH && zombie) {
+        // 2026-12-11 PRO HORIZON: 360-degree layered distant city skyline silhouette + Mt Coot-tha ridge (1 draw call!)
+        const cityGeos = [], beaconGeos = [];
+        const unitBox = new THREE.BoxGeometry(1, 1, 1);
+        for (let i = 0; i < 64; i++) {
+          const a = (i / 64) * Math.PI * 2 + Math.sin(i * 5.1) * 0.03;
+          const rr = 192 + ((i * 37) % 36);
+          const hgt = 14 + ((i * 29) % 38);
+          const wid = 9 + ((i * 17) % 14);
+          const gg = unitBox.clone().toNonIndexed();
+          gg.scale(wid, hgt, wid * 0.85);
+          gg.rotateY(-a);
+          gg.translate(Math.cos(a) * rr, hgt / 2 - 1, Math.sin(a) * rr);
+          cityGeos.push(gg);
+          if (hgt > 32 && i % 2 === 0) {
+            const bg = unitBox.clone().toNonIndexed();
+            bg.scale(wid * 0.72, 1.3, 1.2);
+            bg.rotateY(-a);
+            bg.translate(Math.cos(a) * (rr - wid * 0.46), hgt - 3.5, Math.sin(a) * (rr - wid * 0.46));
+            beaconGeos.push(bg);
+          }
+        }
+        const skySilMat = new THREE.MeshBasicMaterial({ color: 0x151e3d, fog: false });
+        skySilMat.userData.noFlip = true; skySilMat.userData.noInk = true;
+        const skySil = new THREE.Mesh(concatGeometries(cityGeos), skySilMat);
+        skySil.raycast = noRay;
+        scene.add(skySil);
+        if (beaconGeos.length) {
+          const bMat = new THREE.MeshBasicMaterial({ color: 0xfde68a, transparent: true, opacity: 0.45, fog: false });
+          bMat.userData.noFlip = true; bMat.userData.noInk = true;
+          const bMesh = new THREE.Mesh(concatGeometries(beaconGeos), bMat);
+          bMesh.raycast = noRay;
+          scene.add(bMesh);
+        }
+        cityGeos.forEach(x => x.dispose());
+        beaconGeos.forEach(x => x.dispose());
+        unitBox.dispose();
+      } else {
+        // salt mounds on the horizon: flat-shaded pyramids (mobile / daytime)
+        const pg = [];
+        const cone = new THREE.ConeGeometry(1, 1, 4, 1);
+        for (let i = 0; i < 26; i++) {
+          const a = (i / 26) * Math.PI * 2 + Math.sin(i * 7.3) * 0.08, rr = 175 + ((i * 53) % 60);
+          const hgt = 16 + ((i * 37) % 22), wid = hgt * (1.25 + ((i * 11) % 5) * 0.08);
+          const gg = cone.clone().toNonIndexed();
+          gg.scale(wid, hgt, wid);
+          gg.rotateY(Math.PI / 4 + i);
+          gg.translate(Math.cos(a) * rr, hgt / 2 - 0.5, Math.sin(a) * rr);
+          pg.push(gg);
+        }
+        const moundsMat = new THREE.MeshStandardMaterial({ color: zombie ? 0x2b3966 : 0xfbf7f0, roughness: 1, flatShading: true, fog: !zombie });
+        moundsMat.userData.noFlip = true;
+        const mounds = new THREE.Mesh(concatGeometries(pg), moundsMat);
+        pg.forEach(x => x.dispose());
+        cone.dispose();
+        mounds.raycast = noRay;
+        scene.add(mounds);
       }
-      const moundsMat = new THREE.MeshStandardMaterial({ color: zombie ? 0x2b3966 : 0xfbf7f0, roughness: 1, flatShading: true, fog: !zombie });
-      moundsMat.userData.noFlip = true;
-      const mounds = new THREE.Mesh(concatGeometries(pg), moundsMat);
-      pg.forEach(x => x.dispose());
-      cone.dispose();
-      mounds.raycast = noRay;
-      scene.add(mounds);
     }
-    const vmHemi = new THREE.HemisphereLight(hemi.color.getHex(), hemi.groundColor.getHex(), zombie ? Math.max(hemi.intensity, 0.92) : hemi.intensity);
-    const vmSun = new THREE.DirectionalLight(sun.color.getHex(), zombie ? Math.max(sun.intensity, 0.65) : sun.intensity);
+    const vmHemi = new THREE.HemisphereLight(hemi.color.getHex(), hemi.groundColor.getHex(), zombie ? Math.max(hemi.intensity, 0.96) : hemi.intensity);
+    const vmSun = new THREE.DirectionalLight(sun.color.getHex(), zombie ? Math.max(sun.intensity, 0.72) : sun.intensity);
     vmSun.position.copy(sun.position);
     vmScene.add(vmHemi, vmSun);
     const obj = { stage: 0, prog: 0, contested: false, capturing: false, warnAt: 0 };
@@ -9204,13 +9420,14 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     }
     if (zombie) {
       // street lamps: warm pools of light on the ground, glowing bulbs and a faint light cone
-      const poolMat = new THREE.MeshBasicMaterial({ map: softDotTex(), color: FLIP_ART ? 0xe4bd2c : 0xffb35c, transparent: true, opacity: FLIP_ART ? 0.42 : 0.5, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 });
+      const poolMat = new THREE.MeshBasicMaterial({ map: softDotTex(), color: FLIP_ART ? (!IS_TOUCH ? 0xfbbf24 : 0xe4bd2c) : 0xffb35c, transparent: true, opacity: FLIP_ART ? (!IS_TOUCH ? 0.48 : 0.42) : 0.5, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 });
       const bulbMat = new THREE.MeshBasicMaterial({ color: 0xffe2a8 });
-      const coneMat = new THREE.MeshBasicMaterial({ color: 0xffc27a, transparent: true, opacity: 0.06, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+      const coneMat = new THREE.MeshBasicMaterial({ color: 0xffc27a, transparent: true, opacity: !IS_TOUCH ? 0.085 : 0.06, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
       const bulbGlow = new THREE.SpriteMaterial({ map: makeGlowTexture('rgba(255,214,150,1)', 'rgba(255,170,80,0)'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+      const poolR = !IS_TOUCH ? 13.5 : 11;
       (map.lamps || []).forEach(([x, z]) => {
         const lx = x + 1.1;
-        const pool = new THREE.Mesh(new THREE.PlaneGeometry(11, 11), poolMat);
+        const pool = new THREE.Mesh(new THREE.PlaneGeometry(poolR, poolR), poolMat);
         pool.rotation.x = -Math.PI / 2;
         pool.position.set(lx, 0.03, z);
         const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.1, 0.36), bulbMat);
@@ -9219,16 +9436,19 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         cone.position.set(lx, 2.95, z);
         const glow = new THREE.Sprite(bulbGlow);
         glow.position.set(lx, 5.7, z);
-        glow.scale.set(3.2, 3.2, 1);
+        glow.scale.set(3.4, 3.4, 1);
         scene.add(pool, bulb, cone, glow);
       });
-      // sky dome with a little colour and stars
+      // sky dome with painterly 4-stop midnight-to-urban-glow gradient on desktop!
       const skyG = new THREE.SphereGeometry(420, 32, 16);
       const sc = new Float32Array(skyG.attributes.position.count * 3);
-      const zen = new THREE.Color(FLIP_ART ? 0x0b1128 : 0x02040b), hor = new THREE.Color(FLIP_ART ? 0x1c284e : 0x1a2440), haze = new THREE.Color(FLIP_ART ? 0x243158 : 0x24331f);
+      const zen = new THREE.Color(FLIP_ART ? (!IS_TOUCH ? 0x050918 : 0x0b1128) : 0x02040b);
+      const mid = new THREE.Color(FLIP_ART ? (!IS_TOUCH ? 0x101e44 : 0x1c284e) : 0x1a2440);
+      const hor = new THREE.Color(FLIP_ART ? (!IS_TOUCH ? 0x242e5a : 0x1c284e) : 0x1a2440);
+      const haze = new THREE.Color(FLIP_ART ? (!IS_TOUCH ? 0x413254 : 0x243158) : 0x24331f);
       for (let i = 0; i < skyG.attributes.position.count; i++) {
         const t = Math.max(0, skyG.attributes.position.getY(i) / 420);
-        const cc = t < 0.08 ? haze.clone().lerp(hor, t / 0.08) : hor.clone().lerp(zen, Math.min(1, (t - 0.08) * 2.2));
+        const cc = t < 0.07 ? haze.clone().lerp(hor, t / 0.07) : t < 0.22 ? hor.clone().lerp(mid, (t - 0.07) / 0.15) : mid.clone().lerp(zen, Math.min(1, (t - 0.22) * 1.9));
         sc[i * 3] = cc.r;
         sc[i * 3 + 1] = cc.g;
         sc[i * 3 + 2] = cc.b;
@@ -14617,14 +14837,14 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       }
     };
 
-    // ---- 2026-12-11 RESCUABLE BRISBANE PANDA SURVIVORS (DESK: trapped civilians waving w/ SOS flares -> rescue for stash + 25s 5th-ally SMG backup!) ----
+    // ---- 2026-12-11 PRO FLIPSIDE RESCUABLE BRISBANE PANDA SURVIVORS (DESK: sculpted civilian pandas w/ unique role hats -> rescue for stash + 25s 5th-ally SMG backup!) ----
     const SURV_ROSTER = [
-      { name: 'BARISTA BEN', vest: 0xf97316, icon: '☕', cry: 'HEY! OVER HERE! ZOMBIES CORNERED ME!', cheer: 'LEGEND!! TAKE MY STASH — I GOT YOUR BACK!' },
-      { name: 'UNI STUDENT MIA', vest: 0xec4899, icon: '🎒', cry: 'HELP!! TRAPPED IN THE ALLEY — GET THEM OFF ME!', cheer: 'THANK YOU!! COVER ME, I CAN SHOOT!' },
-      { name: 'BUS DRIVER DAVE', vest: 0x0ea5e9, icon: '🚌', cry: 'MATE! GIVE US A HAND — SURROUNDED!', cheer: 'BEAUTY!! HOPPING IN YOUR SQUAD!' },
-      { name: 'CHEF KEVIN', vest: 0xfacc15, icon: '🍜', cry: 'SOS! STUCK BEHIND THE BARRICADE!', cheer: 'TOP STUFF!! TIME TO COOK THESE ZOMBIES!' },
-      { name: 'PARAMEDIC SAM', vest: 0x10b981, icon: '➕', cry: 'PARAMEDIC HERE! GOT MEDKITS — NEED COVER!', cheer: 'SAVED!! PATCHING THE WHOLE SQUAD UP!' },
-      { name: 'SHOPPER CHLOE', vest: 0xa855f7, icon: '🛍️', cry: 'PLEASE HELP!! NEED AN ESCORT OUT!', cheer: 'OH THANK GOODNESS!! LET US CLEAR THIS STREET!' }
+      { name: 'BARISTA BEN', vest: 0xf97316, hat: 'cap', icon: '☕', cry: 'HEY! OVER HERE! ZOMBIES CORNERED ME!', cheer: 'LEGEND!! TAKE MY STASH — I GOT YOUR BACK!' },
+      { name: 'UNI STUDENT MIA', vest: 0xec4899, hat: 'beanie', icon: '🎒', cry: 'HELP!! TRAPPED IN THE ALLEY — GET THEM OFF ME!', cheer: 'THANK YOU!! COVER ME, I CAN SHOOT!' },
+      { name: 'BUS DRIVER DAVE', vest: 0x0ea5e9, hat: 'buscap', icon: '🚌', cry: 'MATE! GIVE US A HAND — SURROUNDED!', cheer: 'BEAUTY!! HOPPING IN YOUR SQUAD!' },
+      { name: 'CHEF KEVIN', vest: 0xfacc15, hat: 'toque', icon: '🍜', cry: 'SOS! STUCK BEHIND THE BARRICADE!', cheer: 'TOP STUFF!! TIME TO COOK THESE ZOMBIES!' },
+      { name: 'PARAMEDIC SAM', vest: 0x10b981, hat: 'medic', icon: '➕', cry: 'PARAMEDIC HERE! GOT MEDKITS — NEED COVER!', cheer: 'SAVED!! PATCHING THE WHOLE SQUAD UP!' },
+      { name: 'SHOPPER CHLOE', vest: 0xa855f7, hat: 'shades', icon: '🛍️', cry: 'PLEASE HELP!! NEED AN ESCORT OUT!', cheer: 'OH THANK GOODNESS!! LET US CLEAR THIS STREET!' }
     ];
     let surv = null, survNextT = 14, survSeq = 0;
     const survGrp = new THREE.Group();
@@ -14640,48 +14860,139 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     survProgDisc.rotation.x = -Math.PI / 2; survProgDisc.position.y = 0.05; survProgDisc.raycast = noRay;
     const survBeaconGrp = new THREE.Group();
     survBeaconGrp.add(survBeam, survRing, survProgDisc);
-    // Expressive FLIPSIDE Panda Civilian Mesh (hi-vis vest, reflective stripes, panda head/ears, waving arms, toggleable SMG)
+    // Sculpted Studio-Grade FLIPSIDE Panda Civilian Mesh (rounded torso, jacket collar/zip/straps, sneakers, radio pack, 6 role hats, detailed SMG)
     const survBodyGrp = new THREE.Group();
-    const sWhiteM = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.65 });
+    const sWhiteM = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.6 });
     const sBlackM = new THREE.MeshStandardMaterial({ color: 0x181b22, roughness: 0.72 });
-    const sVestM = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.55 });
+    const sVestM = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.52 });
     const sStripeM = new THREE.MeshBasicMaterial({ color: 0xfef08a, fog: false });
     const sEyeM = new THREE.MeshBasicMaterial({ color: 0x38bdf8, fog: false });
-    const sPantsM = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 });
-    const sGunM = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.4, metalness: 0.65 });
-    const sTorso = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.72, 0.42), sVestM); sTorso.position.y = 1.02;
-    const sStr1 = new THREE.Mesh(new THREE.BoxGeometry(0.71, 0.09, 0.44), sStripeM); sStr1.position.y = 0.92;
-    const sStr2 = new THREE.Mesh(new THREE.BoxGeometry(0.71, 0.09, 0.44), sStripeM); sStr2.position.y = 1.14;
-    const sPack = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.52, 0.24), sBlackM); sPack.position.set(0, 1.05, -0.3);
-    const sLegL = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.64, 0.26), sPantsM); sLegL.position.set(-0.18, 0.34, 0);
-    const sLegR = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.64, 0.26), sPantsM); sLegR.position.set(0.18, 0.34, 0);
-    const sHead = new THREE.Group(); sHead.position.set(0, 1.66, 0);
-    const sSkull = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 8), sWhiteM);
-    const sEarL = new THREE.Mesh(new THREE.SphereGeometry(0.11, 7, 6), sBlackM); sEarL.position.set(-0.24, 0.25, -0.02);
-    const sEarR = new THREE.Mesh(new THREE.SphereGeometry(0.11, 7, 6), sBlackM); sEarR.position.set(0.24, 0.25, -0.02);
-    const sPatL = new THREE.Mesh(new THREE.SphereGeometry(0.095, 7, 6), sBlackM); sPatL.position.set(-0.12, 0.04, 0.25); sPatL.scale.set(1.15, 0.9, 0.45);
-    const sPatR = new THREE.Mesh(new THREE.SphereGeometry(0.095, 7, 6), sBlackM); sPatR.position.set(0.12, 0.04, 0.25); sPatR.scale.set(1.15, 0.9, 0.45);
-    const sEyeL = new THREE.Mesh(new THREE.SphereGeometry(0.04, 6, 5), sEyeM); sEyeL.position.set(-0.12, 0.05, 0.3);
-    const sEyeR = new THREE.Mesh(new THREE.SphereGeometry(0.04, 6, 5), sEyeM); sEyeR.position.set(0.12, 0.05, 0.3);
-    const sSnout = new THREE.Mesh(new THREE.SphereGeometry(0.11, 7, 6), sWhiteM); sSnout.position.set(0, -0.08, 0.27); sSnout.scale.set(1.1, 0.8, 0.8);
-    const sNose = new THREE.Mesh(new THREE.SphereGeometry(0.042, 6, 5), sBlackM); sNose.position.set(0, -0.05, 0.35);
-    sHead.add(sSkull, sEarL, sEarR, sPatL, sPatR, sEyeL, sEyeR, sSnout, sNose);
-    const sArmL = new THREE.Group(); sArmL.position.set(-0.44, 1.3, 0);
-    const sArmLM = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.62, 0.2), sBlackM); sArmLM.position.y = -0.26; sArmL.add(sArmLM);
-    const sArmR = new THREE.Group(); sArmR.position.set(0.44, 1.3, 0);
-    const sArmRM = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.62, 0.2), sBlackM); sArmRM.position.y = -0.26; sArmR.add(sArmRM);
-    // Compact ally SMG held in right hand once rescued!
+    const sCatchM = new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false });
+    const sPantsM = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.78 });
+    const sShoeM = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.65 });
+    const sGunM = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.35, metalness: 0.72 });
+    const sPackM = new THREE.MeshStandardMaterial({ color: 0x2c3545, roughness: 0.68 });
+    const sGoldM = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.35, metalness: 0.6 });
+    const sRedM = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.5 });
+    // Sculpted rounded panda chest + open-front hi-vis jacket + collar + reflective tape + belt + radio backpack
+    const sTorso = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.35, 0.72, 10), sVestM);
+    sTorso.scale.set(1.12, 1, 0.78); sTorso.position.y = 1.03;
+    const sShirt = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.66, 0.08), sWhiteM); sShirt.position.set(0, 1.04, 0.25);
+    const sZip = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.66, 0.09), sBlackM); sZip.position.set(0, 1.04, 0.26);
+    const sCollar = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.06, 6, 12), sBlackM);
+    sCollar.rotation.x = Math.PI / 2; sCollar.position.y = 1.38;
+    const sStr1 = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.35, 0.08, 10), sStripeM);
+    sStr1.scale.set(1.13, 1, 0.8); sStr1.position.y = 0.88;
+    const sStr2 = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.33, 0.07, 10), sStripeM);
+    sStr2.scale.set(1.13, 1, 0.8); sStr2.position.y = 1.12;
+    const sBelt = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 0.1, 10), sBlackM);
+    sBelt.scale.set(1.13, 1, 0.8); sBelt.position.y = 0.68;
+    const sBuckle = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.09, 0.06), sGoldM); sBuckle.position.set(0, 0.68, 0.28);
+    // Tactical backpack + front straps + walkie-talkie radio antenna w/ glowing emerald tip!
+    const sPack = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.54, 0.24), sPackM); sPack.position.set(0, 1.06, -0.32);
+    const sPackP = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.24, 0.09), sBlackM); sPackP.position.set(0, 0.94, -0.45);
+    [-0.18, 0.18].forEach(ox => {
+      const st = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.56, 0.56), sBlackM);
+      st.position.set(ox, 1.12, -0.02); survBodyGrp.add(st);
+    });
+    const sAnt = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.02, 0.42, 6), sBlackM); sAnt.position.set(0.18, 1.5, -0.34);
+    const sAntTip = new THREE.Mesh(new THREE.SphereGeometry(0.032, 6, 5), new THREE.MeshBasicMaterial({ color: 0x34d399, fog: false })); sAntTip.position.set(0.18, 1.72, -0.34);
+    // Sculpted cargo legs + white-soled high-top sneakers!
+    const makeSurvLeg = sx => {
+      const lg = new THREE.Group(); lg.position.set(sx, 0.66, 0);
+      const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.125, 0.105, 0.5, 8), sPantsM); thigh.position.y = -0.25;
+      const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.14, 0.34), sShoeM); shoe.position.set(0, -0.56, 0.06);
+      const sole = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.055, 0.36), sWhiteM); sole.position.set(0, -0.63, 0.06);
+      const toe = new THREE.Mesh(new THREE.SphereGeometry(0.095, 7, 6), sWhiteM); toe.scale.set(1.05, 0.68, 1.0); toe.position.set(0, -0.57, 0.2);
+      lg.add(thigh, shoe, sole, toe);
+      return lg;
+    };
+    const sLegL = makeSurvLeg(-0.17), sLegR = makeSurvLeg(0.17);
+    // Sculpted Expressive Panda Head + 6 Swappable Role Hats!
+    const sHead = new THREE.Group(); sHead.position.set(0, 1.72, 0);
+    const sSkull = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 9), sWhiteM); sSkull.scale.set(1.06, 0.96, 0.98);
+    const sCheekL = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 6), sWhiteM); sCheekL.position.set(-0.22, -0.07, 0.14);
+    const sCheekR = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 6), sWhiteM); sCheekR.position.set(0.22, -0.07, 0.14);
+    const sEarL = new THREE.Mesh(new THREE.SphereGeometry(0.115, 8, 6), sBlackM); sEarL.position.set(-0.25, 0.24, -0.02); sEarL.scale.set(1, 1, 0.7);
+    const sEarR = new THREE.Mesh(new THREE.SphereGeometry(0.115, 8, 6), sBlackM); sEarR.position.set(0.25, 0.24, -0.02); sEarR.scale.set(1, 1, 0.7);
+    const sPatL = new THREE.Mesh(new THREE.SphereGeometry(0.105, 8, 6), sBlackM); sPatL.position.set(-0.125, 0.04, 0.255); sPatL.scale.set(1.15, 0.95, 0.45); sPatL.rotation.z = 0.22;
+    const sPatR = new THREE.Mesh(new THREE.SphereGeometry(0.105, 8, 6), sBlackM); sPatR.position.set(0.125, 0.04, 0.255); sPatR.scale.set(1.15, 0.95, 0.45); sPatR.rotation.z = -0.22;
+    const sEyeL = new THREE.Mesh(new THREE.SphereGeometry(0.044, 7, 5), sEyeM); sEyeL.position.set(-0.12, 0.05, 0.3);
+    const sEyeR = new THREE.Mesh(new THREE.SphereGeometry(0.044, 7, 5), sEyeM); sEyeR.position.set(0.12, 0.05, 0.3);
+    const sCatL = new THREE.Mesh(new THREE.SphereGeometry(0.018, 5, 4), sCatchM); sCatL.position.set(-0.105, 0.068, 0.338);
+    const sCatR = new THREE.Mesh(new THREE.SphereGeometry(0.018, 5, 4), sCatchM); sCatR.position.set(0.135, 0.068, 0.338);
+    const sSnout = new THREE.Mesh(new THREE.SphereGeometry(0.125, 8, 6), sWhiteM); sSnout.position.set(0, -0.08, 0.265); sSnout.scale.set(1.2, 0.82, 0.85);
+    const sNose = new THREE.Mesh(new THREE.SphereGeometry(0.046, 6, 5), sBlackM); sNose.position.set(0, -0.045, 0.36); sNose.scale.set(1.2, 0.8, 0.8);
+    const sMouth = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.025, 0.02), sBlackM); sMouth.position.set(0, -0.12, 0.355);
+    sHead.add(sSkull, sCheekL, sCheekR, sEarL, sEarR, sPatL, sPatR, sEyeL, sEyeR, sCatL, sCatR, sSnout, sNose, sMouth);
+    // 6 Role-Specific Headgear Groups (swapped cleanly on spawn!)
+    const sHats = {};
+    // 1) Barista Flat-Brim Cap
+    const hCap = new THREE.Group();
+    const hCapC = new THREE.Mesh(new THREE.SphereGeometry(0.31, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.52), sPantsM); hCapC.position.y = 0.07;
+    const hCapB = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.04, 0.28), sBlackM); hCapB.position.set(0, 0.14, 0.28);
+    const hCapE = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.08, 0.04), sGoldM); hCapE.position.set(0, 0.22, 0.3);
+    hCap.add(hCapC, hCapB, hCapE); sHats.cap = hCap;
+    // 2) Uni Student Pink Beanie + Over-Ear Headphones
+    const hBea = new THREE.Group();
+    const hBeaM = new THREE.MeshStandardMaterial({ color: 0xec4899, roughness: 0.78 });
+    const hBeaC = new THREE.Mesh(new THREE.SphereGeometry(0.31, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.54), hBeaM); hBeaC.position.y = 0.09;
+    const hBeaP = new THREE.Mesh(new THREE.SphereGeometry(0.08, 7, 6), sWhiteM); hBeaP.position.y = 0.42;
+    const hHpA = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.032, 6, 14, Math.PI), sBlackM); hHpA.position.y = 0.06;
+    [-0.34, 0.34].forEach(ox => { const hp = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.07, 8), sGoldM); hp.rotation.z = Math.PI / 2; hp.position.set(ox, 0.02, 0); hBea.add(hp); });
+    hBea.add(hBeaC, hBeaP, hHpA); sHats.beanie = hBea;
+    // 3) TransLink Bus Driver Peaked Cap
+    const hBus = new THREE.Group();
+    const hBusM = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.55 });
+    const hBusT = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.29, 0.16, 10), hBusM); hBusT.position.y = 0.28;
+    const hBusB = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.06, 10), sGoldM); hBusB.position.y = 0.2;
+    const hBusV = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.035, 0.24), sBlackM); hBusV.position.set(0, 0.18, 0.28); hBusV.rotation.x = 0.15;
+    hBus.add(hBusT, hBusB, hBusV); sHats.buscap = hBus;
+    // 4) Chef Kevin Pleated Toque
+    const hToq = new THREE.Group();
+    const hToqB = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.29, 0.16, 10), sWhiteM); hToqB.position.y = 0.27;
+    const hToqP = new THREE.Mesh(new THREE.SphereGeometry(0.31, 10, 8), sWhiteM); hToqP.scale.set(1.08, 0.72, 1.08); hToqP.position.y = 0.44;
+    hToq.add(hToqB, hToqP); sHats.toque = hToq;
+    // 5) Paramedic Sam Emerald Cap w/ Red/White Cross
+    const hMed = new THREE.Group();
+    const hMedM = new THREE.MeshStandardMaterial({ color: 0x059669, roughness: 0.55 });
+    const hMedC = new THREE.Mesh(new THREE.SphereGeometry(0.31, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.52), hMedM); hMedC.position.y = 0.08;
+    const hMedB = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.04, 0.25), hMedM); hMedB.position.set(0, 0.15, 0.27);
+    const hMedX1 = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.04, 0.03), sRedM); hMedX1.position.set(0, 0.24, 0.3);
+    const hMedX2 = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.13, 0.03), sRedM); hMedX2.position.set(0, 0.24, 0.3);
+    hMed.add(hMedC, hMedB, hMedX1, hMedX2); sHats.medic = hMed;
+    // 6) Shopper Chloe Sunglasses + Violet Beret
+    const hSha = new THREE.Group();
+    const hShaC = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.28, 0.13, 10), new THREE.MeshStandardMaterial({ color: 0x9333ea, roughness: 0.65 })); hShaC.position.set(-0.04, 0.28, -0.02); hShaC.rotation.z = 0.16;
+    const hShaG = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.1, 0.06), sBlackM); hShaG.position.set(0, 0.05, 0.32);
+    hSha.add(hShaC, hShaG); sHats.shades = hSha;
+    Object.values(sHats).forEach(h => { if (FLIP_ART) addInk(h, 0.014); h.visible = false; sHead.add(h); });
+    // Sculpted Tapered Panda Arms + Rolled Cuffs + Rounded Paws!
+    const makeSurvArm = sx => {
+      const ag = new THREE.Group(); ag.position.set(sx, 1.32, 0);
+      const sh = new THREE.Mesh(new THREE.SphereGeometry(0.125, 7, 6), sBlackM);
+      const sl = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.085, 0.5, 8), sBlackM); sl.position.y = -0.26;
+      const paw = new THREE.Mesh(new THREE.SphereGeometry(0.095, 7, 6), sBlackM); paw.position.y = -0.54;
+      ag.add(sh, sl, paw);
+      return ag;
+    };
+    const sArmL = makeSurvArm(-0.43), sArmR = makeSurvArm(0.43);
+    // Detailed FLIPSIDE Compact SMG (receiver, perforated barrel shroud, stick mag, folding stock, cyan reflex optic!)
     const sGun = new THREE.Group();
-    const sGunB = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.14, 0.56), sGunM); sGunB.position.set(0, -0.5, 0.24);
-    const sGunMuz = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.16), sStripeM); sGunMuz.position.set(0, -0.49, 0.54);
-    sGun.add(sGunB, sGunMuz); sGun.visible = false;
+    const sGunRec = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.14, 0.44), sGunM); sGunRec.position.set(0, -0.5, 0.22);
+    const sGunBar = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.24, 7), sBlackM); sGunBar.rotation.x = Math.PI / 2; sGunBar.position.set(0, -0.49, 0.54);
+    const sGunMag = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.22, 0.075), sBlackM); sGunMag.position.set(0, -0.64, 0.28); sGunMag.rotation.x = 0.18;
+    const sGunOpt = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.09), sEyeM); sGunOpt.position.set(0, -0.4, 0.2);
+    sGun.add(sGunRec, sGunBar, sGunMag, sGunOpt);
+    if (FLIP_ART) addInk(sGun, 0.012);
+    sGun.visible = false;
     sArmR.add(sGun);
     // Friendly glowing emerald halo above survivor's head so you never mistake them for a zombie!
     const sHaloMat = new THREE.MeshBasicMaterial({ color: 0x34d399, fog: false, side: THREE.DoubleSide });
-    const sHalo = new THREE.Mesh(new THREE.RingGeometry(0.32, 0.44, 16), sHaloMat);
-    sHalo.rotation.x = -Math.PI / 2; sHalo.position.y = 2.22;
-    survBodyGrp.add(sTorso, sStr1, sStr2, sPack, sLegL, sLegR, sHead, sArmL, sArmR, sHalo);
-    if (FLIP_ART) addInk(survBodyGrp, 0.018);
+    const sHalo = new THREE.Mesh(new THREE.RingGeometry(0.34, 0.46, 18), sHaloMat);
+    sHalo.rotation.x = -Math.PI / 2; sHalo.position.y = 2.34;
+    survBodyGrp.add(sTorso, sShirt, sZip, sCollar, sStr1, sStr2, sBelt, sBuckle, sPack, sPackP, sAnt, sAntTip, sLegL, sLegR, sHead, sArmL, sArmR, sHalo);
+    if (FLIP_ART) addInk(survBodyGrp, 0.015);
     survBodyGrp.traverse(o => { o.raycast = noRay; });
     survGrp.add(survBeaconGrp, survBodyGrp);
     scene.add(survGrp);
@@ -14700,6 +15011,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       const prof = SURV_ROSTER[(survSeq++) % SURV_ROSTER.length];
       const [sx, sz] = pickSurvSpot();
       sVestM.color.setHex(prof.vest);
+      Object.entries(sHats).forEach(([k, h]) => { h.visible = k === prof.hat; });
       sGun.visible = false;
       survBeaconGrp.visible = true;
       surv = {
@@ -17710,9 +18022,9 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         )}
         {!IS_TOUCH && hud.surv && (
           hud.surv.state === 'trapped' ? (
-            <div className="w-[280px] md:w-[380px] px-3 py-1.5 rounded-xl bg-emerald-950/92 border-2 border-emerald-400 shadow-lg text-left">
+            <div className="so-sos-card w-[280px] md:w-[380px] px-3 py-1.5 rounded-xl bg-emerald-950/92 border-2 border-emerald-400 shadow-lg text-left">
               <div className="flex items-center justify-between gap-2 text-xs md:text-sm font-black">
-                <span className="truncate text-emerald-300">🆘 {hud.surv.icon} {hud.surv.name} NEEDS HELP!</span>
+                <span className="so-sos-title truncate text-emerald-300">🆘 {hud.surv.icon} {hud.surv.name} NEEDS HELP!</span>
                 <span className="font-mono text-white shrink-0">{hud.surv.dist}m · {hud.surv.t}s</span>
               </div>
               <div className="h-2 mt-1 bg-slate-800 rounded-full overflow-hidden">
@@ -18012,7 +18324,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         <div className="absolute inset-0 pointer-events-none z-10 animate-pulse" style={{ background: 'radial-gradient(circle at center, transparent 45%, rgba(150,0,0,0.5) 100%)' }} />
       )}
       {hud.tip && !hud.dead && (
-        <div className={`absolute left-1/2 ${IS_TOUCH && isPortrait ? 'top-[38%]' : 'top-[31%]'} -translate-x-1/2 pointer-events-none z-20 text-center max-w-[70%] text-xs md:text-base font-black px-4 py-2 rounded-xl bg-slate-900/80 border border-lime-300/70 text-lime-200 shadow-lg`}>{hud.tip}</div>
+        <div className={`absolute left-1/2 ${IS_TOUCH ? (isPortrait ? 'top-[38%]' : 'top-[31%]') : 'bottom-[92px]'} -translate-x-1/2 pointer-events-none z-20 text-center max-w-[70%] text-xs md:text-sm font-black px-4 py-1.5 rounded-xl bg-slate-900/85 border border-lime-300/70 text-lime-200 shadow-lg`}>{hud.tip}</div>
       )}
       {hud.fps > 0 && (
         <div className="absolute left-2 bottom-2 pointer-events-none z-20 text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-black/60 text-lime-300">{hud.fps} fps · {hud.nz} z</div>
