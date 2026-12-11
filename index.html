@@ -2239,9 +2239,10 @@ const CLIP_OK = typeof window !== 'undefined' && !!window.MediaRecorder && typeo
 const CODEC_OK = typeof window !== 'undefined' && typeof window.VideoEncoder === 'function' && typeof window.VideoFrame === 'function' && typeof window.AudioEncoder === 'function' && typeof window.AudioData === 'function';
 const CLIP_SECS = 30, CLIP_KEEP = 40;
 // [long side px, fps, codec string (H.264 profile+level), bitrate]
+// 2026-12-11 FPS: desktop starts at crisp 720p30 HD (78% less GPU readback/encoder load than 1080p60 -> much smoother gameplay!)
 const VENC_TRY = IS_TOUCH
   ? [[1280, 30, 'avc1.4D401F', 5000000], [960, 30, 'avc1.42E01F', 3500000]]
-  : [[1920, 60, 'avc1.64002A', 10000000], [1920, 30, 'avc1.640028', 7000000], [1280, 60, 'avc1.640020', 6000000], [1280, 30, 'avc1.42E01F', 4500000]];
+  : [[1280, 30, 'avc1.64001F', 5500000], [1280, 30, 'avc1.42E01F', 4500000], [960, 24, 'avc1.42E01F', 3000000]];
 let muxerP = null;
 const loadMuxer = () => muxerP || (muxerP = new Promise(res => {
   if (window.Mp4Muxer) { res(window.Mp4Muxer); return; }
@@ -2345,7 +2346,7 @@ function createCodecClipper(opts) {
     for (; tries < VENC_TRY.length; tries++) {
       const [L, fps, codec, br] = VENC_TRY[tries];
       const w = even(ar >= 1 ? L : L * ar), h = even(ar >= 1 ? L / ar : L);
-      const c = { codec, width: w, height: h, bitrate: br, framerate: fps, avc: { format: 'avc' }, hardwareAcceleration: 'prefer-hardware' };
+      const c = { codec, width: w, height: h, bitrate: br, framerate: fps, latencyMode: 'realtime', avc: { format: 'avc' }, hardwareAcceleration: 'prefer-hardware' };
       let ok = false;
       try { ok = (await VideoEncoder.isConfigSupported(c)).supported; } catch (e) {}
       if (!ok) { delete c.hardwareAcceleration; try { ok = (await VideoEncoder.isConfigSupported(c)).supported; } catch (e) {} }
@@ -2443,9 +2444,14 @@ function createCodecClipper(opts) {
   (async () => {
     const M = await loadMuxer();
     if (!alive) return;
-    if (!M || !(await startVideo()) || !(await startAudio())) { goLegacy(); return; }
-    untap = sfx.tap ? sfx.tap(onTap) : null;
-    if (!untap) { goLegacy(); return; }
+    if (!M || !(await startVideo())) { goLegacy(); return; }
+    if (await startAudio()) {
+      untap = sfx.tap ? sfx.tap(onTap) : null;
+      if (!untap) {
+        try { if (aenc && aenc.state !== 'closed') aenc.close(); } catch (e) {}
+        aenc = null; aCodec = null;
+      }
+    }
     state = 'run';
   })();
   const frame = (slow = false) => {
@@ -2453,7 +2459,7 @@ function createCodecClipper(opts) {
     if (state === 'legacy') { if (legacy) legacy.frame(slow); return; }
     if (state !== 'run' || !venc || !src.width || !src.height) return;
     const now = performance.now();
-    const fps = slow ? Math.min(30, conf.fps) : conf.fps;
+    const fps = slow ? Math.min(24, conf.fps) : conf.fps;
     if (now - lastFrame < 1000 / fps - 3) return;
     if (Math.abs(src.width / src.height - conf.ar) > 0.03) {
       if (now - aspectT > 700) { aspectT = now; restart(false); }
@@ -2468,7 +2474,7 @@ function createCodecClipper(opts) {
       winT = now;
       if (behind && tries < VENC_TRY.length - 1) { restart(true); return; }
     }
-    if (venc.encodeQueueSize > 3) { skip++; lastFrame = now; return; }
+    if (venc.encodeQueueSize > 1) { skip++; lastFrame = now; return; }
     lastFrame = now;
     g.fillStyle = '#000';
     g.fillRect(0, 0, cv.width, cv.height);
@@ -2481,12 +2487,15 @@ function createCodecClipper(opts) {
     try { venc.encode(vf, { keyFrame: key }); sent++; } catch (e) {}
     vf.close();
   };
-  const finalize = label => {
+  const finalize = (label, retry = 0) => {
     pending = null;
     if (!alive) return;
-    if (state === 'legacy') return;
+    if (state === 'legacy') { if (legacy) legacy.highlight(label, 200); return; }
     const M = window.Mp4Muxer;
-    if (!M || !vMeta || vq.length < 2) return;
+    if (!M || !vMeta || vq.length < 2) {
+      if (retry < 3) setTimeout(() => finalize(label, retry + 1), 650);
+      return;
+    }
     const endT = vq[vq.length - 1].t;
     const want = endT - CLIP_SECS * 1e6;
     let i = -1;
@@ -2720,12 +2729,18 @@ function useClips() {
 }
 const clipName = c => `ngmi-pandas-${String(c.game || 'clip').toLowerCase()}-${c.secs}s.${c.ext}`;
 const downloadClip = c => {
+  if (!c) return;
+  const fresh = !c.url && c.blob ? URL.createObjectURL(c.blob) : null;
+  const href = c.url || fresh;
+  if (!href) return;
   const a = document.createElement('a');
-  a.href = c.url;
+  a.href = href;
   a.download = clipName(c);
+  a.rel = 'noopener';
+  a.style.display = 'none';
   document.body.appendChild(a);
   a.click();
-  a.remove();
+  setTimeout(() => { a.remove(); if (fresh) URL.revokeObjectURL(fresh); }, 15000);
 };
 // Websites can't write into the Photos app directly. The phone's own share sheet can:
 // iPhone shows "Save Video" (→ Photos), Android shows "Save to device"/Google Photos.
@@ -2792,7 +2807,7 @@ function ClipCard({ c, onDelete, w = '' }) {
   );
 }
 function ClipShelf({ clips }) {
-  if (!CLIP_OK) return null;
+  if (!(CLIP_OK || CODEC_OK)) return null;
   if (!clips.length) {
     return <div className="mt-4 text-sm md:text-base text-slate-300 rounded-xl border border-dashed border-slate-700 px-4 py-3 text-left">🎬 No clip this match. Get a double kill (or tap 🎬) and the last 30–60 s are saved to 🎬 My Clips.</div>;
   }
@@ -2815,7 +2830,7 @@ function ClipGallery({ onClose }) {
           <div className="font-game text-xl text-white">🎬 MY CLIPS</div>
           <button onClick={onClose} className="w-9 h-9 rounded-xl bg-slate-800 text-white font-black cursor-pointer">✕</button>
         </div>
-        {!CLIP_OK ? (
+        {!(CLIP_OK || CODEC_OK) ? (
           <div className="text-sm text-slate-300">This browser can't record clips. Try the latest Chrome, or Safari on iOS 15+.</div>
         ) : !clips.length ? (
           <div className="text-sm text-slate-300 leading-relaxed">No clips yet. Get a <b className="text-white">double kill</b> in Shootout or a <b className="text-white">double K.O.</b> in Beatdown and the last 30–60 seconds are saved here automatically. You can also tap <b className="text-white">🎬</b> during a match (or press <span className="keycap">C</span> in Shootout).</div>
@@ -4339,7 +4354,7 @@ let pzKit = null;
 const PZ_LOOK = {
   // top, sleeve, pants, shoes: vivid FLIPSIDE colours; arm: 'sleeve' | 'fur' | 'white'; leg: 'pants' | 'fur' | 'grey'
   walker: { top: 0xeae5d5, sleeve: 0xeae5d5, pants: 0x263248, shoes: 0x6b3f22, arm: 'sleeve', leg: 'pants', tie: 0xd33a2c, glasses: true, hem: true },
-  runner: { top: 0x2563eb, sleeve: 0x1d4ed8, pants: 0x1e293b, arm: 'sleeve', leg: 'grey', hood: true, lean: 0.48, hem: true },
+  runner: { top: 0x3b4252, sleeve: 0x2e3440, pants: 0x1e2430, arm: 'sleeve', leg: 'fur', hood: true, lean: 0.46, hem: true },
   brute: { top: 0x1e2028, sleeve: 0x1e2028, pants: 0x5c5838, shoes: 0x141518, arm: 'white', leg: 'pants', badge: true, belt: true, boots: true, headS: 0.82, scar: true },
   bloater: { top: 0x55534f, pants: 0x3b6cb5, arm: 'fur', leg: 'pants' },
   bomber: { top: 0xe8e4d8, arm: 'fur', leg: 'fur', bare: true },
@@ -4709,8 +4724,12 @@ function buildPandaZombie(kind) {
       add(K.wound, Z.greyFur, 0.07, 0.9, fz(0.9, -0.005), 0.8, 0.9, 0.3).rotation.x = lean; // rip showing fur
     }
     if (L.hood) {
-      add(Z.box, mat(0x2e3035), 0, 0.92, fz(0.92, 0.005), 0.24, 0.12, 0.03).rotation.x = lean; // kangaroo pocket
-      [-1, 1].forEach(sd => add(Z.cyl, mat(0xb9b6ac), sd * 0.05, 1.22, fz(1.22, 0.02), 0.012, 0.18, 0.012).rotation.x = lean); // drawstrings
+      // tattered zip-up hoodie: dark open zipper strip, kangaroo pocket, uneven cream drawstrings & bunched neck cowl
+      add(Z.box, mat(0x161922), 0, 1.12, fz(1.12, 0.008), 0.045, 0.42, 0.02).rotation.x = lean; // dark zipper track
+      add(Z.box, mat(0x9ca3af), 0, 1.12, fz(1.12, 0.016), 0.012, 0.4, 0.01).rotation.x = lean; // metallic zipper teeth
+      add(Z.box, mat(0x262b36), 0, 0.92, fz(0.92, 0.01), 0.28, 0.13, 0.035).rotation.x = lean; // stitched kangaroo pocket
+      [-1, 1].forEach(sd => add(Z.cyl, mat(0xd6d3c9), sd * 0.055, 1.21, fz(1.21, 0.022), 0.011, 0.16 + (sd > 0 ? 0.04 : 0), 0.011).rotation.set(lean, 0, sd * 0.12)); // drawstrings
+      add(Z.cyl, topM, 0, 1.36, 0.06, 0.48, 0.12, 0.44).rotation.x = 0.25; // folded hood neck collar
     }
     if (L.badge) {
       add(Z.box, mat(0xb8a46a), -0.1 * w, 1.24, fz(1.24, 0.005), 0.07, 0.08, 0.015).rotation.x = lean; // security badge
@@ -4763,7 +4782,7 @@ function buildPandaZombie(kind) {
     H(Z.ear, Z.black, sd * 0.19, 0.19, -0.04, 1, torn ? 0.7 : 1, 0.6);
     if (torn) H(K.wound, gash, sd * 0.2, 0.23, -0.02, 0.4, 0.25, 0.3);
   });
-  const glow = def.scream ? K.pinkEye : def.pyro || def.bomb || def.charge ? K.fireEye : def.shield ? K.cyanEye : def.boss ? K.bossEye : def.leap ? K.jumpM : def.spit || def.armored ? K.spitEye : def.cleave ? K.fireEye : P1.eyeW;
+  const glow = def.scream ? K.pinkEye : def.pyro || def.bomb || def.charge || kind === 'runner' ? K.fireEye : def.shield ? K.cyanEye : def.boss ? K.bossEye : def.leap ? K.jumpM : def.spit || def.armored ? K.spitEye : def.cleave ? K.fireEye : P1.eyeW;
   [-1, 1].forEach(sd => {
     H(Z.patch, Z.black, sd * 0.092, 0.02, 0.19, 1.05, 1.45, 0.55).rotation.z = sd * 0.6; // teardrop patch
     H(Z.brow, Z.black, sd * 0.085, 0.105, 0.215, 1, 1, 1).rotation.z = sd * 0.42; // scowl
@@ -4789,8 +4808,13 @@ function buildPandaZombie(kind) {
     if (rnd() < 0.6) H(Z.box, mat(0xbfd4dc), 0.092, 0.03, 0.264, 0.003, 0.085, 0.003).rotation.z = 0.7; // cracked lens
   }
   if (L.hood) {
-    H(Z.hood, topM, 0, 0.02, -0.09, 1.06, 1.06, 1.06);
-    [-1, 1].forEach(sd => H(Z.ear, Z.black, sd * 0.2, 0.22, -0.06, 0.8, 0.8, 0.5)); // ears poke through the hood
+    // Draped open-front hood cowl sitting behind/around the panda skull so the fierce panda face & ears read 100% clearly!
+    H(Z.hood, topM, 0, 0.04, -0.145, 0.98, 0.94, 0.88);
+    H(Z.box, mat(0x1f2430), 0, 0.24, -0.04, 0.36, 0.055, 0.16).rotation.x = 0.22; // pointed top hood fold
+    [-1, 1].forEach(sd => {
+      H(Z.box, topM, sd * 0.23, -0.04, -0.02, 0.08, 0.34, 0.22).rotation.z = sd * 0.14; // side hood cheek flaps
+      H(Z.ear, Z.black, sd * 0.2, 0.24, -0.02, 1.05, 1.05, 0.65); // full panda ears poking cleanly out the hood!
+    });
   }
   if (L.toque) {
     // tall pleated white chef toque hat with crimson headband
@@ -4799,9 +4823,10 @@ function buildPandaZombie(kind) {
     H(Z.skull, mat(0xf8fafc), 0, 0.46, 0, 1.15, 0.55, 1.15);
   }
   if (L.helmet) {
-    // tactical black riot helmet + bright cyan visor
-    H(Z.hood, mat(0x181b21), 0, 0.07, -0.01, 1.02, 0.92, 1.02);
-    H(Z.box, K.crystalM, 0, 0.04, 0.26, 0.34, 0.12, 0.06);
+    // sleek matte-black SWAT dome helmet with exposed panda ears + glowing cyan visor
+    H(Z.hood, mat(0x181b21), 0, 0.11, -0.02, 0.95, 0.74, 0.95);
+    H(Z.box, K.crystalM, 0, 0.04, 0.255, 0.34, 0.11, 0.055);
+    [-1, 1].forEach(sd => H(Z.ear, Z.black, sd * 0.22, 0.23, -0.03, 0.95, 0.95, 0.6)); // panda ears poke past helmet!
   }
   if (L.headband) {
     // flaming yellow-gold street chef bandana + trailing tail
@@ -4844,8 +4869,8 @@ function buildPandaZombie(kind) {
     const sleeveM = L.arm === 'sleeve' ? mat(L.sleeve) : null;
     if (sleeveM) {
       add(Z.upper, sleeveM, 0, 0, 0.17, 1.25, 1.08, 1.25, g).rotation.x = Math.PI / 2;
-      const long = !!L.hood || !!L.hivis || !!L.toque || !!L.cape;
-      add(long ? Z.fore : Z.foreFur, long ? sleeveM : Z.greyFur, 0, -0.06, 0.52, long ? 1.25 : 1, 1, long ? 1.25 : 1, g).rotation.x = Math.PI / 2 + 0.3;
+      const long = !!L.hivis || !!L.toque || !!L.cape;
+      add(long ? Z.fore : Z.foreFur, long ? sleeveM : L.hood ? Z.black : Z.greyFur, 0, -0.06, 0.52, long ? 1.25 : 1, 1, long ? 1.25 : 1, g).rotation.x = Math.PI / 2 + 0.3;
       if (!long) for (let i = 0; i < 6; i++) { // torn cuff at the elbow: strips lie along the arm, hanging past the cuff
         const a = (i / 6) * Math.PI * 2 + rnd() * 0.4, len = 0.5 + rnd() * 0.6;
         const r = add(Z.rag, sleeveM, Math.cos(a) * 0.088, -0.01 + Math.sin(a) * 0.088, 0.34 + 0.07 * len, 0.75, len, 1, g);
@@ -4862,7 +4887,7 @@ function buildPandaZombie(kind) {
         add(Z.upper, topM, 0, 0.005, 0.07, 1.55, 0.42, 1.55, g).rotation.x = Math.PI / 2; // tight tee sleeve
       }
     }
-    const pawM = L.hood ? Z.greyFur : Z.black;
+    const pawM = Z.black;
     add(Z.paw, pawM, 0, -0.12, 0.72, 1.1 * big, 0.85 * big, 1.25 * big, g);
     for (let c = -1.5; c <= 1.5; c++) add(Z.claw, K.toothM, c * 0.034 * big, -0.15 * big, 0.8 + 0.02 * big, 1, 1.1 * big, 1, g).rotation.x = Math.PI / 2 + 0.7; // long claws
     root.add(g);
@@ -4877,7 +4902,10 @@ function buildPandaZombie(kind) {
     const legM = L.leg === 'grey' ? Z.greyFur : L.leg === 'fur' ? Z.black : pantsM;
     add(furLeg ? Z.thighFur : Z.thigh, legM, 0, -0.17 * k, 0, lw, k, lw, g);
     add(furLeg ? Z.shinFur : Z.shin, legM, 0, -0.48 * k, 0.01, lw * (furLeg ? 1 : 1.12), k, lw * (furLeg ? 1 : 1.12), g);
-    if (L.hood) add(Z.thigh, pantsM, 0, -0.1, 0, 1.18, 0.62, 1.18, g); // shorts
+    if (L.hood) {
+      add(Z.thigh, pantsM, 0, -0.15, 0, 1.2, 0.86, 1.2, g); // knee-length torn athletic shorts over black bear shins
+      for (let i = 0; i < 4; i++) { const a = (i / 4) * Math.PI * 2 + 0.4; add(Z.rag, pantsM, Math.sin(a) * 0.11, -0.32, Math.cos(a) * 0.11, 0.85, 0.55, 1, g).rotation.y = a; }
+    }
     if (kind === 'brute') add(Z.box, pantsM, sd * 0.13, -0.24, 0.0, 0.05, 0.12, 0.13, g); // cargo pocket
     if (!furLeg && !pop) for (let i = 0; i < 4; i++) { // frayed trouser hem
       const a = (i / 4) * Math.PI * 2 + 0.4;
@@ -6609,12 +6637,22 @@ function buildShootoutMap(scene, cinematic, zmap = false, venue = 'town') {
   const floorMat = surf('tiles', 0xc8c0b4, 0.8);
   const lampMat = new THREE.MeshBasicMaterial({ color: 0xfff1c1 });
   lampMat.userData.noFlip = true;
+  const roofAcMat = surf('metal', 0xb9bdc0, 0.6, 0.4), roofVentMat = surf('metal', 0x7d8286, 0.6, 0.5);
+  const roofDarkM = new THREE.MeshStandardMaterial({ color: 0x1d2024, roughness: 0.7 });
+  const shelfMat = new THREE.MeshStandardMaterial({ color: 0xd9dbde, roughness: 0.55, metalness: 0.2 });
+  const BRIS_V = V === 'sunnybank' || V === 'marketsq' || V === 'gardencity' || V === 'brisbane';
+  const brisShopFrameM = (() => { const m = new THREE.MeshStandardMaterial({ color: 0x222730, roughness: 0.55, metalness: 0.35 }); m.userData.noFlip = true; return m; })();
+  const brisShopGlowM = (() => { const m = new THREE.MeshBasicMaterial({ color: 0xffebc2, fog: true }); m.userData.noFlip = true; m.userData.noInk = true; return m; })();
+  const brisShopCoolM = (() => { const m = new THREE.MeshBasicMaterial({ color: 0xcbeeff, fog: true }); m.userData.noFlip = true; m.userData.noInk = true; return m; })();
+  const brisAwnM = (() => { const m = new THREE.MeshStandardMaterial({ color: 0x2a313c, roughness: 0.6, metalness: 0.3 }); m.userData.noFlip = true; return m; })();
+  const brisAwnLedM = (() => { const m = new THREE.MeshBasicMaterial({ color: 0xffe4a0, fog: false }); m.userData.noFlip = true; m.userData.noInk = true; return m; })();
   const walkIn = (x, z, w, d, h, color, roofColor, label, o = {}) => {
     const mat = facadeMat(label, color);
     const inMat = surf('render', 0xd6d0c4);
     const minX = x - w / 2, maxX = x + w / 2, minZ = z - d / 2, maxZ = z + d / 2;
     const doors = (o.doors || []).map(([side, at]) => ({ side, at }));
     const wallH = h - 0.35; // meet underside of roof slab cleanly (zero coplanar Z-fighting)
+    const coolShop = /CHEMIST|PHARMACY|POLICE|CLINIC|PRICELINE|MYER|BUSWAY|STATION|CARPARK/i.test(label);
     // outer walls with door gaps + lintels (miter x± walls by T so corners never Z-fight)
     ['z+', 'z-', 'x+', 'x-'].forEach(sd => {
       const alongX = sd === 'z+' || sd === 'z-';
@@ -6641,15 +6679,25 @@ function buildShootoutMap(scene, cinematic, zmap = false, venue = 'town') {
       });
       place(cur, end, 0, wallH);
       // windows on the outside, away from doors and roof ladders
-      const k = Math.max(1, Math.floor(len / 4.5));
+      const k = Math.max(1, Math.floor(len / (BRIS_V && DET ? 5.2 : 4.5)));
       const [nx, nz] = FACE_N[sd];
+      const frontFace = doors.some(dd => dd.side === sd);
       for (let i = 0; i < k; i++) {
         const along = (i - (k - 1) / 2) * (len / k);
-        if (gaps.some(gp => Math.abs(gp - along) < 2.6)) continue;
+        if (gaps.some(gp => Math.abs(gp - along) < 2.9)) continue;
         if (o.ladder && o.ladder[0] === sd && Math.abs(o.ladder[1] - along) < 2.2) continue;
         const px = alongX ? x + along : nx > 0 ? maxX + 0.03 : minX - 0.03;
         const pz = alongX ? (nz > 0 ? maxZ + 0.03 : minZ - 0.03) : z + along;
-        windowAt(sd, px, 2.2, pz, 1.5, 1.2);
+        if (BRIS_V && DET && frontFace) {
+          // Real Brisbane illuminated commercial shopfront display bay (dark aluminum frame + glowing glass + center mullion)
+          const bw = 2.6, bh = 2.35;
+          const fx = alongX ? px : px + nx * 0.04, fz = alongX ? pz + nz * 0.04 : pz;
+          box(fx, fz, alongX ? bw + 0.24 : 0.14, bh + 0.24, alongX ? 0.14 : bw + 0.24, 0, { mat: brisShopFrameM, y: 0.65, noCollide: true, noDeco: true });
+          box(alongX ? fx : fx + nx * 0.05, alongX ? fz + nz * 0.05 : fz, alongX ? bw : 0.08, bh, alongX ? 0.08 : bw, 0, { mat: coolShop ? brisShopCoolM : brisShopGlowM, y: 0.77, noCollide: true, noDeco: true });
+          box(alongX ? fx : fx + nx * 0.09, alongX ? fz + nz * 0.09 : fz, alongX ? 0.1 : 0.06, bh + 0.04, alongX ? 0.06 : 0.1, 0, { mat: brisShopFrameM, y: 0.75, noCollide: true, noDeco: true });
+        } else {
+          windowAt(sd, px, 2.2, pz, 1.5, 1.2);
+        }
       }
     });
     // roof you can stand on (reach it by ladder)
@@ -6662,21 +6710,20 @@ function buildShootoutMap(scene, cinematic, zmap = false, venue = 'town') {
     {
       let hs = 0; for (let i = 0; i < label.length; i++) hs = (hs * 31 + label.charCodeAt(i)) >>> 0;
       const rnd = () => { hs = (hs * 1664525 + 1013904223) >>> 0; return hs / 4294967296; };
-      const acMat = surf('metal', 0xb9bdc0, 0.6, 0.4), ventMat = surf('metal', 0x7d8286, 0.6, 0.5), darkM = new THREE.MeshStandardMaterial({ color: 0x1d2024, roughness: 0.7 });
       const nAc = 1 + Math.floor(rnd() * 3);
       for (let i = 0; i < nAc; i++) {
         const px = x + (rnd() - 0.5) * (w - 4), pz = z + (rnd() - 0.5) * (d - 4);
-        box(px, pz, 1.5, 0.9, 1.1, 0, { mat: acMat, y: h, noCollide: true, noEdge: true });
-        box(px, pz, 1.2, 0.06, 0.8, 0, { mat: darkM, y: h + 0.9, noCollide: true, noEdge: true }); // fan grille
-        box(px + 0.9, pz, 0.12, 0.5, 0.12, 0, { mat: ventMat, y: h, noCollide: true, noEdge: true });
+        box(px, pz, 1.5, 0.9, 1.1, 0, { mat: roofAcMat, y: h, noCollide: true, noEdge: true });
+        box(px, pz, 1.2, 0.06, 0.8, 0, { mat: roofDarkM, y: h + 0.9, noCollide: true, noEdge: true }); // fan grille
+        box(px + 0.9, pz, 0.12, 0.5, 0.12, 0, { mat: roofVentMat, y: h, noCollide: true, noEdge: true });
       }
       const vx = x + (rnd() - 0.5) * (w - 3), vz = z + (rnd() - 0.5) * (d - 3);
-      box(vx, vz, 0.5, 1.3, 0.5, 0, { mat: ventMat, y: h, noCollide: true, noEdge: true });
-      box(vx, vz, 0.8, 0.12, 0.8, 0, { mat: ventMat, y: h + 1.3, noCollide: true, noEdge: true });
+      box(vx, vz, 0.5, 1.3, 0.5, 0, { mat: roofVentMat, y: h, noCollide: true, noEdge: true });
+      box(vx, vz, 0.8, 0.12, 0.8, 0, { mat: roofVentMat, y: h + 1.3, noCollide: true, noEdge: true });
       const ax = x + (rnd() - 0.5) * (w - 3), az = z + (rnd() - 0.5) * (d - 3);
-      box(ax, az, 0.06, 3.2, 0.06, 0, { mat: darkM, y: h, noCollide: true, noEdge: true });
-      box(ax, az, 1.1, 0.05, 0.05, 0, { mat: darkM, y: h + 2.4, noCollide: true, noEdge: true });
-      box(ax, az, 0.05, 0.05, 0.7, 0, { mat: darkM, y: h + 2.8, noCollide: true, noEdge: true });
+      box(ax, az, 0.06, 3.2, 0.06, 0, { mat: roofDarkM, y: h, noCollide: true, noEdge: true });
+      box(ax, az, 1.1, 0.05, 0.05, 0, { mat: roofDarkM, y: h + 2.4, noCollide: true, noEdge: true });
+      box(ax, az, 0.05, 0.05, 0.7, 0, { mat: roofDarkM, y: h + 2.8, noCollide: true, noEdge: true });
     }
     // inner partitions → rooms
     const sp = o.split;
@@ -6745,6 +6792,17 @@ function buildShootoutMap(scene, cinematic, zmap = false, venue = 'town') {
       });
       [[minX, minZ], [maxX, minZ], [minX, maxZ], [maxX, maxZ]].forEach(([px, pz]) => box(px, pz, 0.5, h, 0.5, 0, { mat: pilasterMat, noCollide: true, noDeco: true }));
       box(x, z, w + 0.3, 0.2, d + 0.3, 0, { mat: trimMat, y: h - 0.34, noCollide: true, noDeco: true });
+      // Brisbane architectural projecting storefront awning along primary entrance face (leaves main plaza colonnades uncluttered)
+      if (BRIS_V && doors.length && label !== 'PLAZA ENTRY' && label !== 'EVENT CINEMAS') {
+        const sd0 = doors[0].side;
+        const alongX0 = sd0 === 'z+' || sd0 === 'z-';
+        const [nx0, nz0] = FACE_N[sd0];
+        const awL = (alongX0 ? w : d) - 0.8;
+        const awX = alongX0 ? x : (nx0 > 0 ? maxX + 0.78 : minX - 0.78);
+        const awZ = alongX0 ? (nz0 > 0 ? maxZ + 0.78 : minZ - 0.78) : z;
+        box(awX, awZ, alongX0 ? awL : 1.55, 0.22, alongX0 ? 1.55 : awL, 0, { mat: brisAwnM, y: LINTEL + 0.08, noCollide: true, noDeco: true });
+        box(awX, awZ, alongX0 ? awL - 0.6 : 0.18, 0.06, alongX0 ? 0.18 : awL - 0.6, 0, { mat: brisAwnLedM, y: LINTEL + 0.02, noCollide: true, noDeco: true });
+      }
     }
     if (o.ladder) {
       const [sd, at] = o.ladder;
@@ -6755,7 +6813,7 @@ function buildShootoutMap(scene, cinematic, zmap = false, venue = 'town') {
     if (o.props === 'shelves') {
       // shelves on the back wall, counters beside the doors (mirrored when the doors face x-)
       const sx = doors.some(dd => dd.side === 'x-') ? -1 : 1;
-      const shelf = new THREE.MeshStandardMaterial({ color: 0xd9dbde, roughness: 0.55, metalness: 0.2 });
+      const shelf = shelfMat;
       [[x - sx * (w / 2 - 2.2), z - 6], [x - sx * (w / 2 - 2.2), z + 6]].forEach(([px, pz]) => box(px, pz, 1, 1.9, 5, 0, { mat: shelf }));
       // dispensary counters sit beside the doors, never in front of them
       box(x + sx * (w / 2 - 3), z - 2.7, 1, 1.1, 3.4, 0x9ca3af);
@@ -7001,16 +7059,30 @@ function buildShootoutMap(scene, cinematic, zmap = false, venue = 'town') {
     vd.zspawns = [[-82, -40], [-82, 40], [82, -40], [82, 40], [-40, -82], [40, -82], [-40, 82], [40, 82], [-82, -82], [82, 82], [82, -82], [-82, 82], [-56, -56], [60, -60], [-60, 60], [56, 56], [-84, -20], [20, 84]];
   };
 
-  // ======== REAL-PHOTO BRISBANE ARCHITECTURAL HELPERS (preserve true Brisbane colours via noFlip) ========
+  // ======== REAL-PHOTO BRISBANE ARCHITECTURAL HELPERS (preserve true Brisbane colours via noFlip; cached for high FPS) ========
+  const _brisM = new Map(), _glowM = new Map(), _twM = new Map();
   const brisM = (col, rough = 0.82, metal = 0.06, op = 1) => {
-    const m = new THREE.MeshStandardMaterial({ color: col, roughness: rough, metalness: metal, transparent: op < 1, opacity: op });
-    m.userData.noFlip = true;
+    const rq = Math.round(rough * 3) / 3, mq = Math.round(metal * 2) / 2, oq = op >= 0.95 ? 1 : op >= 0.65 ? 0.8 : 0.5;
+    const k = `${col}_${rq}_${mq}_${oq}`;
+    let m = _brisM.get(k);
+    if (!m) {
+      m = new THREE.MeshStandardMaterial({ color: col, roughness: rq, metalness: mq, transparent: oq < 1, opacity: oq });
+      m.userData.noFlip = true;
+      _brisM.set(k, m);
+    }
     return m;
   };
   const glowM = (col, op = 1, dbl = false) => {
-    const m = new THREE.MeshBasicMaterial({ color: col, fog: false, transparent: op < 1, opacity: op, side: dbl ? THREE.DoubleSide : THREE.FrontSide });
-    m.userData.noFlip = true;
-    m.userData.noInk = true;
+    // quantize glow opacity to {1, 0.85, 0.5} so bakeMap merges all Brisbane windows/LEDs into minimal draw calls
+    const oq = op >= 0.9 ? 1 : op >= 0.65 ? 0.85 : 0.5;
+    const k = `${col}_${oq}_${dbl ? 1 : 0}`;
+    let m = _glowM.get(k);
+    if (!m) {
+      m = new THREE.MeshBasicMaterial({ color: col, fog: false, transparent: oq < 1, opacity: oq, side: dbl ? THREE.DoubleSide : THREE.FrontSide });
+      m.userData.noFlip = true;
+      m.userData.noInk = true;
+      _glowM.set(k, m);
+    }
     return m;
   };
   const neonPlane = (key, drawFn, w, h, x, y, z, ry = 0, cw = 512, ch = 128, noFog = true, polyOff = false) => {
@@ -7045,52 +7117,81 @@ function buildShootoutMap(scene, cinematic, zmap = false, venue = 'town') {
     },
     w, h, x, y, z, ry, 1024, Math.max(128, Math.round(1024 * h / w))
   );
-  // Real Brisbane Bangalow / Royal palm tree (slender ringed trunk + radiating drooping fronds)
-  const palmTrunkM = brisM(0x8c8275, 0.92), palmCrownM = brisM(0x3f6e34, 0.85), palmFrondM = brisM(0x2f6b36, 0.85);
-  palmFrondM.side = THREE.DoubleSide;
+  // Real Brisbane Bangalow / Royal palm tree (shared geometries so bakeMap merges cleanly & load stays instant)
+  const palmTrunkM = brisM(0x8c8275, 0.92), palmCrownM = brisM(0x3f6e34, 0.85), palmFrondM = new THREE.MeshStandardMaterial({ color: 0x2f6b36, roughness: 0.85, metalness: 0.05, side: THREE.DoubleSide });
+  palmFrondM.userData.noFlip = true;
+  const palmCrownGeo = new THREE.CylinderGeometry(0.24, 0.25, 1.0, 6);
+  const palmFrondGeo = new THREE.BoxGeometry(0.55, 0.08, 2.6);
+  palmCrownGeo.userData.shared = true; palmFrondGeo.userData.shared = true;
   const palmTree = (x, z, h = 7.6, solid = true) => {
     const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.34, h, 7), palmTrunkM);
     tr.position.set(x, h / 2, z);
     scene.add(tr);
     if (solid) colliders.push({ minX: x - 0.38, maxX: x + 0.38, minZ: z - 0.38, maxZ: z + 0.38, bottom: 0, top: h });
-    const cs = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.25, 1.0, 6), palmCrownM);
+    const cs = new THREE.Mesh(palmCrownGeo, palmCrownM);
     cs.position.set(x, h + 0.4, z);
     cs.raycast = noRay;
     scene.add(cs);
-    const frondGeo = new THREE.BoxGeometry(0.55, 0.08, 2.6);
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * Math.PI * 2 + (i % 2) * 0.2;
       const tier = i % 2 ? 0.35 : 0.72;
-      const fr = new THREE.Mesh(frondGeo, palmFrondM);
+      const fr = new THREE.Mesh(palmFrondGeo, palmFrondM);
       fr.position.set(x + Math.sin(a) * 1.15, h + 0.85 - (tier - 0.35) * 0.4, z + Math.cos(a) * 1.15);
       fr.rotation.set(tier, a, 0, 'YXZ');
       fr.raycast = noRay;
       scene.add(fr);
     }
   };
-  // Illuminated Brisbane CBD skyscraper with procedural lit window grid + crown (fog:false so distant skyline glows at night!)
-  const towerTex = (key, bodyHex, w1, w2) => cachedTex(`tw2_${key}`, () => {
+  // Signature blooming Brisbane Jacaranda tree (layered purple-violet canopy, overhead noCollide, slim trunk collider)
+  const jacTrunkM = brisM(0x4c3f34, 0.9), jacBloom1 = brisM(0x7c3aed, 0.8), jacBloom2 = brisM(0xa78bfa, 0.78), jacBloom3 = brisM(0xc4b5fd, 0.75);
+  const jacarandaTree = (x, z, h = 5.4, solid = true) => {
+    const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.36, h, 7), jacTrunkM);
+    tr.position.set(x, h / 2, z);
+    scene.add(tr);
+    if (solid) colliders.push({ minX: x - 0.4, maxX: x + 0.4, minZ: z - 0.4, maxZ: z + 0.4, bottom: 0, top: h });
+    [
+      [0, h + 1.0, 0, 2.3, jacBloom1], [-1.5, h + 0.4, 0.9, 1.75, jacBloom2], [1.5, h + 0.5, -0.8, 1.85, jacBloom1],
+      [0.6, h + 1.6, 1.2, 1.55, jacBloom3], [-1.0, h + 1.3, -1.2, 1.65, jacBloom2], [0.2, h + 2.1, -0.1, 1.45, jacBloom3]
+    ].forEach(([ox, oy, oz, r, m]) => {
+      const b = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 0), m);
+      b.position.set(x + ox, oy, z + oz);
+      b.scale.set(1.15, 0.72, 1.15);
+      b.raycast = noRay;
+      scene.add(b);
+    });
+  };
+  // Illuminated Brisbane CBD skyscraper — collapsed to 3 shared skyline themes so all 12 towers batch into 3 draw calls!
+  const towerTex = (theme, bodyHex, w1, w2) => cachedTex(`tw3_${theme}`, () => {
     const c = document.createElement('canvas'); c.width = 256; c.height = 512;
     const g = c.getContext('2d');
     g.fillStyle = bodyHex; g.fillRect(0, 0, 256, 512);
-    g.strokeStyle = 'rgba(148,163,184,0.22)'; g.lineWidth = 4; g.strokeRect(2, 2, 252, 508);
-    let s = 0; for (let i = 0; i < key.length; i++) s = (s * 31 + key.charCodeAt(i)) | 0;
+    g.strokeStyle = 'rgba(148,163,184,0.24)'; g.lineWidth = 4; g.strokeRect(2, 2, 252, 508);
+    let s = 0; for (let i = 0; i < theme.length; i++) s = (s * 31 + theme.charCodeAt(i)) | 0;
     const nr = () => { s = (s * 1664525 + 1013904223) | 0; return ((s >>> 0) % 1000) / 1000; };
     for (let ry = 12; ry < 496; ry += 14) {
-      const band = nr() < 0.28;
+      const band = nr() < 0.3;
       for (let rx = 10; rx < 246; rx += 16) {
         const v = nr();
-        g.fillStyle = band || v < 0.42 ? (v < 0.22 ? w1 : w2) : 'rgba(148,163,184,0.14)';
+        g.fillStyle = band || v < 0.44 ? (v < 0.24 ? w1 : w2) : 'rgba(148,163,184,0.14)';
         g.fillRect(rx, ry, 11, 8);
       }
     }
     return srgbTex(new THREE.CanvasTexture(c));
   });
+  const towerMat = (theme, bodyHex, w1, w2) => {
+    let m = _twM.get(theme);
+    if (!m) {
+      m = new THREE.MeshBasicMaterial({ map: towerTex(theme, bodyHex, w1, w2), fog: false });
+      m.userData.noFlip = true;
+      m.userData.noInk = true;
+      _twM.set(theme, m);
+    }
+    return m;
+  };
   const litTower = (x, z, w, h, d, bodyHex, w1, w2, crownHex, style = 'box') => {
-    const tex = towerTex(`${bodyHex}_${w1}_${w2}_${style}`, bodyHex, w1, w2);
-    const mat = new THREE.MeshBasicMaterial({ map: tex, fog: false });
-    mat.userData.noFlip = true;
-    mat.userData.noInk = true;
+    const theme = style === 'cyl' ? 'cyan' : style === 'slant' ? 'gold' : (Math.abs(Math.round(x + z)) % 2 ? 'mix' : 'gold');
+    const pal = theme === 'cyan' ? ['#0f213d', '#bae6fd', '#fde68a'] : theme === 'gold' ? ['#17223a', '#fef08a', '#7dd3fc'] : ['#1b2438', '#fde68a', '#93c5fd'];
+    const mat = towerMat(theme, pal[0], pal[1], pal[2]);
     if (style === 'cyl') {
       const m = new THREE.Mesh(new THREE.CylinderGeometry(w / 2, w / 2, h, 14), mat);
       m.position.set(x, h / 2, z); m.raycast = noRay; scene.add(m);
@@ -7790,6 +7891,80 @@ function buildShootoutMap(scene, cinematic, zmap = false, venue = 'town') {
       [-42, 42, 16, 14, 11, 0x37b9a8, 0x14675d, 'WINTERGARDEN', 'z-', '#0f172a', '#5eead4', { doors: [['z-', 0], ['x+', -2]], ladder: ['x-', 0], props: 'desks' }],
       [42, 42, 16, 14, 10, 0x4ade80, 0x166534, 'CBD CHEMIST ➕', 'z-', '#14532d', '#ffffff', { doors: [['z-', -3], ['x-', 2]], ladder: ['x+', 0] }]
     ].forEach(place);
+    if (DET) {
+      // Phase 1 real-life Brisbane CBD architectural detail (flush upper facade relief + Grand Arbour + Jacarandas; roofs stay 100% open!)
+      const warmWinM = glowM(zmap ? 0xfde68a : 0xfff3c4, 0.85), coolWinM = glowM(zmap ? 0x7dd3fc : 0xbae6fd, 0.85), goldFinM = brisM(0xd4af37, 0.35, 0.6);
+      const stoneTrimM = brisM(0xe6d2ab, 0.78), bronzeM = brisM(0x473828, 0.5, 0.45);
+      // 1) TREASURY CASINO (x:-14..14, z=38, h=12): Edwardian Baroque sandstone arched colonnades + twin verdigris copper corner domes!
+      box(0, 37.82, 28.4, 0.55, 0.5, 0, { mat: stoneTrimM, y: 11.75, noCollide: true, noDeco: true }); // heavy dentil cornice
+      box(0, 37.75, 27.6, 0.16, 0.25, 0, { mat: glowM(0xfde68a), y: 11.55, noCollide: true, noDeco: true }); // heritage cornice uplight
+      [5.3, 8.7].forEach((wy, tier) => {
+        const wh = tier === 0 ? 2.6 : 2.15;
+        box(0, 37.86, 27.2, 0.28, 0.36, 0, { mat: stoneTrimM, y: wy - 0.28, noCollide: true, noDeco: true }); // sandstone stringcourse
+        for (let i = -3; i <= 3; i++) {
+          const bx = i * 3.55;
+          box(bx, 37.86, 1.85, wh, 0.16, 0, { mat: warmWinM, y: wy, noCollide: true, noDeco: true });
+          box(bx, 37.8, 1.98, 0.24, 0.22, 0, { mat: stoneTrimM, y: wy + wh, noCollide: true, noDeco: true }); // arch keystone lintel
+          box(bx, 37.76, 2.0, 0.52, 0.16, 0, { mat: bronzeM, y: wy - 0.05, noCollide: true, noDeco: true }); // loggia balustrade
+          box(bx + 1.78, 37.8, 0.42, wh + 0.55, 0.36, 0, { mat: stoneTrimM, y: wy - 0.12, noCollide: true, noDeco: true }); // paired pilaster
+        }
+      });
+      [-11.6, 11.6].forEach(dx => {
+        const drum = new THREE.Mesh(new THREE.CylinderGeometry(1.75, 1.95, 1.5, 8), stoneM);
+        drum.position.set(dx, 12.75, 39.5); drum.raycast = noRay; scene.add(drum);
+        const dome = new THREE.Mesh(new THREE.SphereGeometry(1.85, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.55), copperM);
+        dome.position.set(dx, 13.45, 39.5); dome.raycast = noRay; scene.add(dome);
+        box(dx, 39.5, 0.26, 0.9, 0.26, 0, { mat: goldFinM, y: 15.1, noCollide: true, noDeco: true }); // copper finial
+      });
+      // 2) QUEENSPLAZA (x=-37, z:-6..18, h=13): luxury limestone & glass curtain-wall bays + brushed gold vertical fins
+      [5.9, 9.3].forEach(wy => {
+        for (let iz = -3; iz <= 15; iz += 4.5) {
+          box(-36.86, iz, 0.16, 2.65, 3.4, 0, { mat: coolWinM, y: wy, noCollide: true, noDeco: true });
+          box(-36.76, iz - 2.05, 0.28, 3.05, 0.22, 0, { mat: goldFinM, y: wy - 0.15, noCollide: true, noDeco: true }); // vertical gold fin
+          box(-36.78, iz, 0.22, 0.22, 3.9, 0, { mat: darkChar, y: wy + 1.32, noCollide: true, noDeco: true }); // mullion bar
+        }
+      });
+      box(-36.76, 6, 0.4, 0.38, 24.4, 0, { mat: goldFinM, y: 12.6, noCollide: true, noDeco: true }); // crown gold fascia
+      glowBanner('br_dj', 'DAVID JONES · QUEENSPLAZA', '#111827', '#fde68a', '#f59e0b', 11.5, 1.05, -36.68, 5.15, 6, Math.PI / 2);
+      // 3) MYER CENTRE (x=37, z:1..23, h=13): dark charcoal ribbed curtain-wall + glowing central glass atrium notch!
+      box(36.84, 12, 0.28, 8.6, 5.2, 0, { mat: coolWinM, y: 4.9, noCollide: true, noDeco: true }); // tall central glass atrium
+      box(36.72, 12, 0.32, 0.3, 5.6, 0, { mat: glowM(0xfacc15), y: 13.35, noCollide: true, noDeco: true }); // atrium header neon
+      [5.4, 9.1].forEach(wy => {
+        [3.6, 7.2, 16.8, 20.4].forEach(iz => {
+          box(36.86, iz, 0.16, 2.75, 2.9, 0, { mat: warmWinM, y: wy, noCollide: true, noDeco: true });
+          box(36.78, iz, 0.24, 0.16, 3.2, 0, { mat: silverM, y: wy + 1.35, noCollide: true, noDeco: true }); // sun-louvre
+        });
+      });
+      // 4) EAGLE ST PIER (x=-34, z:-39..-25, h=14): twin upper riverfront dining glass terraces + white pergola brow
+      [5.4, 9.4].forEach(wy => {
+        for (let iz = -36.5; iz <= -27.5; iz += 4.5) {
+          box(-33.86, iz, 0.16, 2.9, 3.5, 0, { mat: glowM(0x2dd4bf, 0.85), y: wy, noCollide: true, noDeco: true });
+          box(-33.76, iz, 0.22, 0.2, 3.8, 0, { mat: whiteM, y: wy - 0.12, noCollide: true, noDeco: true });
+        }
+      });
+      box(-33.1, -32, 1.9, 0.24, 14.4, 0, { mat: whiteM, y: 13.65, noCollide: true, noDeco: true }); // waterfront cantilevered roof brow
+      // 5) SOUTH BANK GRAND ARBOUR: curving silver steel hoops draped in vibrant magenta bougainvillea flanking BRISBANE sign!
+      const boug1 = brisM(0xd946ef, 0.78), boug2 = brisM(0xf43f5e, 0.78), arbZ = Q + 7.2;
+      const arbGeo = new THREE.TorusGeometry(3.2, 0.22, 6, 16, Math.PI);
+      arbGeo.userData.shared = true;
+      [-23, -19.5, -16, 16, 19.5, 23].forEach((ax, idx) => {
+        const hoop = new THREE.Mesh(arbGeo, silverM);
+        hoop.position.set(ax, 1.15, arbZ); hoop.rotation.y = Math.PI / 2; hoop.raycast = noRay; scene.add(hoop);
+        box(ax, arbZ - 3.2, 0.28, 1.25, 0.28, 0, { mat: silverM, y: 0, noCollide: true, noDeco: true });
+        box(ax, arbZ + 3.2, 0.28, 1.25, 0.28, 0, { mat: silverM, y: 0, noCollide: true, noDeco: true });
+        const bCl = new THREE.Mesh(new THREE.DodecahedronGeometry(0.92, 0), idx % 2 ? boug1 : boug2);
+        bCl.position.set(ax, 4.35, arbZ + (idx % 2 ? 0.55 : -0.55));
+        bCl.scale.set(1.3, 0.72, 1.6); bCl.raycast = noRay; scene.add(bCl);
+      });
+      // 6) Signature blooming Brisbane Jacaranda trees + warm South Bank riverfront bollard lights
+      jacarandaTree(29, -37, 5.2);
+      jacarandaTree(-29, Q + 10, 5.0);
+      for (let bx = -48; bx <= 48; bx += 12) {
+        if (Math.abs(bx) < 14) continue; // keep BRISBANE sign sightline crisp
+        box(bx, Q + 1.4, 0.24, 1.05, 0.24, 0, { mat: darkChar, y: 0, noCollide: true, noDeco: true });
+        box(bx, Q + 1.4, 0.26, 0.28, 0.26, 0, { mat: glowM(0xfde68a), y: 0.92, noCollide: true, noDeco: true });
+      }
+    }
     if (zmap) {
       [
         [-74, -22, 14, 22, 6, 0x38bdf8, 0x0369a1, 'SOUTH BANK FERRY', 'x+', '#0f172a', '#bae6fd', { doors: [['x+', -6], ['x+', 6]], split: { axis: 'z', at: [0], door: true }, ladder: ['x-', 0] }],
@@ -8583,7 +8758,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     const W = () => el.clientWidth || window.innerWidth;
     const H = () => el.clientHeight || window.innerHeight;
     const renderer = styleRenderer(new THREE.WebGLRenderer({ antialias: !cinematic, powerPreference: 'high-performance' }));
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, IS_TOUCH ? 1.7 : 2)); // adaptive resolution (perf) drops it again if the phone struggles
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, IS_TOUCH ? 1.7 : 1.5)); // desktop 1.5x cap cuts Retina fill-rate 44% while staying sharp; adaptive perf handles the rest
     renderer.setSize(W(), H());
     renderer.shadowMap.enabled = cinematic && !FLIP_ART;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -12363,47 +12538,103 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       const avgB = (P.burst[0] + P.burst[1]) / 2;
       return ((per * avgB) / (avgB * P.cd + (avgB > 1 ? 0.15 : 0))) * (P.near ? 0.55 : 1); // shotguns/flamer only work up close; the squad fights at range
     };
+    // 2026-12-11 laptop squad roles: Bot 0 = GUARD (stays glued to you for extra protection); Bots 1-2 = SCOUT (2 scavengers
+    // hunting better weapons/launchers AND proactively stocking medkits/health/armor to heal & arm you)
+    const botRole = b => {
+      if (!DESK) return null;
+      const bots = fighters.filter(f => f.isBot && !f.dead);
+      return bots.indexOf(b) === 0 ? 'guard' : 'scout';
+    };
     const deskShop = b => {
+      if (b.gunGoal && b.gunGoal.claim === b) b.gunGoal.claim = null;
       b.gunGoal = null;
       if (b.downed || b.mate || b.medRole || b.hp <= 35) return;
       const L = b.leader;
-      const onRoof = L && L.pos.y > 1.5;
-      const er = world.errand;
-      if (onRoof && er && er !== b && !er.dead && !er.downed && er.gunGoal && fighters.includes(er)) return; // one errand at a time
-      if (b.nearD < 10 && zd.phase === 'wave') return; // not with a zombie in its face
+      const sRole = botRole(b);
+      const isGuard = sRole === 'guard';
+      if (b.nearD < (isGuard ? 10 : 6.5) && zd.phase === 'wave') return; // not with a zombie in its face
       const bots = fighters.filter(f => f.isBot && !f.dead);
-      const role = bots.indexOf(b) < 2 ? 'boom' : 'sniper';
       const have = botGunKey(b);
       const haveBoom = !!BOOM[have] && !b.golden;
       const boomBots = bots.filter(o => o !== b && BOOM[o.wkey] && !o.golden).length;
       const humans = fighters.filter(f => !f.isBot && !f.dead);
       const nowT = performance.now();
+      const maxD = isGuard ? 10 : 85, maxLD = isGuard ? 10 : 75;
       let pick = null, best = -1e9, pickForMe = false;
       for (const sp of pickups) {
         if (sp.t > 0 || !SHOOT_WEAPONS[sp.kind] || isMelee(sp.kind) || (sp.botBan || 0) > nowT) continue;
         if (sp.claim && sp.claim !== b && !sp.claim.dead && fighters.includes(sp.claim)) continue;
         if (sp.y > 1.5 && Math.abs(sp.y - b.pos.y) > 1.5) continue; // roof guns only for bots on that level
         const d = Math.hypot(sp.x - b.pos.x, sp.z - b.pos.z);
-        if (d > 75 || (L && Math.hypot(sp.x - L.pos.x, sp.z - L.pos.z) > 65)) continue;
+        if (d > maxD || (L && Math.hypot(sp.x - L.pos.x, sp.z - L.pos.z) > maxLD)) continue;
         let val, forMe = false;
         if (BOOM[sp.kind]) {
-          if (role === 'boom' && !haveBoom && boomBots < 2) val = 80 + (sp.kind === 'mgl' ? 12 : 0);
-          else if (!me.dead && humans.includes(me) && !meHas(sp.kind)) { val = 60; forMe = true; }
+          if (!isGuard && !haveBoom && boomBots < 2) val = 82 + (sp.kind === 'mgl' ? 12 : 0);
+          else if (!me.dead && humans.includes(me) && !meHas(sp.kind)) { val = isGuard ? 55 : 64; forMe = true; }
           else continue;
-        } else if (!haveBoom && !b.golden && BOT_GUN[sp.kind] && botDps(sp.kind) > botDps(have) * 1.12) val = 25 + (botDps(sp.kind) - botDps(have)) / 8; // a clearly harder-hitting gun
+        } else if (!haveBoom && !b.golden && BOT_GUN[sp.kind] && botDps(sp.kind) > botDps(have) * 1.12) val = 28 + (botDps(sp.kind) - botDps(have)) / 8; // a clearly harder-hitting gun
         else continue;
         if (forMe) { if (Math.abs(sp.y - me.pos.y) < 1.5 && Math.hypot(me.pos.x - sp.x, me.pos.z - sp.z) < d) continue; } // you're closer: grab it yourself
         else if (humans.some(h => Math.hypot(h.pos.x - sp.x, h.pos.z - sp.z) < d)) continue; // a human is closer: it's theirs
-        val -= d * 0.6;
+        val -= d * 0.55;
         if (val > best) { best = val; pick = sp; pickForMe = forMe; }
+      }
+      // scouts also claim unclaimed golden AK airdrops after you've had 8 s of first dibs
+      if (!isGuard && !b.golden) {
+        for (const dp of drops) {
+          if (!dp.landed || nowT - (dp.landedAt || nowT) < 8000) continue;
+          if (dp.claim && dp.claim !== b && !dp.claim.dead && !dp.claim.golden && fighters.includes(dp.claim)) continue;
+          const d = Math.hypot(dp.x - b.pos.x, dp.z - b.pos.z);
+          if (d < 75 && 95 - d * 0.55 > best) { best = 95 - d * 0.55; pick = { x: dp.x, y: 0, z: dp.z, drop: dp }; pickForMe = false; }
+        }
       }
       if (!pick) return;
       if (b.gunPick !== pick) { b.gunPick = pick; b.gunSince = nowT; }
-      if (nowT - b.gunSince > 25000) { pick.botBan = nowT + 30000; pick.claim = null; b.gunPick = null; return; } // can't get there: leave it
-      pick.claim = b;
+      if (nowT - b.gunSince > 25000) { if (!pick.drop) pick.botBan = nowT + 30000; if (pick.claim === b) pick.claim = null; b.gunPick = null; return; } // can't get there: leave it
+      if (pick.drop) pick.drop.claim = b; else pick.claim = b;
       b.gunGoal = pick;
       b.gunForMe = pickForMe;
-      if (onRoof) world.errand = b;
+    };
+    // 2026-12-11 laptop scouts proactively stock up on medkits (up to 2) & health burgers so the squad stays ready to heal you
+    const deskKitShop = b => {
+      const nowT = performance.now();
+      if (b.kitGoal && (b.kitGoal.t > 0 || (b.kitGoal.claim && b.kitGoal.claim !== b) || (b.kitGoal.botBan || 0) > nowT || (b.kitGoal.kind === 'medkit' && (b.medkits || 0) >= 2) || (b.kitGoal.kind === 'burger' && b.hp >= 90))) {
+        if (b.kitGoal.claim === b) b.kitGoal.claim = null;
+        b.kitGoal = null;
+      }
+      if (b.downed || b.mate || b.medRole || b.hp <= 25) {
+        if (b.kitGoal) { if (b.kitGoal.claim === b) b.kitGoal.claim = null; b.kitGoal = null; }
+        return;
+      }
+      const isGuard = botRole(b) === 'guard';
+      if (b.nearD < (isGuard ? 10 : 6.5) && zd.phase === 'wave') return;
+      const wantKit = (b.medkits || 0) < 2;
+      const wantFood = b.hp < 80;
+      if (!wantKit && !wantFood) return;
+      const L = b.leader;
+      const maxD = isGuard ? 10 : 80, maxLD = isGuard ? 10 : 75;
+      const humans = fighters.filter(f => !f.isBot && !f.dead);
+      let pick = null, best = -1e9;
+      for (const sp of pickups) {
+        if (sp.t > 0 || (sp.botBan || 0) > nowT) continue;
+        if (sp.kind !== 'medkit' && sp.kind !== 'burger') continue;
+        if (sp.kind === 'medkit' && !wantKit) continue;
+        if (sp.kind === 'burger' && !wantFood) continue;
+        if (sp.claim && sp.claim !== b && !sp.claim.dead && fighters.includes(sp.claim)) continue;
+        if (sp.y > 1.5 && Math.abs(sp.y - b.pos.y) > 1.5) continue;
+        const d = Math.hypot(sp.x - b.pos.x, sp.z - b.pos.z);
+        if (d > maxD || (L && Math.hypot(sp.x - L.pos.x, sp.z - L.pos.z) > maxLD)) continue;
+        if (sp.kind === 'medkit' && humans.some(h => (h.medkits || 0) < 2 && Math.hypot(h.pos.x - sp.x, h.pos.z - sp.z) < d)) continue;
+        if (sp.kind === 'burger' && humans.some(h => h.hp < 90 && Math.hypot(h.pos.x - sp.x, h.pos.z - sp.z) < d)) continue;
+        const val = (sp.kind === 'medkit' ? (b.medkits ? 52 : 76) : 44) - d * 0.65;
+        if (val > best) { best = val; pick = sp; }
+      }
+      if (!pick) return;
+      if (b.kitPick !== pick) { b.kitPick = pick; b.kitSince = nowT; }
+      if (nowT - b.kitSince > 25000) { pick.botBan = nowT + 30000; if (pick.claim === b) pick.claim = null; b.kitPick = null; b.kitGoal = null; return; }
+      if (b.kitGoal && b.kitGoal !== pick && b.kitGoal.claim === b) b.kitGoal.claim = null;
+      pick.claim = b;
+      b.kitGoal = pick;
     };
     // a launcher thrown up to you: the gun model arcs from the bot to you, then it's yours
     const tosses = [];
@@ -12446,7 +12677,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       medPlan = null;
       if (!zombie) return null;
       const alive = fighters.filter(f => !f.dead);
-      const hurt = alive.filter(f => !f.downed && f.hp < (DESK && !f.isBot ? 70 : 40)).sort((p, q) => p.hp - q.hp)[0]; // laptop: they look after you from 70 HP
+      const hurt = alive.filter(f => !f.downed && f.hp < (DESK && !f.isBot ? 75 : 40)).sort((p, q) => p.hp - q.hp)[0]; // laptop: look after you from 75 HP
       if (!hurt) return null;
       if (hurt.isBot && (hurt.medkits || 0) > 0) return null; // it patches itself up
       if (hurt.isMe && (me.medkits || 0) > 0) return null;
@@ -12457,17 +12688,20 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         return medPlan;
       }
       const crew = alive.filter(f => f.isBot && !f.downed && f !== hurt);
+      const scouts = DESK ? crew.filter(f => botRole(f) === 'scout') : [];
+      const fetchCrew = scouts.length ? scouts : crew; // laptop: send a SCOUT so GUARD stays glued to you!
       const spots = pickups.filter(p => p.kind === 'medkit' && p.t <= 0 && (p.y < 1.5 || (DESK && Math.abs(p.y - hurt.pos.y) < 1.5)));
-      if (!crew.length || !spots.length) return null;
+      if (!fetchCrew.length || !spots.length) return null;
       let best = null;
       for (const sp of spots) {
-        for (const f of crew) {
+        for (const f of fetchCrew) {
           const d = Math.hypot(sp.x - f.pos.x, sp.z - f.pos.z);
           if (!best || d < best.d) best = { sp, f, d };
         }
       }
       if (!best || best.d > 95) return null;
-      const escort = crew.filter(f => f !== best.f).sort((p, q) => dist(p, best.f) - dist(q, best.f))[0] || null;
+      const escPool = scouts.length ? scouts.filter(f => f !== best.f) : crew.filter(f => f !== best.f);
+      const escort = escPool.sort((p, q) => dist(p, best.f) - dist(q, best.f))[0] || null;
       medPlan = { kind: 'fetch', medic: best.f, escort, spot: best.sp, hurt };
       return medPlan;
     };
@@ -12498,6 +12732,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         }
         return;
       }
+      b.sRole = DESK ? botRole(b) : null;
       if (b.danceT > 0) {
         b.danceT -= dt;
         b.dancing = b.danceT > 0;
@@ -12546,6 +12781,8 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         if (b.mate && b.mate !== b.lastMate) callout(b, 'revive');
         b.lastMate = b.mate;
         // medkit run: someone is hurt, nobody holds a kit -> a pair (medic + escort) fetches one and brings it back
+        b.sRole = DESK ? botRole(b) : null;
+        const isGuard = b.sRole === 'guard';
         const mp = b.downed ? null : planMedRun();
         const wasRole = b.medRole;
         b.medRole = null;
@@ -12613,6 +12850,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
             // keep the human safe: the closer it is to you (and the lower your HP), the higher it goes on our list
             const dh = Math.hypot(zz.pos.x - HL.pos.x, zz.pos.z - HL.pos.z);
             if (dh < 10) sc += (10 - dh) * 2.2 * (HL.hp < 50 || HL.downed ? 1.6 : 1);
+            if (isGuard && dh < 12) sc += (12 - dh) * 2.2; // bodyguard prioritises threats closing on you!
           }
           if (zz.def.leap) sc += 12; // shoot jumpers before they land on us
           if (zz === myMark) sc += 22; // your target is our target
@@ -12652,7 +12890,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         // patch up a hurt teammate (or yourself)
         if (!frozen && !b.downed && (b.medkits || 0) > 0 && b.medCd <= 0) {
           // the most hurt (downed first) teammate in reach or throwing range
-          const hurt = fighters.filter(f => f !== b && !f.dead && (f.downed || f.hp < (DESK && !f.isBot ? 70 : 50)) && Math.hypot(f.pos.x - b.pos.x, f.pos.z - b.pos.z) < (DESK ? 30 : 16) && hasLOS(eye, chestOf(f))).sort((p, q) => (p.hp - (p.downed ? 1000 : 0)) - (q.hp - (q.downed ? 1000 : 0)))[0];
+          const hurt = fighters.filter(f => f !== b && !f.dead && (f.downed || f.hp < (DESK && !f.isBot ? 75 : 50)) && Math.hypot(f.pos.x - b.pos.x, f.pos.z - b.pos.z) < (DESK ? 34 : 16) && hasLOS(eye, chestOf(f))).sort((p, q) => (p.hp - (p.downed ? 1000 : 0)) - (q.hp - (q.downed ? 1000 : 0)))[0];
           if (hurt) {
             const hd = Math.hypot(hurt.pos.x - b.pos.x, hurt.pos.z - b.pos.z);
             if (hd <= 2.4) giveHeal(hurt, 50, b);
@@ -12682,9 +12920,24 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           }
         }
         if (b.hp < 35 && !b.downed) callout(b, 'hurt');
-        // ---- gun shopping: grab a better gun lying nearby (never one a human is closer to), or an unclaimed golden AK airdrop ----
-        b.gunGoal = null;
-        if (DESK) { if (!frozen) deskShop(b); }
+        // ---- gun & medkit shopping: laptop uses 1 GUARD (tight by you) + 2 SCOUTS (actively forage weapons + medkits/health) ----
+        if (b.gunGoal && !DESK) b.gunGoal = null;
+        if (DESK) {
+          if (!frozen) {
+            // scouts holding 0 medkits prioritise stocking a medkit when you're hurt or they already carry a solid gun; else better gun first, then medkits
+            const kitFirst = !isGuard && (b.medkits || 0) === 0 && ((HL && HL.hp < 85) || botDps(botGunKey(b)) >= botDps('ak') * 0.95);
+            if (kitFirst) {
+              if (b.gunGoal && b.gunGoal.claim === b) b.gunGoal.claim = null;
+              b.gunGoal = null;
+              deskKitShop(b);
+              if (!b.kitGoal) deskShop(b);
+            } else {
+              deskShop(b);
+              if (!b.gunGoal) deskKitShop(b);
+              else if (b.kitGoal) { if (b.kitGoal.claim === b) b.kitGoal.claim = null; b.kitGoal = null; }
+            }
+          }
+        }
         else if (!frozen && !b.downed && !b.mate && !b.medRole && b.hp > 40 && (b.nearD > 12 || zd.phase !== 'wave')) {
           const myRank = weaponRank(botGunKey(b));
           const humans = fighters.filter(f => !f.isBot && !f.dead);
@@ -12717,14 +12970,15 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
             b.gunGoal = pick;
           }
         }
-        // armour run (2026-12-01): low armour and a quiet moment -> grab the nearest free vest (not one a human is closer to)
+        // armour run (2026-12-01): low armour -> grab nearest free vest (laptop scouts roam wider; guard stays within 10 m)
         if (b.vestGoal && (b.vestGoal.t > 0 || (b.vestGoal.claim && b.vestGoal.claim !== b))) b.vestGoal = null;
-        if (!b.vestGoal && !b.gunGoal && zombie && !frozen && !b.downed && !b.mate && !b.medRole && (b.armor || 0) < 45 && b.nearD > 10 && !(DESK && b.leader && b.leader.pos.y > 1.5)) {
-          let vp = null, vd = 30;
+        if (!b.vestGoal && !b.gunGoal && !b.kitGoal && zombie && !frozen && !b.downed && !b.mate && !b.medRole && (b.armor || 0) < (DESK && !isGuard ? 65 : 45) && b.nearD > (DESK && !isGuard ? 7 : 10) && !(DESK && isGuard && b.leader && b.leader.pos.y > 1.5)) {
+          let vp = null, vd = DESK ? (isGuard ? 10 : 55) : 30;
+          const vLeadMax = DESK ? (isGuard ? 10 : 65) : 38;
           for (const sp of pickups) {
             if (sp.kind !== 'vest' || sp.t > 0 || (sp.claim && sp.claim !== b)) continue;
             const dv = Math.hypot(sp.x - b.pos.x, sp.z - b.pos.z);
-            if (dv >= vd || (b.leader && Math.hypot(sp.x - b.leader.pos.x, sp.z - b.leader.pos.z) > 38)) continue;
+            if (dv >= vd || (b.leader && Math.hypot(sp.x - b.leader.pos.x, sp.z - b.leader.pos.z) > vLeadMax)) continue;
             if (fighters.some(f => !f.isBot && !f.dead && Math.hypot(f.pos.x - sp.x, f.pos.z - sp.z) < dv)) continue;
             vp = sp;
             vd = dv;
@@ -12738,10 +12992,11 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         b.ladder = null;
         // badly hurt: fall back to the squad (and a teammate's medkit) instead of dying alone at the front
         const retreat = b.hp < 38 && !b.mate && b.leader && b.leader !== b && !b.leader.downed && Math.hypot(b.leader.pos.x - b.pos.x, b.leader.pos.z - b.pos.z) > 4.5 && !(b.nearZ && b.nearZ.kind === 'runner' && b.nearD < 5);
-        b.urgent = !!(retreat || b.mate || b.medRole || b.gunGoal || b.vestGoal);
+        b.urgent = !!(retreat || b.mate || b.medRole || b.gunGoal || b.kitGoal || b.vestGoal);
         if (retreat) b.goal = new THREE.Vector3(b.leader.pos.x + Math.sin(b.leader.face + 2.8) * 2.2, b.leader.pos.y, b.leader.pos.z + Math.cos(b.leader.face + 2.8) * 2.2);
         else if (b.mate) b.goal = new THREE.Vector3(b.mate.pos.x, b.mate.pos.y, b.mate.pos.z); // commit to the revive: keep shooting on the way, don't turn back
         else if (b.gunGoal) b.goal = new THREE.Vector3(b.gunGoal.x, b.gunGoal.y || 0, b.gunGoal.z);
+        else if (b.kitGoal) b.goal = new THREE.Vector3(b.kitGoal.x, b.kitGoal.y || 0, b.kitGoal.z);
         else if (b.vestGoal) b.goal = new THREE.Vector3(b.vestGoal.x, b.vestGoal.y || 0, b.vestGoal.z);
         else if (b.medRole === 'fetch' && mp && mp.spot) b.goal = new THREE.Vector3(mp.spot.x, mp.spot.y, mp.spot.z);
         else if (b.medRole === 'bring' && mp && mp.hurt) b.goal = new THREE.Vector3(mp.hurt.pos.x, mp.hurt.pos.y, mp.hurt.pos.z);
@@ -12780,15 +13035,16 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           const lf = b.lHead;
           // on a roof/bridge: shrink the circle until the spot is actually standing room at the leader's height
           let gx = L0.pos.x, gz = L0.pos.z;
-          for (const rr of L0.pos.y > 1.5 ? (DESK ? [3.4, 2.8, 2.2, 1.6] : [4.5, 3.2, 2.2, 1.4]) : [4.5]) {
+          const rings = L0.pos.y > 1.5 ? (isGuard ? [2.4, 2.0, 1.5] : DESK ? [3.4, 2.8, 2.2, 1.6] : [4.5, 3.2, 2.2, 1.4]) : (isGuard ? [2.8] : [4.5]);
+          for (const rr of rings) {
             gx = L0.pos.x + Math.sin(lf + slot) * rr;
             gz = L0.pos.z + Math.cos(lf + slot) * rr;
             if (L0.pos.y <= 1.5 || standAt(gx, gz, L0.pos.y)) break;
           }
           const dLead = Math.hypot(L0.pos.x - b.pos.x, L0.pos.z - b.pos.z);
           // already in a good spot near the leader: hold it and watch (no fidgeting)
-          const tight = DESK && L0.pos.y > 1.5; // laptop on a roof: shoulder to shoulder
-          const settled = b.goal && dLead > (tight ? 1.8 : 2.5) && dLead < (tight ? 5 : 8) && Math.abs(b.pos.y - L0.pos.y) < 1 && hasLOS(eye, eyeOf(L0));
+          const tight = (DESK && L0.pos.y > 1.5) || isGuard; // laptop on a roof OR bodyguard: shoulder to shoulder
+          const settled = b.goal && dLead > (tight ? 1.5 : 2.5) && dLead < (isGuard ? 4.8 : tight ? 5 : 8) && Math.abs(b.pos.y - L0.pos.y) < 1 && hasLOS(eye, eyeOf(L0));
           // 2026-12-11 laptop: zombies close but none in my sights -> find a firing spot near the leader that can see them
           // (8 spots on 2 rings round the leader, out of your aim cone, scored by how close to the threat line they are)
           let fireSpot = null;
@@ -12798,7 +13054,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
             const tYaw = Math.atan2(th.pos.x - L0.pos.x, th.pos.z - L0.pos.z);
             const lfx = -Math.sin(me.yaw), lfz = -Math.cos(me.yaw);
             let bsc = -1e9;
-            for (const rr of L0.pos.y > 1.5 ? [2.6, 3.6] : [3.5, 6]) {
+            for (const rr of L0.pos.y > 1.5 ? [2.6, 3.6] : isGuard ? [2.6, 3.8] : [3.5, 6]) {
               for (const da of [-1.3, -0.75, 0.75, 1.3]) {
                 const sx = L0.pos.x + Math.sin(tYaw + da) * rr, sz = L0.pos.z + Math.cos(tYaw + da) * rr;
                 if (L0.pos.y > 1.5 && !standAt(sx, sz, L0.pos.y)) continue;
@@ -12816,7 +13072,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
             if (settled) b.goal = new THREE.Vector3(b.pos.x, b.pos.y, b.pos.z);
           }
           b.fireSpot = !!fireSpot;
-          b.farLead = dLead > 14;
+          b.farLead = dLead > (isGuard ? 7.5 : 14);
         } else if (!b.goal || b.goal.distanceTo(b.pos) < 2 || b.stuckT > 1.2) {
           b.goal = new THREE.Vector3((Math.random() - 0.5) * 12, 0, (Math.random() - 0.5) * 12);
           b.stuckT = 0;
@@ -12852,6 +13108,23 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           if (world.errand === b) world.errand = null;
         }
         callout(b, 'gotgun');
+        play3d('powerup', b.pos, 0.6, 1, 60);
+      }
+      // proactive medkit / burger scavenging arrival (laptop scouts + close guard grabs)
+      const kg = b.kitGoal;
+      if (kg && !b.downed && !frozen && kg.t <= 0 && Math.hypot(b.pos.x - kg.x, b.pos.z - kg.z) < 2.3 && Math.abs(b.pos.y - kg.y) < 2) {
+        kg.t = 15;
+        kg.grp.visible = false;
+        kg.claim = null;
+        send({ t: 'p', id: myId, i: pickups.indexOf(kg) });
+        if (kg.kind === 'medkit') {
+          b.medkits = Math.min(2, (b.medkits || 0) + 1);
+          callout(b, 'gotkit');
+          medPlanAt = -1e9; // immediately consider healing a hurt teammate!
+        } else if (kg.kind === 'burger') {
+          b.hp = Math.min(100, b.hp + 45);
+        }
+        b.kitGoal = null;
         play3d('powerup', b.pos, 0.6, 1, 60);
       }
       const vg = b.vestGoal;
@@ -12965,9 +13238,18 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         }
       }
       b.shoveCd = (b.shoveCd || 0) - dt;
-      if (zombie && !frozen && !b.downed && b.shoveCd <= 0 && b.nearZ && b.nearD < 3.6 && !b.nearZ.dead) {
-        b.face = Math.atan2(b.nearZ.pos.x - b.pos.x, b.nearZ.pos.z - b.pos.z);
-        botShove(b);
+      if (zombie && !frozen && !b.downed && b.shoveCd <= 0) {
+        let shZ = b.nearZ && b.nearD < 3.6 && !b.nearZ.dead ? b.nearZ : null;
+        if (!shZ && DESK && b.sRole === 'guard' && b.leader && !b.leader.isBot && !b.leader.dead) {
+          for (const zz of zombies) {
+            if (zz.dead || zz.hp <= 0 || zz.rise > 0) continue;
+            if (Math.hypot(zz.pos.x - b.leader.pos.x, zz.pos.z - b.leader.pos.z) < 3.6 && Math.hypot(zz.pos.x - b.pos.x, zz.pos.z - b.pos.z) < 4.4) { shZ = zz; break; }
+          }
+        }
+        if (shZ) {
+          b.face = Math.atan2(shZ.pos.x - b.pos.x, shZ.pos.z - b.pos.z);
+          botShove(b);
+        }
       }
       if (zombie && !frozen && !b.downed && !t && !(b.reloadT > 0) && !(world.frenzyT > 0) && (b.mag == null ? maxMag : b.mag) < maxMag * 0.5) {
         b.reloadT = 0.8; // top up while nothing is in sight
@@ -13093,7 +13375,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       // leader, out of your line of sight (like L4D's teammates catching up). Host only (bots are the host's).
       // LAPTOP (owner: "they should all come up to the roof and stay close to me"): you're on a roof and this bot is still
       // below without an errand (gun run / medkit run / revive) → after 3 s it's up there with you
-      if (DESK && net.isHost && !frozen && !b.downed && b.leader && !b.leader.dead && !b.leader.downed && b.leader.pos.y > 1.5 && !b.gunGoal && !b.vestGoal && b.medRole !== 'fetch' && !(b.mate && b.mate.downed) && b.pos.y < b.leader.pos.y - 1.5) {
+      if (DESK && net.isHost && !frozen && !b.downed && b.leader && !b.leader.dead && !b.leader.downed && b.leader.pos.y > 1.5 && !b.gunGoal && !b.kitGoal && !b.vestGoal && b.medRole !== 'fetch' && !(b.mate && b.mate.downed) && b.pos.y < b.leader.pos.y - 1.5) {
         b.roofT = (b.roofT || 0) + dt;
         if (b.roofT > 3 && regroupBot(b, b.leader)) b.roofT = 0;
       } else b.roofT = 0;
@@ -13101,7 +13383,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       if (anc) {
         const dA = Math.hypot(anc.pos.x - b.pos.x, anc.pos.z - b.pos.z), dyA = Math.abs(anc.pos.y - b.pos.y);
         if (b.ancWho !== anc) { b.ancWho = anc; b.ancBest = dA; b.npT = 0; b.hops = 0; }
-        if ((dA < 9 && dyA < 2.5) || b.gunGoal || b.vestGoal || b.medRole === 'fetch') { b.ancBest = dA; b.npT = 0; b.hops = 0; }
+        if ((dA < 9 && dyA < 2.5) || b.gunGoal || b.kitGoal || b.vestGoal || b.medRole === 'fetch') { b.ancBest = dA; b.npT = 0; b.hops = 0; }
         else if (dA < b.ancBest - 1.2) { b.ancBest = dA; b.npT = Math.max(0, b.npT - 1); }
         else b.npT = (b.npT || 0) + dt;
         const lim = anc.downed || (anc.isMe && me.hp < 40) ? 3 : 5;
@@ -13141,6 +13423,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       b.stuckT = 0;
       b.avoid = 0;
       if (b.gunGoal) { b.gunGoal.claim = null; b.gunGoal = null; }
+      if (b.kitGoal) { b.kitGoal.claim = null; b.kitGoal = null; }
       if (b.vestGoal) { b.vestGoal.claim = null; b.vestGoal = null; }
       puff(new THREE.Vector3(best[0], best[1] + 0.3, best[2]), '#8a8073', 4, 3);
       return true;
@@ -15159,12 +15442,13 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         perf.acc += rawDt;
         perf.n += 1;
         perf.t += rawDt;
-        if (perf.t > 2) {
+        if (perf.t > (IS_TOUCH ? 2 : 1.2)) {
           const avg = perf.acc / Math.max(1, perf.n);
+          const lo = IS_TOUCH ? 1 / 42 : 1 / 48;
           if (perf.warm > 0) perf.warm -= perf.t;
-          else if (avg > 1 / 42 && perf.pr > perf.min) setPR(Math.max(perf.min, perf.pr - 0.15));
+          else if (avg > lo && perf.pr > perf.min) setPR(Math.max(perf.min, perf.pr - 0.15));
           else if (avg < 1 / 57 && perf.pr < perf.max) setPR(Math.min(perf.max, perf.pr + 0.1));
-          if (perf.warm <= 0) perf.slow = avg > 1 / 42 ? true : avg < 1 / 52 ? false : perf.slow;
+          if (perf.warm <= 0) perf.slow = avg > (IS_TOUCH ? 1 / 42 : 1 / 46) ? true : avg < (IS_TOUCH ? 1 / 52 : 1 / 53) ? false : perf.slow;
           fxSlow = perf.slow;
           perf.fps = Math.round(1 / Math.max(0.001, avg));
           perf.acc = 0;
@@ -15973,7 +16257,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           renderer.autoClear = prevAuto;
         }
       }
-      if (clipRef.current) clipRef.current.frame(perf.slow);
+      if (clipRef.current && !paused) clipRef.current.frame(perf.slow);
 
       // ----- network -----
       if (now - lastNet > 66) {
@@ -16070,7 +16354,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           const boss = bossList[0];
           const left = Math.max(0, zd.toSpawn - zd.spawned) + (zd.horde < 3 ? zd.hordeLeft : 0) + zombies.length + (net.isHost ? Math.max(0, (zd.hordes || 1) - (zd.hordeN || 0) - (zd.horde < 3 && !(zd.hordeN || 0) ? 1 : 0)) * hordeSize(zd.hordeLeft0 || zd.hordeLeft || 0, (zd.hordeN || 0) + 1) : 0);
           zHud = { wave: zd.wave, phase: zd.phase, t: Math.max(0, Math.ceil(zd.t)), left, horde: zd.horde, bossWave: zd.bossWave, final: isFinalWave(zd.wave), mode: zmode, ext: EXTRACT ? { T: Math.ceil(ext.T), chop: ext.chop, wait: Math.ceil(ext.waitT), lzD: ext.chop >= 1 ? Math.round(Math.hypot(ext.lz[0] - me.pos.x, ext.lz[1] - me.pos.z)) : 0, kills: zd.teamKills || 0, stage: zd.wave } : null, boss: boss ? { hp: Math.round(bossList.reduce((a, o) => a + Math.max(0, o.hp), 0)), max: bossList.reduce((a, o) => a + o.maxHp, 0), enraged: bossList.some(o => o.enraged), n: bossList.length } : null };
-          squad = fighters.map(f => ({ id: f.id, name: f.name, color: f.color, hp: Math.max(0, Math.round(f.hp)), ar: Math.round(f.armor || 0), downed: !!f.downed, dead: f.dead, isMe: f.isMe, bot: f.isBot, kills: f.kills || 0, meds: f.medkits || 0, near: !f.isMe && !f.dead ? Math.round(Math.hypot(f.pos.x - me.pos.x, f.pos.z - me.pos.z)) : 0 }));
+          squad = fighters.map(f => ({ id: f.id, name: f.name, color: f.color, hp: Math.max(0, Math.round(f.hp)), ar: Math.round(f.armor || 0), downed: !!f.downed, dead: f.dead, isMe: f.isMe, bot: f.isBot, role: f.sRole || null, kills: f.kills || 0, meds: f.medkits || 0, near: !f.isMe && !f.dead ? Math.round(Math.hypot(f.pos.x - me.pos.x, f.pos.z - me.pos.z)) : 0 }));
           if ((zd.horde === 1 || zd.horde === 2) && !me.dead) zmarks.push({ k: '⚠️', c: '#ef4444', ...proj(zd.hordeAt[0], 3, zd.hordeAt[1]) });
           if (EXTRACT && ext.chop >= 1 && ext.chop < 3) zmarks.push({ k: '🚁', c: '#4ade80', name: 'LZ', ...proj(ext.lz[0], 4, ext.lz[1]) });
           if (!me.dead) bossList.forEach(b => zmarks.push({ k: '👹', c: '#a855f7', ...proj(b.pos.x, b.pos.y + b.def.s * 2, b.pos.z) }));
@@ -16524,6 +16808,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
               <div className="flex items-center gap-1.5">
                 <span className="w-3 h-3 rounded-full shrink-0" style={{ background: m.color }} />
                 <span className="text-[13px] md:text-base font-black truncate flex-1">{m.isMe ? 'YOU' : m.name}{m.bot ? ' 🤖' : ''}</span>
+                {m.role && <span className={`text-[10px] font-black px-1.5 py-0.5 rounded shrink-0 ${m.role === 'guard' ? 'bg-sky-500/30 text-sky-200 border border-sky-400/40' : 'bg-amber-500/30 text-amber-200 border border-amber-400/40'}`}>{m.role === 'guard' ? '🛡️ GUARD' : '🎒 SCOUT'}</span>}
                 <span className="text-[13px] md:text-base font-black text-lime-300 shrink-0">🧟 {m.kills}</span>
               </div>
               {m.dead ? (
