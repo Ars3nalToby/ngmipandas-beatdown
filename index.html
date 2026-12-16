@@ -11551,7 +11551,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           if (zz.dead || zz.hp <= 0) return;
           const d = Math.max(0, Math.hypot(zz.pos.x - point.x, zz.pos.y + zz.s * 0.66 - point.y, zz.pos.z - point.z) - zz.s * 0.3);
           if (d > R) return;
-          let dmg = (d < core ? 100 : 100 * (1 - (d - core) / (R - core))) * 1.3;
+          let dmg = (d < core ? 100 : 100 * (1 - (d - core) / (R - core))) * (DESK ? 1.85 : 1.3); // 2026-12-17 laptop: bigger rocket/grenade hits
           if (walled(zz.pos.x, zz.pos.y + zz.s * 0.9, zz.pos.z, d)) dmg *= 0.2;
           if (dmg < 1) return;
           const hdx = zz.pos.x - point.x, hdz = zz.pos.z - point.z, hd = Math.hypot(hdx, hdz) || 1;
@@ -12183,8 +12183,12 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       const aimY = t.isZombie ? t.s * (goHead ? hb[0] : hb[2]) : 1.3;
       const aimZ = (t.isZombie ? t.pos.z + cf * hb[5] * t.s : t.pos.z) + t.vel.z * lead;
       const aim = new THREE.Vector3(aimX + (Math.random() - 0.5) * err * 2, t.pos.y + aimY + (Math.random() - 0.5) * err * 2, aimZ + (Math.random() - 0.5) * err * 2);
-      const dir = aim.sub(muzzle).normalize();
-      const res = traceShot(muzzle, dir, b);
+      // 2026-12-17: from a tower window / roof edge the side-held muzzle clipped the window frame — measured 73 % of
+      // elevated squad bullets hitting the Citadel's own walls. Elevated laptop bots trace from their eye (the same point
+      // their line-of-sight check used); the tracer still starts at the gun.
+      const shotFrom = DESK && b.pos.y > 2.5 && t.isZombie ? eyeOf(b) : muzzle;
+      const dir = aim.sub(shotFrom).normalize();
+      const res = traceShot(shotFrom, dir, b);
       spawnTracer(muzzle, res.point, b.golden ? 0xffc93c : 0xfff1a8);
       queueTracer(muzzle, res.point);
       const vol = Math.max(0, 1 - me.pos.distanceTo(b.pos) / 70);
@@ -12199,7 +12203,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         // squad bots hit zombies hard so they pull their weight; each gun has its own punch (BOT_GUN)
         const P = botGun(b);
         const fall = P.pellets ? P.pellets * Math.max(0.25, 1 - d0 / 22) : 1; // buckshot: all pellets up close, fewer far away
-        hurtZombie(res.zombie, P.dmg * fall * (res.head ? 1.55 : 1) * (1 + (zW() - 1) * (DESK ? 0.12 : 0.17)), res.head, b);
+        hurtZombie(res.zombie, P.dmg * fall * (res.head ? 1.55 : 1) * (DESK ? 1 : 1 + (zW() - 1) * 0.17), res.head, b); // laptop: scaled in hurtZombie (deskPlayerMul)
         if (vol > 0.2) hitFx(res.zombie, res.point, res.head);
       } else if (res.fighter) {
         damage(res.fighter, b, (b.golden ? 20 : b.wkey === 'gatling' ? 6 : 11) * (res.head ? 1.6 : 1) * BOT.dmg, res.head);
@@ -12232,7 +12236,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         const nAtk = fighters.filter(f => f.team === 'atk').length, nDef = fighters.filter(f => f.team === 'def').length;
         const b = createFighter(`${myId}_b${i}`, RIVAL_NAMES[i % RIVAL_NAMES.length], klass, { isBot: true, team: zombie ? 'surv' : siege ? (nAtk <= nDef ? 'atk' : 'def') : null });
         b.skill = 0.85 + Math.random() * 0.5;
-        b.wkey = zombie ? (CITADEL ? ['mgl', 'gatling', 'rpg', 'golden'] : DESK ? ['mgl', 'gatling', 'ak', 'rpg'] : ['rpg', 'gatling', 'ak', 'ak'])[i % 4] : ['ak', 'ak', 'ak', 'gatling', 'rpg'][Math.floor(Math.random() * 5)];
+        b.wkey = zombie ? (CITADEL ? ['mgl', 'gatling', 'rpg', 'golden'] : DESK ? ['mgl', 'gatling', 'rpg', 'golden'] : ['rpg', 'gatling', 'ak', 'ak'])[i % 4] : ['ak', 'ak', 'ak', 'gatling', 'rpg'][Math.floor(Math.random() * 5)];
         swapGun(b, b.mesh, b.wkey);
         b.dropSeeker = Math.random() < 0.5;
         if (zombie) {
@@ -13105,7 +13109,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     // or down stay fair game, so the squad still saves you. Measured with the idle/aiming test in the session notes.
     const plainZ = zz => !(zz.def.boss || zz.def.pop || zz.def.spit || zz.def.scream || zz.def.bomb || zz.def.armored || zz.def.charge || zz.def.leap || zz.isHvt || zz.kind === 'brute');
     const myKill = zz => {
-      if (!DESK || me.dead || me.downed || me.hp < 40 || !plainZ(zz)) return false;
+      if (!DESK || CITADEL || me.dead || me.downed || me.hp < 40 || !plainZ(zz)) return false; // Citadel: squad shoots everything
       const vx = zz.pos.x - me.pos.x, vz = zz.pos.z - me.pos.z, vl = Math.hypot(vx, vz);
       if (vl < 7 || vl > 70) return false;
       return (vx * -Math.sin(me.yaw) + vz * -Math.cos(me.yaw)) / vl > 0.9;
@@ -13137,6 +13141,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       }
       if (chilled) dmg *= 1.8; // Cryo-EMP shatter multiplier!
       if (src && src.isBot && myKill(zz)) dmg *= 0.55; // leave the player's kills to the player (laptop)
+      if (DESK && src && src.isBot) dmg *= deskPlayerMul(zz); // 2026-12-17: squad damage follows zombie HP like yours (bullets, rockets, nests)
       // ARMORY (2026-12-01 owner: "more powerful weapons"): your guns hit 15 % harder in zombie mode, +7 % per wave (+HVT/Overdrive/Double-DMG boosts!)
       if (src && src.isMe) dmg *= deskPlayerMul(zz) * (world.hvtBoostT > 0 ? 1.3 : 1) * (DESK && me.odT > 0 ? 1.25 : 1) * (DESK && world.dblDmgT > 0 ? 1.6 : 1);
       if (burn) {
@@ -14528,7 +14533,21 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         b.nearD = nearest;
         cand.sort((x, y) => x[0] - y[0]);
         // 2026-12-01 smarter squad: also weigh the zombies closest to the HUMAN leader, not just the ones closest to me
-        const pool = cand.slice(0, CITADEL ? 14 : DESK ? 9 : 6);
+        // 2026-12-17 owner: "my squad can't perform at all on the higher floors". The pool used to be the N zombies nearest
+        // on the FLAT map — from a tower floor or roof those are the ones at the base / inside the floors below, which a
+        // bot can't see, so it ended up with no target while dozens of visible zombies walked in. Elevated bots now fill
+        // the pool with zombies they can actually SEE (nearest first, capped LOS checks per think).
+        let pool;
+        if (DESK && b.pos.y > 2.5) {
+          pool = [];
+          let checks = 0;
+          for (let ci = 0; ci < cand.length && pool.length < (CITADEL ? 14 : 9) && checks < 40; ci++) {
+            const zz = cand[ci][1];
+            const hb0 = zz.def.hb || ZHB;
+            checks++;
+            if (hasLOS(eye, new THREE.Vector3(zz.pos.x, zz.pos.y + zz.s * hb0[2], zz.pos.z))) pool.push(cand[ci]);
+          }
+        } else pool = cand.slice(0, CITADEL ? 14 : DESK ? 9 : 6);
         const HL = b.leader && !b.leader.isBot && !b.leader.dead ? b.leader : null;
         // 2026-12-11 laptop: "follow the instruction" = shoot what YOU are shooting. The zombie nearest your crosshair
         // (within ~5°, 90 m) is the squad's priority target.
@@ -14774,6 +14793,21 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           }
           b.fireSpot = true;
           b.farLead = false;
+          // 2026-12-17 owner: squad useless on the upper Citadel floors. Test (you + bots on the top floor): 2 of 3 bots stood
+          // jammed against the central staircase rails for minutes, never reaching their window post, so they could see nothing.
+          // If a bot makes no progress toward its post for 1.5 s, it vaults the rail: put it on the post (same floor, standing room).
+          if (b.goal) {
+            const nowS = performance.now();
+            const dG = Math.hypot(b.goal.x - b.pos.x, b.goal.z - b.pos.z);
+            if (dG > 1.6 && Math.abs(b.pos.y - fl.y) < 1.2) {
+              if (!b.postAt || Math.hypot(b.pos.x - b.postAt[0], b.pos.z - b.postAt[1]) > 0.6) b.postAt = [b.pos.x, b.pos.z, nowS];
+              else if (nowS - b.postAt[2] > 1500 && standAt(b.goal.x, b.goal.z, fl.y)) {
+                b.pos.set(b.goal.x, fl.y, b.goal.z);
+                if (b.vel) b.vel.set(0, 0, 0);
+                b.postAt = null;
+              }
+            } else b.postAt = null;
+          }
         } else if (L0) {
           const bots = fighters.filter(f => f.isBot);
           // 2026-12-01 fix: slots are to the SIDES and behind the way the leader is LOOKING (smoothed), so bots never
@@ -14953,7 +14987,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
               world.botRkAt = performance.now();
               b.face = Math.atan2(cx - b.pos.x, cz - b.pos.z);
               const fx0 = Math.sin(b.face), fz0 = Math.cos(b.face);
-              const mz = new THREE.Vector3(b.pos.x + fx0 * 1.2, b.pos.y + 1.7, b.pos.z + fz0 * 1.2);
+              const mz = DESK && b.pos.y > 2.5 ? eyeOf(b).addScaledVector(new THREE.Vector3(fx0, 0, fz0), 0.6) : new THREE.Vector3(b.pos.x + fx0 * 1.2, b.pos.y + 1.7, b.pos.z + fz0 * 1.2); // elevated: launch clear of the window frame
               const aim = new THREE.Vector3(cx, t.pos.y + 0.9, cz);
               fireRocket(mz, aim.sub(mz).normalize(), b, isGL ? 0.8 : 1, isGL ? 40 : 48);
               play3d('shot_rpg', b.pos, 0.26, 1.04, 52);
@@ -16736,7 +16770,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         return;
       }
       // --- wave in progress: trickle spawns (FPS-adaptive concurrent pool on Citadel for silky 14-horde mega-siege) ---
-      const liveCap = CITADEL ? (fxSlow ? 36 : 56) : ZMAX;
+      const liveCap = CITADEL ? (fxSlow ? 28 : 40) : ZMAX; // 2026-12-17 fps: fewer alive at once (was 36/56), same total
       if (zd.spawned < zd.toSpawn && zd.t <= 0 && zombies.length < liveCap) {
         zd.t = CITADEL ? (fxSlow ? 0.22 : 0.12) : (Math.max(0.25, 1.5 - zd.wave * 0.1) / crowd());
         const batch = CITADEL ? Math.min(4, zd.toSpawn - zd.spawned, liveCap - zombies.length) : 1;
@@ -16805,7 +16839,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         }
         if (switchedCharge) onHorde(2);
         const charging = zd.activeHordes.filter(h => h.state === 2 && h.left > 0);
-        const hordeCap = fxSlow ? 44 : 68;
+        const hordeCap = fxSlow ? 34 : 46; // 2026-12-17 fps (was 44/68)
         zd.hordeT = (zd.hordeT || 0) - dt;
         if (charging.length && zd.hordeT <= 0 && zombies.length < hordeCap) {
           zd.hordeT = fxSlow ? 0.2 : 0.11;
