@@ -10303,8 +10303,8 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     };
     const feed = [];
     const pushFeed = (msg, color = '#ffffff') => {
-      feed.unshift({ id: Date.now() + Math.random(), msg, color });
-      feed.length = Math.min(feed.length, 5);
+      feed.unshift({ id: Date.now() + Math.random(), msg, color, t: Date.now() });
+      feed.length = Math.min(feed.length, IS_TOUCH ? 5 : 3); // 2026-12-17 HUD diet: desktop kill feed max 3 lines
     };
     const freeSpot = (x, z) => {
       for (let i = 0; i < 30; i++) {
@@ -13097,6 +13097,17 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       if (zz.def.boss && !zz.enraged && zz.hp < zz.maxHp * (DESK ? 0.65 : zz.final ? 0.6 : 0.5)) zz.enraged = true;
       if (zz.hp <= 0) killZombie(zz, kid, kname, head, gib);
     };
+    // 2026-12-17 owner (laptop): "the player must be the hero, not the bots". An ordinary zombie that you are looking at
+    // (±25° of your crosshair, 7–70 m away, not one of the specials) is YOURS: squad bullets do 55 % to it and the squad
+    // aims elsewhere (flanks, threats behind you, specials). Close ones, specials and anything while you're under 40 HP
+    // or down stay fair game, so the squad still saves you. Measured with the idle/aiming test in the session notes.
+    const plainZ = zz => !(zz.def.boss || zz.def.pop || zz.def.spit || zz.def.scream || zz.def.bomb || zz.def.armored || zz.def.charge || zz.def.leap || zz.isHvt || zz.kind === 'brute');
+    const myKill = zz => {
+      if (!DESK || me.dead || me.downed || me.hp < 40 || !plainZ(zz)) return false;
+      const vx = zz.pos.x - me.pos.x, vz = zz.pos.z - me.pos.z, vl = Math.hypot(vx, vz);
+      if (vl < 7 || vl > 70) return false;
+      return (vx * -Math.sin(me.yaw) + vz * -Math.cos(me.yaw)) / vl > 0.9;
+    };
     const hurtZombie = (zz, dmg, head, src, burn, knock, gib) => {
       if (!zz || zz.dead || zz.hp <= 0 || match.over || match.countdown > 0) return;
       const chilled = DESK && (zz.chillT || 0) > 0;
@@ -13111,6 +13122,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         }
       }
       if (chilled) dmg *= 1.8; // Cryo-EMP shatter multiplier!
+      if (src && src.isBot && myKill(zz)) dmg *= 0.55; // leave the player's kills to the player (laptop)
       // ARMORY (2026-12-01 owner: "more powerful weapons"): your guns hit 15 % harder in zombie mode, +7 % per wave (+HVT/Overdrive/Double-DMG boosts!)
       if (src && src.isMe) dmg *= armoryMul() * (world.hvtBoostT > 0 ? 1.3 : 1) * (DESK && me.odT > 0 ? 1.25 : 1) * (DESK && world.dblDmgT > 0 ? 1.6 : 1);
       if (burn) {
@@ -14551,7 +14563,8 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
             if (isGuard && dh < 12) sc += (12 - dh) * 2.2; // bodyguard prioritises threats closing on you!
           }
           if (zz.def.leap) sc += 12; // shoot jumpers before they land on us
-          if (zz === myMark) sc += 22; // your target is our target
+          if (zz === myMark && !(DESK && plainZ(zz))) sc += 22; // your target is our target (laptop: only the tough/special ones)
+          if (myKill(zz)) sc -= 16; // laptop: that one's yours — cover your flanks and back instead
           // laptop: the squad sniper takes the big and special ones at range
           if (DESK && botGunKey(b) === 'sniper' && d > 16 && (zz.def.boss || zz.kind === 'brute' || zz.def.spit || zz.def.scream || zz.def.bomb || zz.def.charge || zz.def.armored)) sc += 18;
           if (zz.def.charge && zz.chargeWind > 0) sc += 14;
@@ -19326,7 +19339,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
             }
           }
           if (coach.text && now > coach.until) coach.text = '';
-          if (!coach.text && coach.q.length) { coach.text = coach.q.shift(); coach.until = now + 6500; }
+          if (!coach.text && coach.q.length && !(DESK && isHeavyHorde())) { coach.text = coach.q.shift(); coach.until = now + 6500; } // 2026-12-17: desktop tips wait for a calm moment
           const bossList = zombies.filter(o => o.def.boss);
           const boss = bossList[0];
           let remHordes = 0;
@@ -19430,7 +19443,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           kills: me.kills,
           deaths: me.deaths,
           left: Math.max(0, Math.ceil(match.left)),
-          feed: feed.slice(),
+          feed: IS_TOUCH ? feed.slice() : feed.filter(f => Date.now() - f.t < 4500), // desktop lines fade after 4.5 s
           dead: me.dead ? { by: me.deathBy ? me.deathBy.name : '', hs: me.deathBy && me.deathBy.hs, t: Math.max(0, Math.ceil(me.respawnT)) } : null,
           board,
           aim: aimRes && aimRes.fighter ? { name: aimRes.fighter.name, hp: Math.max(0, Math.round(aimRes.fighter.hp)), color: aimRes.fighter.color } : aimRes && aimRes.zombie && aimRes.zombie.hp > 0 ? { name: aimRes.zombie.name, hp: Math.max(0, Math.round((aimRes.zombie.hp / aimRes.zombie.maxHp) * 100)), color: aimRes.zombie.color } : null,
@@ -19708,7 +19721,15 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         {!IS_TOUCH && hud.hvtBoost > 0 && (
           <div className="text-xs md:text-sm px-3 py-0.5 font-black rounded-full bg-yellow-300 text-slate-950 border border-slate-900 shadow">👑 SQUAD OVERCHARGE +30% DMG · {hud.hvtBoost}s</div>
         )}
-        {!IS_TOUCH && hud.tacObj && (
+        {/* 2026-12-17 HUD diet: only ONE objective card in full (the one in progress, else the nearest); the other shrinks to a chip */}
+        {!IS_TOUCH && hud.tacObj && hud.surv && hud.surv.state === 'trapped' && (
+          (hud.surv.pct > 0 || (!(hud.tacObj.pct > 0) && hud.surv.dist <= hud.tacObj.dist)) ? (
+            <div className="text-[11px] md:text-xs px-2.5 py-0.5 font-black rounded-full bg-slate-950/85 border shadow whitespace-nowrap" style={{ borderColor: hud.tacObj.color, color: hud.tacObj.color }}>{hud.tacObj.title} · {hud.tacObj.dist}m · {hud.tacObj.t}s</div>
+          ) : (
+            <div className="text-[11px] md:text-xs px-2.5 py-0.5 font-black rounded-full bg-emerald-950/85 border border-emerald-400 text-emerald-300 shadow whitespace-nowrap">🆘 {hud.surv.icon} {hud.surv.name} · {hud.surv.dist}m · {hud.surv.t}s</div>
+          )
+        )}
+        {!IS_TOUCH && hud.tacObj && !(hud.surv && hud.surv.state === 'trapped' && (hud.surv.pct > 0 || (!(hud.tacObj.pct > 0) && hud.surv.dist <= hud.tacObj.dist))) && (
           <div className="w-[280px] md:w-[380px] px-3 py-1.5 rounded-xl bg-slate-950/88 border-2 shadow-lg text-left" style={{ borderColor: hud.tacObj.color }}>
             <div className="flex items-center justify-between gap-2 text-xs md:text-sm font-black">
               <span className="truncate" style={{ color: hud.tacObj.color }}>{hud.tacObj.title}</span>
@@ -19722,7 +19743,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
             <div className="text-[11px] font-bold text-slate-200 mt-0.5 truncate">{hud.tacObj.sub}{hud.tacObj.kind !== 'hvt' && hud.tacObj.pct > 0 ? ` · ${hud.tacObj.pct}%` : ''}</div>
           </div>
         )}
-        {!IS_TOUCH && hud.surv && (
+        {!IS_TOUCH && hud.surv && !(hud.surv.state === 'trapped' && hud.tacObj && !(hud.surv.pct > 0 || (!(hud.tacObj.pct > 0) && hud.surv.dist <= hud.tacObj.dist))) && (
           hud.surv.state === 'trapped' ? (
             <div className="so-sos-card w-[280px] md:w-[380px] px-3 py-1.5 rounded-xl bg-emerald-950/92 border-2 border-emerald-400 shadow-lg text-left">
               <div className="flex items-center justify-between gap-2 text-xs md:text-sm font-black">
