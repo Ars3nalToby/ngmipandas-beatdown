@@ -328,23 +328,24 @@ function drawSuitTexture(suit) {
 // AUDIO: every sound is synthesised live with WebAudio (no files to load)
 // ============================================================================
 const sfx = (() => {
-  let ctx = null, master = null, sfxBus = null, musicBus = null, noiseBuf = null, recDest = null, tapMod = null;
-  let muted = false, lastHit = 0, lastFlame = 0, musicTimer = null, nextStepTime = 0, step = 0, intensity = 0;
+  let ctx = null, master = null, sfxBus = null, sfxOutG = null, worldSfxBus = null, musicBus = null, noiseBuf = null, recDest = null, tapMod = null;
+  let muted = false, musicTimer = null, nextStepTime = 0, step = 0, intensity = 0;
   let harmBus = null, leadBus = null, musicMix = null, delayNode = null; // music mixing buses (see ensure)
-  let musicOutG = null, revInG = null, dsendG = null, load = 0, sfxWinT = 0, sfxWinN = 0;
+  let musicOutG = null, revInG = null, dsendG = null, load = 0, worldWinT = 0, worldWinN = 0;
   let curBus = null; // when set, sounds route through a panner + muffle filter (positional audio)
+  const lastSfxAt = Object.create(null);
   const readNum = (k, def) => { try { const v = parseFloat(localStorage.getItem(k)); return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : def; } catch (e) { return def; } };
   const readBool = k => { try { return localStorage.getItem(k) === '1'; } catch (e) { return false; } };
-  let musicVol = readNum('ngmi_music_vol', 0.78);
-  let sfxVol = readNum('ngmi_sfx_vol', 0.85);
+  let musicVol = readNum('ngmi_music_vol', 0.76);
+  let sfxVol = readNum('ngmi_sfx_vol', 0.82);
   let musicOff = readBool('ngmi_music_off');
   let wantTheme = null;
   const applyGains = (ramp = 0.08) => {
     if (!ctx) return;
     const t = ctx.currentTime;
-    if (master) master.gain.setTargetAtTime(muted ? 0 : 0.92, t, ramp);
-    if (sfxBus) sfxBus.gain.setTargetAtTime(muted ? 0 : sfxVol, t, ramp);
-    if (musicOutG) musicOutG.gain.setTargetAtTime((muted || musicOff) ? 0 : musicVol * (load ? 0.56 : 0.64), t, ramp);
+    if (master) master.gain.setTargetAtTime(muted ? 0 : 0.94, t, ramp);
+    if (sfxOutG) sfxOutG.gain.setTargetAtTime(muted ? 0 : sfxVol, t, ramp);
+    if (musicOutG) musicOutG.gain.setTargetAtTime((muted || musicOff) ? 0 : musicVol * (load ? 0.6 : 0.68), t, ramp);
   };
 
   const ensure = () => {
@@ -354,24 +355,67 @@ const sfx = (() => {
       // iOS 17+: play game audio even when the ringer/silent switch is on
       try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
       ctx = new AC();
-      const comp = ctx.createDynamicsCompressor();
-      comp.threshold.value = -16;
-      comp.ratio.value = 5;
+      // Safety master limiter only catches rare peaks (-3 dB) so SFX bursts NEVER squash or pump the background music.
+      // Placed before `master` so highlight clip capture (`stream`/`tap`) receives the same clean, limited mix.
+      const masterIn = ctx.createGain();
+      const masterLim = ctx.createDynamicsCompressor();
+      masterLim.threshold.value = -3;
+      masterLim.knee.value = 6;
+      masterLim.ratio.value = 10;
+      masterLim.attack.value = 0.003;
+      masterLim.release.value = 0.1;
       master = ctx.createGain();
-      master.gain.value = muted ? 0 : 0.92;
-      master.connect(comp);
-      comp.connect(ctx.destination);
+      master.gain.value = muted ? 0 : 0.94;
+      masterIn.connect(masterLim);
+      masterLim.connect(master);
+      master.connect(ctx.destination);
+
+      // Independent SFX bus compressor: keeps rapid gunfire + explosions punchy and crisp without muddying music
+      const sfxComp = ctx.createDynamicsCompressor();
+      sfxComp.threshold.value = -12;
+      sfxComp.knee.value = 12;
+      sfxComp.ratio.value = 4;
+      sfxComp.attack.value = 0.004;
+      sfxComp.release.value = 0.14;
+      sfxOutG = ctx.createGain();
+      sfxOutG.gain.value = muted ? 0 : sfxVol;
       sfxBus = ctx.createGain();
-      sfxBus.gain.value = muted ? 0 : sfxVol;
-      sfxBus.connect(master);
-      // music mix: drums -> musicBus, bass/pads (ducked by the kick) -> harmBus, arps/leads/bells -> leadBus.
-      // All three meet in musicMix, which feeds a shared room reverb; leads also feed a tempo-synced echo.
+      sfxBus.gain.value = 0.88;
+      sfxBus.connect(sfxComp);
+      sfxComp.connect(sfxOutG);
+      sfxOutG.connect(masterIn);
+
+      // World/ally/ambient SFX sub-bus: gentle high roll-off & level trim so bot guns, MG nests & footsteps sit cleanly behind YOUR shots
+      const worldLp = ctx.createBiquadFilter();
+      worldLp.type = 'lowpass';
+      worldLp.frequency.value = 6400;
+      worldSfxBus = ctx.createGain();
+      worldSfxBus.gain.value = 0.7;
+      worldSfxBus.connect(worldLp);
+      worldLp.connect(sfxBus);
+
+      // Independent Music bus: dry punchy drums (musicBus) + bass/pads (harmBus) + leads/arps (leadBus).
+      // Only high-passed leads & pads feed reverb so kicks & sub-bass NEVER create low-end reverb mud!
       const musicOut = ctx.createGain();
-      musicOut.gain.value = (muted || musicOff) ? 0 : musicVol * (load ? 0.56 : 0.64);
+      musicOut.gain.value = (muted || musicOff) ? 0 : musicVol * (load ? 0.6 : 0.68);
       musicOutG = musicOut;
-      musicOut.connect(master);
+      musicOut.connect(masterIn);
+      const musicComp = ctx.createDynamicsCompressor();
+      musicComp.threshold.value = -14;
+      musicComp.knee.value = 10;
+      musicComp.ratio.value = 2.8;
+      musicComp.attack.value = 0.01;
+      musicComp.release.value = 0.18;
+      musicComp.connect(musicOut);
+      // Gentle midrange clarity pocket (-2.2 dB @ 1.8 kHz) so gunshots & cues cut cleanly through the score
+      const musicEq = ctx.createBiquadFilter();
+      musicEq.type = 'peaking';
+      musicEq.frequency.value = 1800;
+      musicEq.Q.value = 0.85;
+      musicEq.gain.value = -2.2;
+      musicEq.connect(musicComp);
       musicMix = ctx.createGain();
-      musicMix.connect(musicOut);
+      musicMix.connect(musicEq);
       musicBus = ctx.createGain();
       musicBus.connect(musicMix);
       harmBus = ctx.createGain();
@@ -379,38 +423,47 @@ const sfx = (() => {
       leadBus = ctx.createGain();
       leadBus.connect(musicMix);
       try {
-        // one generated room impulse (1.6 s desktop, 1.0 s phone) (dark, stereo-decorrelated), shared by everything
-        const sr = ctx.sampleRate, len = Math.floor(sr * (/Android|iPhone|iPad|Mobi/i.test(navigator.userAgent) ? 1.0 : 1.6)); // shorter tail on phones = cheaper convolver
+        // Tight, clean studio plate impulse (1.15 s desktop, 0.8 s phone), fed ONLY by high-passed leads & pads
+        const sr = ctx.sampleRate, len = Math.floor(sr * (/Android|iPhone|iPad|Mobi/i.test(navigator.userAgent) ? 0.8 : 1.15));
         const ir = ctx.createBuffer(2, len, sr);
         for (let c = 0; c < 2; c++) {
           const ch = ir.getChannelData(c);
           let lp = 0;
           for (let i = 0; i < len; i++) {
             const k = i / len;
-            lp += (Math.random() * 2 - 1 - lp) * (0.55 - 0.45 * k); // highs die faster than lows
-            ch[i] = lp * Math.pow(1 - k, 2.6) * (i < sr * 0.012 ? i / (sr * 0.012) : 1);
+            lp += (Math.random() * 2 - 1 - lp) * (0.48 - 0.38 * k);
+            ch[i] = lp * Math.pow(1 - k, 2.9) * (i < sr * 0.012 ? i / (sr * 0.012) : 1);
           }
         }
         const conv = ctx.createConvolver();
         conv.buffer = ir;
+        const revHp = ctx.createBiquadFilter();
+        revHp.type = 'highpass';
+        revHp.frequency.value = 340; // keeps all sub-bass & kicks completely out of the reverb
         const revIn = ctx.createGain();
-        revIn.gain.value = load ? 0.14 : 0.36;
+        revIn.gain.value = load ? 0.14 : 0.28;
         revInG = revIn;
         const revOut = ctx.createGain();
-        revOut.gain.value = 0.9;
-        musicMix.connect(revIn);
+        revOut.gain.value = 0.58;
+        leadBus.connect(revHp);
+        const harmRevSend = ctx.createGain();
+        harmRevSend.gain.value = 0.35;
+        harmBus.connect(harmRevSend);
+        harmRevSend.connect(revHp);
+        revHp.connect(revIn);
         revIn.connect(conv);
         conv.connect(revOut);
-        revOut.connect(musicOut);
+        revOut.connect(musicComp);
+
         delayNode = ctx.createDelay(1.0);
-        delayNode.delayTime.value = 0.36;
+        delayNode.delayTime.value = 0.34;
         const fb = ctx.createGain();
-        fb.gain.value = 0.34;
+        fb.gain.value = 0.26;
         const dlp = ctx.createBiquadFilter();
         dlp.type = 'lowpass';
-        dlp.frequency.value = 2400;
+        dlp.frequency.value = 2100;
         const dsend = ctx.createGain();
-        dsend.gain.value = load ? 0.08 : 0.3;
+        dsend.gain.value = load ? 0.08 : 0.22;
         dsendG = dsend;
         leadBus.connect(dsend);
         dsend.connect(delayNode);
@@ -429,25 +482,26 @@ const sfx = (() => {
     return ctx;
   };
 
-  const env = (g, t, peak, dur) => {
+  const env = (g, t, peak, dur, atk = 0.005) => {
+    const a = Math.min(atk, dur * 0.35);
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak), t + 0.006);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak), t + Math.max(0.002, a));
+    g.gain.exponentialRampToValueAtTime(0.0001, t + Math.max(0.012, dur));
   };
 
   const tone = (type, f0, f1, dur, vol, bus, at, filterHz) => {
     const t = at || ctx.currentTime;
     const o = ctx.createOscillator();
     o.type = type;
-    o.frequency.setValueAtTime(f0, t);
-    if (f1) o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    o.frequency.setValueAtTime(Math.max(20, f0), t);
+    if (f1) o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
     const g = ctx.createGain();
     env(g, t, vol, dur);
     if (filterHz) {
       const f = ctx.createBiquadFilter();
       f.type = 'lowpass';
       f.frequency.setValueAtTime(filterHz, t);
-      f.frequency.exponentialRampToValueAtTime(Math.max(80, filterHz * 0.25), t + dur);
+      f.frequency.exponentialRampToValueAtTime(Math.max(90, filterHz * 0.28), t + dur);
       o.connect(f);
       f.connect(g);
     } else {
@@ -455,7 +509,7 @@ const sfx = (() => {
     }
     g.connect(bus || curBus || sfxBus);
     o.start(t);
-    o.stop(t + dur + 0.05);
+    o.stop(t + dur + 0.04);
   };
 
   const hiss = (dur, vol, type, f0, f1, bus, at) => {
@@ -465,294 +519,324 @@ const sfx = (() => {
     n.loop = true;
     const f = ctx.createBiquadFilter();
     f.type = type;
-    f.frequency.setValueAtTime(f0, t);
-    if (f1) f.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    f.frequency.setValueAtTime(Math.max(40, f0), t);
+    if (f1) f.frequency.exponentialRampToValueAtTime(Math.max(40, f1), t + dur);
     const g = ctx.createGain();
     env(g, t, vol, dur);
     n.connect(f);
     f.connect(g);
     g.connect(bus || curBus || sfxBus);
     n.start(t, Math.random() * 0.5);
-    n.stop(t + dur + 0.05);
+    n.stop(t + dur + 0.04);
   };
 
-  const SFX_KEEP = { shriek: 1, braam: 1, explode: 1, cannon: 1, crit: 1, shot_rpg: 1, dynamite: 1, hordeRumble: 1, roar: 1, siren: 1, revive: 1, radio: 1, ko: 1 };
+  // Global & per-layer cooldowns (seconds): prevents stacked explosions, 15 MG nests, and bot swarms from turning into noise mud
+  const SFX_GLOBAL_GAP = { explode: 0.16, siren: 8.0, braam: 3.5, shriek: 1.2, hordeRumble: 2.0, roar: 0.75, radio: 1.4 };
+  const SFX_LOCAL_GAP = { hit: 0.045, shot_flame: 0.085, shot_gatling: 0.042, hitmark: 0.055, headshot: 0.065, graze: 0.075 };
+  const SFX_WORLD_GAP = {
+    shot_ak: 0.085, shot_rifle: 0.085, shot_gatling: 0.085, shot_pistol: 0.08, shot_smg: 0.08,
+    shot_shotgun: 0.12, shot_sniper: 0.14, shot_revolver: 0.12, shot_rpg: 0.18, shot_flame: 0.11,
+    splat: 0.11, zstep: 0.09, zstomp: 0.16, scrape: 0.14, zbreath: 0.45, zswipe: 0.14,
+    groan: 0.55, bounce: 0.1, shove: 0.14, mhit: 0.09, can: 0.14, bottle: 0.14, paper: 0.14, box: 0.14
+  };
+  const WORLD_KEEP = { explode: 1, shriek: 1, roar: 1, braam: 1, siren: 1, hordeRumble: 1, revive: 1 };
+
   const play = (name, vol = 1, p = 1, pan = null, muffle = 0) => {
     if (!ctx || ctx.state !== 'running' || muted || vol <= 0.02) return;
     const now = ctx.currentTime;
-    if (name === 'hit') { if (now - lastHit < 0.045) return; lastHit = now; }
-    else if (name === 'shot_flame') { if (now - lastFlame < 0.08) return; lastFlame = now; }
-    // voice budget: a huge fight must not flood the audio thread (that is what makes everything crackle).
-    // The big, rare sounds always pass; the spammy small ones are dropped once the 60 ms window is full.
-    if (now - sfxWinT > 0.06) { sfxWinT = now; sfxWinN = 0; }
-    if (++sfxWinN > (load > 0.5 ? 5 : 9) && !SFX_KEEP[name]) return;
-    if (pan !== null || muffle > 0) {
-      // left/right by direction, duller with distance or through walls
+    const isWorld = pan !== null || muffle > 0;
+
+    // Global anti-stacking gates for the loudest cinematic sounds
+    const gGap = SFX_GLOBAL_GAP[name];
+    if (gGap) {
+      const prev = lastSfxAt['g:' + name] || -99;
+      const dt = now - prev;
+      if (dt < gGap) return;
+      if (name === 'explode' && dt < 0.48) vol *= 0.58; // back-to-back blasts stay punchy without stacking loud noise
+      lastSfxAt['g:' + name] = now;
+    }
+
+    // Separate local vs world cooldowns + voice budget so world spam NEVER drops your own shots or hitmarkers
+    if (isWorld) {
+      const wGap = SFX_WORLD_GAP[name];
+      if (wGap) {
+        const prev = lastSfxAt['w:' + name] || -99;
+        if (now - prev < wGap) return;
+        lastSfxAt['w:' + name] = now;
+      }
+      if (now - worldWinT > 0.065) { worldWinT = now; worldWinN = 0; }
+      if (++worldWinN > (load > 0.5 ? 3 : 5) && !WORLD_KEEP[name]) return;
+    } else {
+      const lGap = SFX_LOCAL_GAP[name];
+      if (lGap) {
+        const prev = lastSfxAt['l:' + name] || -99;
+        if (now - prev < lGap) return;
+        lastSfxAt['l:' + name] = now;
+      }
+    }
+
+    if (isWorld) {
+      // left/right by direction, duller with distance or through walls, routed through worldSfxBus
       const lp = ctx.createBiquadFilter();
       lp.type = 'lowpass';
-      lp.frequency.value = Math.max(450, 16000 * Math.pow(1 - Math.min(0.9, muffle), 2.2));
+      lp.frequency.value = Math.max(450, 11000 * Math.pow(1 - Math.min(0.9, muffle), 2.1));
+      const dest = worldSfxBus || sfxBus;
       if (ctx.createStereoPanner) {
         const sp = ctx.createStereoPanner();
         sp.pan.value = Math.max(-1, Math.min(1, pan || 0));
         lp.connect(sp);
-        sp.connect(sfxBus);
-      } else lp.connect(sfxBus);
+        sp.connect(dest);
+      } else lp.connect(dest);
       curBus = lp;
     }
+    const jit = 0.96 + Math.random() * 0.08;
     try {
     switch (name) {
       case 'hit':
-        tone('sine', 170 * p, 55, 0.14, 0.55 * vol);
-        hiss(0.07, 0.4 * vol, 'bandpass', 2400 * p, 700);
+        tone('sine', 170 * p, 55, 0.14, 0.52 * vol);
+        hiss(0.07, 0.36 * vol, 'bandpass', 2400 * p, 700);
         break;
       case 'crit':
-        tone('sine', 140, 32, 0.45, 1.0 * vol);
-        tone('square', 1000, 260, 0.09, 0.2 * vol);
-        hiss(0.22, 0.75 * vol, 'highpass', 3500, 900);
-        tone('triangle', 1975, 1900, 0.35, 0.16 * vol, null, now + 0.03);
+        tone('sine', 140, 34, 0.4, 0.85 * vol);
+        tone('triangle', 980, 260, 0.08, 0.18 * vol);
+        hiss(0.2, 0.6 * vol, 'highpass', 3200, 900);
+        tone('triangle', 1975, 1900, 0.3, 0.14 * vol, null, now + 0.03);
         break;
       case 'dash':
-        hiss(0.24, 0.42 * vol, 'bandpass', 500, 3200);
-        tone('sine', 260, 820, 0.14, 0.16 * vol);
+        hiss(0.22, 0.36 * vol, 'bandpass', 500, 3000);
+        tone('sine', 260, 780, 0.13, 0.14 * vol);
         break;
       case 'cannon':
-        tone('square', 210, 55, 0.2, 0.28 * vol, null, null, 1400);
-        hiss(0.16, 0.35 * vol, 'lowpass', 1600, 300);
+        tone('square', 210, 55, 0.18, 0.24 * vol, null, null, 1200);
+        hiss(0.15, 0.32 * vol, 'lowpass', 1500, 300);
         break;
       case 'tornado':
-        hiss(1.3, 0.45 * vol, 'bandpass', 260, 2200);
-        tone('sawtooth', 70, 240, 1.1, 0.12 * vol, null, null, 1200);
-        tone('sine', 110, 55, 0.6, 0.4 * vol);
+        hiss(1.2, 0.4 * vol, 'bandpass', 260, 2000);
+        tone('sawtooth', 70, 230, 1.0, 0.11 * vol, null, null, 1100);
+        tone('sine', 110, 55, 0.55, 0.35 * vol);
         break;
       case 'smash':
-        hiss(0.38, 0.55 * vol, 'bandpass', 250, 3800);
-        tone('sawtooth', 90, 38, 0.32, 0.35 * vol, null, null, 900);
+        hiss(0.34, 0.48 * vol, 'bandpass', 250, 3400);
+        tone('sawtooth', 90, 38, 0.28, 0.3 * vol, null, null, 850);
         break;
       case 'bounce':
-        tone('sine', 260 * p, 120, 0.16, 0.38 * vol);
+        tone('sine', 260 * p, 120, 0.14, 0.32 * vol);
         break;
       case 'bumper':
-        tone('square', 620, 1240, 0.1, 0.22 * vol);
-        tone('sine', 1480, 1400, 0.25, 0.2 * vol, null, now + 0.04);
+        tone('triangle', 620, 1240, 0.1, 0.2 * vol);
+        tone('sine', 1480, 1400, 0.22, 0.18 * vol, null, now + 0.04);
         break;
       case 'ko':
-        tone('sine', 95, 28, 0.7, 1.0 * vol);
-        hiss(0.6, 0.7 * vol, 'lowpass', 3500, 160);
-        [523, 659, 784, 1047].forEach((f, i) => tone('triangle', f, 0, 0.16, 0.22 * vol, null, now + 0.12 + i * 0.07));
+        tone('sine', 95, 30, 0.55, 0.72 * vol);
+        hiss(0.45, 0.45 * vol, 'lowpass', 2600, 180);
+        [523, 659, 784, 1047].forEach((f, i) => tone('triangle', f, 0, 0.15, 0.18 * vol, null, now + 0.1 + i * 0.07));
         break;
       case 'fall':
-        tone('sine', 1100, 180, 1.1, 0.16 * vol);
+        tone('sine', 1000, 180, 0.95, 0.14 * vol);
         break;
       case 'pop':
-        tone('sine', 520 * p, 1250 * p, 0.09, 0.25 * vol);
+        tone('sine', 520 * p, 1150 * p, 0.08, 0.22 * vol);
         break;
       case 'swarm':
-        tone('sawtooth', 110, 470, 0.55, 0.22 * vol, null, null, 2600);
-        hiss(0.55, 0.32 * vol, 'bandpass', 400, 4200);
+        tone('sawtooth', 110, 440, 0.5, 0.18 * vol, null, null, 2200);
+        hiss(0.5, 0.28 * vol, 'bandpass', 400, 3600);
         break;
       case 'combo':
-        tone('triangle', 660 * p, 0, 0.14, 0.22 * vol);
-        tone('triangle', 990 * p, 0, 0.14, 0.14 * vol, null, now + 0.06);
+        tone('triangle', 660 * p, 0, 0.13, 0.18 * vol);
+        tone('triangle', 990 * p, 0, 0.13, 0.12 * vol, null, now + 0.06);
         break;
       case 'powerup':
-        [659, 880, 1175, 1568].forEach((f, i) => tone('square', f, 0, 0.08, 0.12 * vol, null, now + i * 0.06));
+        [659, 880, 1175, 1568].forEach((f, i) => tone('triangle', f, 0, 0.085, 0.12 * vol, null, now + i * 0.055));
         break;
+      // ---- Crisp, clean Shootout weapon & explosion sounds (tight punch, zero raw-square buzz or sub-bass mud) ----
       case 'shot_gatling':
-        tone('square', 260 * p, 90, 0.05, 0.14 * vol);
-        hiss(0.05, 0.3 * vol, 'bandpass', 2800, 900);
+        tone('triangle', 205 * p * jit, 68, 0.04, 0.24 * vol, null, null, 980);
+        hiss(0.04, 0.26 * vol, 'bandpass', 2100 * p * jit, 780);
         break;
       case 'shot_rpg':
-        hiss(0.55, 0.65 * vol, 'bandpass', 300, 2200);
-        tone('sawtooth', 120, 55, 0.3, 0.3 * vol, null, null, 900);
+        tone('sine', 135 * p, 46, 0.15, 0.44 * vol);
+        hiss(0.28, 0.34 * vol, 'bandpass', 440, 1950);
+        tone('sawtooth', 105 * p, 56, 0.16, 0.12 * vol, null, null, 680);
         break;
       case 'explode':
-        // sharp crack, then the chest-thumping boom, a long rumble tail and falling debris
-        hiss(0.07, 0.9 * vol, 'highpass', 4200, 1500);
-        tone('sine', 90, 22, 1.0, 1.0 * vol);
-        hiss(1.2, 0.95 * vol, 'lowpass', 2800, 80);
-        tone('square', 62, 28, 0.5, 0.3 * vol, null, null, 600);
-        tone('sine', 48, 26, 1.6, 0.5 * vol, null, now + 0.12);
-        hiss(0.9, 0.35 * vol, 'lowpass', 700, 120, null, now + 0.25);
-        [0.5, 0.72, 0.95, 1.2].forEach(dl => hiss(0.06, 0.16 * vol, 'bandpass', 1800 + Math.random() * 1500, 700, null, now + dl + Math.random() * 0.1));
+        // tight sculpted blast: sharp crack, punchy chesty sub, clean fireball sweep, brief debris
+        hiss(0.045, 0.42 * vol, 'highpass', 3000, 1100);
+        tone('sine', 92 * p, 28, 0.48, 0.62 * vol);
+        hiss(0.68, 0.48 * vol, 'lowpass', 1800, 110);
+        tone('triangle', 68 * p, 28, 0.28, 0.22 * vol, null, null, 420);
+        hiss(0.05, 0.11 * vol, 'bandpass', 2100, 850, null, now + 0.22);
         break;
       case 'heart':
-        tone('sine', 62, 40, 0.12, 0.7 * vol);
-        tone('sine', 58, 36, 0.14, 0.55 * vol, null, now + 0.2);
+        tone('sine', 62, 40, 0.12, 0.55 * vol);
+        tone('sine', 58, 36, 0.14, 0.42 * vol, null, now + 0.2);
         break;
       case 'land':
-        tone('sine', 120, 50, 0.12, 0.45 * vol);
-        hiss(0.1, 0.25 * vol, 'lowpass', 900, 200);
+        tone('sine', 115, 48, 0.11, 0.35 * vol);
+        hiss(0.09, 0.2 * vol, 'lowpass', 850, 200);
         break;
       case 'shield':
-        tone('triangle', 520, 1040, 0.25, 0.14 * vol);
+        tone('triangle', 520, 1040, 0.22, 0.13 * vol);
         break;
-      case 'armorHit': // a round slapping into a ceramic plate: short dull thunk + bright tick
-        tone('square', 210 * p, 120 * p, 0.07, 0.09 * vol);
-        tone('triangle', 1900 * p, 1300 * p, 0.05, 0.05 * vol);
+      case 'armorHit':
+        tone('triangle', 220 * p, 115 * p, 0.065, 0.12 * vol, null, null, 900);
+        tone('sine', 1850 * p, 1200 * p, 0.045, 0.06 * vol);
         break;
-      case 'armorBreak': // the plate gives out
-        tone('sawtooth', 620 * p, 140 * p, 0.32, 0.1 * vol);
-        tone('triangle', 2400 * p, 900 * p, 0.18, 0.06 * vol);
+      case 'armorBreak':
+        tone('sawtooth', 560 * p, 140 * p, 0.28, 0.11 * vol, null, null, 1800);
+        tone('triangle', 2100 * p, 850 * p, 0.16, 0.07 * vol);
         break;
       case 'dance':
-        tone('triangle', 660 * p, 0, 0.12, 0.16 * vol);
-        tone('sine', 165 * p, 0, 0.12, 0.2 * vol);
+        tone('triangle', 660 * p, 0, 0.12, 0.14 * vol);
+        tone('sine', 165 * p, 0, 0.12, 0.18 * vol);
         break;
       case 'shot_ak':
-        tone('square', 150 * p, 48, 0.09, 0.28 * vol);
-        hiss(0.16, 0.7 * vol, 'lowpass', 3600, 450);
-        tone('sine', 82, 30, 0.2, 0.75 * vol);
+        tone('triangle', 165 * p * jit, 52, 0.075, 0.42 * vol, null, null, 780);
+        hiss(0.065, 0.36 * vol, 'bandpass', 1850 * p * jit, 520);
+        hiss(0.022, 0.24 * vol, 'highpass', 3300, 1400);
         break;
       case 'shot_rifle':
-        tone('square', 190 * p, 60, 0.07, 0.22 * vol);
-        hiss(0.11, 0.55 * vol, 'lowpass', 5000, 700);
-        tone('sine', 95, 38, 0.14, 0.55 * vol);
+        tone('triangle', 190 * p * jit, 62, 0.065, 0.34 * vol, null, null, 920);
+        hiss(0.06, 0.34 * vol, 'bandpass', 2400 * p * jit, 700);
+        hiss(0.02, 0.22 * vol, 'highpass', 4000, 1600);
         break;
       case 'shot_pistol':
-        hiss(0.07, 0.45 * vol, 'bandpass', 2600, 900);
-        tone('sine', 230, 70, 0.09, 0.42 * vol);
+      case 'shot_smg':
+        tone('triangle', (name === 'shot_smg' ? 275 : 235) * p * jit, 78, 0.052, 0.28 * vol, null, null, 1100);
+        hiss(0.048, 0.28 * vol, 'bandpass', (name === 'shot_smg' ? 2800 : 2400) * p * jit, 920);
         break;
       case 'shot_shotgun':
-        hiss(0.32, 0.9 * vol, 'lowpass', 3200, 260);
-        tone('sine', 110, 32, 0.32, 0.95 * vol);
+        tone('sine', 124 * p * jit, 38, 0.16, 0.54 * vol);
+        hiss(0.16, 0.48 * vol, 'lowpass', 2900, 320);
+        hiss(0.035, 0.34 * vol, 'highpass', 2700, 950);
         break;
       case 'shot_sniper':
-        hiss(0.55, 0.8 * vol, 'lowpass', 6500, 180);
-        tone('sine', 150, 28, 0.55, 1.0 * vol);
-        tone('square', 1700, 300, 0.05, 0.18 * vol);
+        tone('sine', 142 * p, 34, 0.28, 0.58 * vol);
+        hiss(0.28, 0.46 * vol, 'lowpass', 4800, 260);
+        hiss(0.04, 0.34 * vol, 'highpass', 3600, 1200);
         break;
       case 'shot_revolver':
-        hiss(0.22, 0.75 * vol, 'lowpass', 4200, 260);
-        tone('sine', 120, 34, 0.32, 0.9 * vol);
-        tone('square', 900, 200, 0.04, 0.16 * vol);
+        tone('sine', 132 * p, 42, 0.17, 0.5 * vol);
+        hiss(0.14, 0.42 * vol, 'lowpass', 3600, 340);
+        tone('triangle', 880 * p, 260, 0.035, 0.12 * vol);
         break;
       case 'shot_flame':
-        hiss(0.16, 0.32 * vol, 'bandpass', 700 * p, 260);
+        hiss(0.15, 0.26 * vol, 'bandpass', 680 * p * jit, 250);
         break;
       case 'siren':
-        for (let i = 0; i < 3; i++) tone('sawtooth', 420, 880, 0.55, 0.13 * vol, null, now + i * 0.6, 2200);
-        tone('sine', 70, 40, 1.6, 0.5 * vol);
+        // smooth atmospheric warning horn (two warm low-passed pulses, never grating)
+        for (let i = 0; i < 2; i++) tone('sawtooth', 330, 520, 0.65, 0.08 * vol, null, now + i * 0.72, 1100);
+        tone('sine', 65, 42, 1.2, 0.32 * vol);
         break;
       case 'groan':
-        tone('sawtooth', 95 * p, 62 * p, 0.7, 0.16 * vol, null, null, 520);
-        hiss(0.6, 0.12 * vol, 'bandpass', 380 * p, 160);
+        tone('sawtooth', 92 * p, 62 * p, 0.52, 0.11 * vol, null, null, 420);
+        hiss(0.45, 0.09 * vol, 'bandpass', 360 * p, 170);
         break;
       case 'roar':
-        tone('sawtooth', 70, 34, 1.4, 0.55 * vol, null, null, 700);
-        tone('square', 52, 30, 1.2, 0.3 * vol, null, null, 400);
-        hiss(1.3, 0.6 * vol, 'lowpass', 1400, 120);
+        tone('sawtooth', 72, 38, 1.05, 0.34 * vol, null, null, 580);
+        tone('triangle', 54, 32, 0.95, 0.24 * vol, null, null, 340);
+        hiss(0.95, 0.36 * vol, 'lowpass', 1100, 140);
         break;
       case 'splat':
-        hiss(0.18, 0.45 * vol, 'lowpass', 1200 * p, 200);
-        tone('sine', 140 * p, 50, 0.16, 0.35 * vol);
+        hiss(0.13, 0.32 * vol, 'lowpass', 1100 * p, 220);
+        tone('sine', 135 * p, 52, 0.12, 0.26 * vol);
         break;
       case 'revive':
-        [523, 659, 784, 1047, 1319].forEach((f, i) => tone('triangle', f, 0, 0.14, 0.16 * vol, null, now + i * 0.07));
+        [523, 659, 784, 1047].forEach((f, i) => tone('triangle', f, 0, 0.14, 0.14 * vol, null, now + i * 0.065));
         break;
       case 'reload':
-        [0, 0.12, 0.26].forEach((d, i) => tone('square', i === 2 ? 950 : 480, 0, 0.035, 0.14 * vol, null, now + d));
+        [0, 0.11, 0.24].forEach((d, i) => tone('triangle', i === 2 ? 980 : 520, i === 2 ? 720 : 380, 0.032, 0.13 * vol, null, now + d));
         break;
       case 'hitmark':
-        tone('square', 1900, 0, 0.035, 0.11 * vol);
+        tone('triangle', 1600, 920, 0.025, 0.1 * vol);
+        hiss(0.014, 0.08 * vol, 'highpass', 3800);
         break;
       case 'headshot':
-        tone('triangle', 2500, 1300, 0.12, 0.24 * vol);
-        tone('square', 1900, 0, 0.035, 0.14 * vol);
+        tone('sine', 2350, 1850, 0.07, 0.16 * vol);
+        tone('triangle', 3100, 2000, 0.04, 0.08 * vol);
         break;
       case 'empty':
-        tone('square', 1300, 0, 0.025, 0.12 * vol);
+        tone('triangle', 1250, 680, 0.025, 0.11 * vol);
         break;
       case 'hurt':
-        tone('sawtooth', 320, 110, 0.15, 0.22 * vol, null, null, 1200);
+        tone('sawtooth', 260, 98, 0.14, 0.2 * vol, null, null, 900);
         break;
-      case 'swing': // air whoosh of a hand weapon
-        hiss(0.2, 0.34 * vol, 'bandpass', 500 * p, 2600 * p);
+      case 'swing':
+        hiss(0.18, 0.28 * vol, 'bandpass', 520 * p, 2400 * p);
         break;
-      case 'mhit': // meaty thud + wet crunch
-        tone('sine', 120 * p, 40, 0.16, 0.8 * vol);
-        hiss(0.1, 0.55 * vol, 'lowpass', 2200 * p, 300);
-        tone('square', 700 * p, 180, 0.04, 0.12 * vol);
+      case 'mhit':
+        tone('sine', 120 * p, 42, 0.14, 0.58 * vol);
+        hiss(0.09, 0.4 * vol, 'lowpass', 2000 * p, 320);
+        tone('triangle', 680 * p, 210, 0.038, 0.1 * vol);
         break;
-      case 'shove': // body thump
-        tone('sine', 85, 32, 0.2, 0.85 * vol);
-        hiss(0.12, 0.4 * vol, 'lowpass', 900, 200);
+      case 'shove':
+        tone('sine', 88, 36, 0.16, 0.6 * vol);
+        hiss(0.1, 0.3 * vol, 'lowpass', 850, 220);
         break;
-      case 'graze': // thin ricochet whine
-        tone('triangle', 2100, 900, 0.1, 0.12 * vol);
-        hiss(0.05, 0.2 * vol, 'bandpass', 3200, 1500);
+      case 'graze':
+        tone('triangle', 1950, 950, 0.08, 0.1 * vol);
+        hiss(0.04, 0.14 * vol, 'bandpass', 3000, 1500);
         break;
       case 'streak':
-        [392, 494, 587, 784].forEach(f => tone('sawtooth', f, 0, 0.6, 0.09 * vol, null, now, 3000));
-        tone('sine', 98, 49, 0.6, 0.6 * vol);
+        [392, 494, 587, 784].forEach(f => tone('triangle', f, 0, 0.45, 0.08 * vol, null, now, 2400));
+        tone('sine', 98, 55, 0.45, 0.36 * vol);
         break;
       case 'zstep':
-        hiss(0.1, 0.3 * vol, 'lowpass', 900 * p, 220, null, now);
-        tone('sine', 90 * p, 48, 0.09, 0.32 * vol);
+        hiss(0.08, 0.2 * vol, 'lowpass', 820 * p, 220, null, now);
+        tone('sine', 88 * p, 48, 0.075, 0.22 * vol);
         break;
       case 'zstomp':
-        tone('sine', 62 * p, 28, 0.32, 0.85 * vol);
-        hiss(0.22, 0.45 * vol, 'lowpass', 500, 120);
+        tone('sine', 64 * p, 30, 0.24, 0.52 * vol);
+        hiss(0.16, 0.28 * vol, 'lowpass', 480, 130);
         break;
       case 'scrape':
-        hiss(0.45 * p, 0.2 * vol, 'bandpass', 950, 420);
-        hiss(0.3, 0.08 * vol, 'highpass', 3000, null, null, now + 0.1);
+        hiss(0.32 * p, 0.14 * vol, 'bandpass', 900, 420);
         break;
       case 'zbreath':
-        hiss(0.55, 0.16 * vol, 'bandpass', 650 * p, 320);
-        tone('sawtooth', 72 * p, 58, 0.5, 0.06 * vol, null, null, 320);
+        hiss(0.42, 0.12 * vol, 'bandpass', 620 * p, 320);
+        tone('sawtooth', 74 * p, 60, 0.38, 0.045 * vol, null, null, 280);
         break;
       case 'zswipe':
-        hiss(0.13, 0.28 * vol, 'bandpass', 1100, 3200);
+        hiss(0.11, 0.22 * vol, 'bandpass', 1100, 2900);
         break;
       case 'can':
-        tone('triangle', 1900 * p, 1300, 0.07, 0.13 * vol);
-        tone('square', 2700 * p, 0, 0.03, 0.04 * vol);
-        tone('triangle', 1500 * p, 1100, 0.05, 0.08 * vol, null, now + 0.09);
-        hiss(0.05, 0.08 * vol, 'highpass', 4200);
+        tone('triangle', 1850 * p, 1280, 0.06, 0.1 * vol);
+        hiss(0.04, 0.06 * vol, 'highpass', 4000);
         break;
       case 'bottle':
-        tone('sine', 2500 * p, 2380, 0.14, 0.1 * vol);
-        tone('sine', 3300 * p, 3200, 0.08, 0.05 * vol, null, now + 0.11);
+        tone('sine', 2400 * p, 2280, 0.11, 0.08 * vol);
         break;
       case 'paper':
-        hiss(0.2, 0.12 * vol, 'bandpass', 3200 * p, 1400);
+        hiss(0.16, 0.09 * vol, 'bandpass', 3000 * p, 1400);
         break;
       case 'box':
-        tone('sine', 150 * p, 70, 0.1, 0.32 * vol);
-        hiss(0.1, 0.12 * vol, 'lowpass', 900, 200);
+        tone('sine', 145 * p, 70, 0.09, 0.22 * vol);
+        hiss(0.08, 0.09 * vol, 'lowpass', 850, 200);
         break;
       case 'radio':
-        hiss(0.07, 0.35 * vol, 'bandpass', 2600, 1800);
-        tone('square', 1450, 1380, 0.06, 0.08 * vol);
-        hiss(0.12, 0.18 * vol, 'bandpass', 1900, 2300, null, now + 0.09);
+        hiss(0.05, 0.18 * vol, 'bandpass', 2200, 1600);
+        tone('triangle', 1280, 1220, 0.045, 0.055 * vol);
         break;
       case 'dynamite':
-        tone('sine', 1900 * p, 380 * p, 0.8, 0.09 * vol);
-        hiss(0.5, 0.08 * vol, 'bandpass', 3200, 900);
+        tone('sine', 1700 * p, 420 * p, 0.65, 0.07 * vol);
+        hiss(0.4, 0.06 * vol, 'bandpass', 2800, 900);
         break;
       case 'braam': {
-        // big low brass-like hit: stacked detuned saws through a closing filter, a sub drop and an air swell
-        [55, 55.6, 82.4, 110, 130.8].forEach((f, i) => tone('sawtooth', f * p, f * p * 0.985, 2.4, (i < 2 ? 0.075 : 0.05) * vol, null, now + i * 0.008, 1500));
-        tone('sine', 55 * p, 36, 2.6, 0.55 * vol, null, now);
-        hiss(1.6, 0.1 * vol, 'lowpass', 900, 160, null, now);
+        [55, 55.4, 82.4, 110].forEach((f, i) => tone('sawtooth', f * p, f * p * 0.99, 1.8, (i < 2 ? 0.055 : 0.038) * vol, null, now + i * 0.008, 950));
+        tone('sine', 55 * p, 38, 1.9, 0.36 * vol, null, now);
         break;
       }
       case 'shriek':
-        // the FOMO Screamer: a rising, wavering scream with a breathy tail
-        [0, 0.012, 0.025].forEach((d, i) => tone('sawtooth', (620 + i * 37) * p, (1450 + i * 60) * p, 0.55, 0.07 * vol, null, now + d, 2600));
-        tone('sawtooth', 1450 * p, 520 * p, 0.7, 0.07 * vol, null, now + 0.55, 2200);
-        hiss(1.1, 0.18 * vol, 'bandpass', 2400 * p, 900, null, now + 0.05);
+        [0, 0.015].forEach((d, i) => tone('sawtooth', (580 + i * 28) * p, (1240 + i * 45) * p, 0.45, 0.055 * vol, null, now + d, 1900));
+        tone('sawtooth', 1240 * p, 520 * p, 0.55, 0.05 * vol, null, now + 0.45, 1700);
+        hiss(0.85, 0.13 * vol, 'bandpass', 2000 * p, 900, null, now + 0.05);
         break;
       case 'rotor':
-        // one blade pass of a helicopter rotor: a low, chesty thump with a little blade slap
-        tone('sine', 62 * p, 38, 0.16, 0.5 * vol, null, now);
-        hiss(0.09, 0.22 * vol, 'lowpass', 420, 140, null, now);
-        hiss(0.04, 0.06 * vol, 'bandpass', 1300, 600, null, now + 0.01);
+        tone('sine', 62 * p, 38, 0.15, 0.38 * vol, null, now);
+        hiss(0.08, 0.16 * vol, 'lowpass', 420, 140, null, now);
         break;
       case 'hordeRumble':
-        for (let i = 0; i < 3; i++) tone('sawtooth', (80 + Math.random() * 50) * p, 55, 0.9, 0.05 * vol, null, now + i * 0.13, 380);
-        hiss(1.1, 0.22 * vol, 'lowpass', 520, 180);
-        for (let i = 0; i < 5; i++) hiss(0.07, 0.12 * vol, 'lowpass', 700, 250, null, now + 0.12 + i * 0.17 + Math.random() * 0.05);
+        tone('sawtooth', 72 * p, 52, 0.85, 0.045 * vol, null, now, 280);
+        hiss(0.9, 0.16 * vol, 'lowpass', 380, 140);
         break;
       default:
         break;
@@ -762,53 +846,59 @@ const sfx = (() => {
     }
   };
 
-  // ---------- music: rotating playlist, each song builds in sections ----------
+  // ---------- music: clean rotating playlists with real in-key chord progressions & hooks ----------
+  // Beatdown / Lobby playlist (unchanged vibe, now routed through dry drums + high-passed reverb)
   const TRACKS = [
     { name: 'MOON SYNTHWAVE', bpm: 124, roots: [55, 43.65, 65.41, 49], chords: [[0, 3, 7, 10], [0, 4, 7, 11], [0, 4, 7, 9], [0, 4, 7, 10]], kick: [0, 4, 8, 12], snare: [4, 12], bass: [0, 3, 6, 8, 11, 14], bassWave: 'sawtooth', arpWave: 'square', arpEvery: 2, scale: [0, 3, 5, 7, 10] },
     { name: 'DEGEN BREAKBEAT', bpm: 140, roots: [49, 49, 58.27, 43.65], chords: [[0, 3, 7], [0, 3, 7], [0, 4, 7], [0, 4, 7]], kick: [0, 6, 10], snare: [4, 12, 15], bass: [0, 2, 6, 7, 10, 14], bassWave: 'square', arpWave: 'sawtooth', arpEvery: 1, scale: [0, 2, 3, 5, 7, 8, 10] },
     { name: 'LO-FI HODL', bpm: 92, roots: [65.41, 55, 43.65, 49], chords: [[0, 4, 7, 11], [0, 3, 7, 10], [0, 4, 7, 11], [0, 4, 7, 10]], kick: [0, 7, 10], snare: [4, 12], bass: [0, 7, 10], bassWave: 'triangle', arpWave: 'triangle', arpEvery: 4, scale: [0, 2, 4, 7, 9], swing: 0.14 },
     { name: 'BULL RUN DISCO', bpm: 118, roots: [41.2, 46.25, 55, 49], chords: [[0, 4, 7, 10], [0, 3, 7, 10], [0, 3, 7], [0, 4, 7]], kick: [0, 4, 8, 12], snare: [4, 12], openHat: true, bass: [0, 2, 4, 6, 8, 10, 12, 14], octaveJump: true, bassWave: 'sawtooth', arpWave: 'square', arpEvery: 2, scale: [0, 2, 4, 7, 9] }
   ];
-  const RUSH = { name: 'FINAL RUSH', bpm: 160, roots: [55, 55, 43.65, 49], chords: [[0, 3, 7], [0, 3, 7], [0, 4, 7], [0, 4, 7]], kick: [0, 4, 8, 12], snare: [4, 12], openHat: true, bass: [0, 2, 4, 6, 8, 10, 12, 14], bassWave: 'sawtooth', arpWave: 'sawtooth', arpEvery: 1, scale: [0, 2, 3, 5, 7, 8, 10] };
-  // Shootout (non-zombie) has its own harder set: minor keys, gallop bass, big snares, tom fills
+  const RUSH = { name: 'FINAL RUSH', bpm: 152, roots: [55, 55, 43.65, 49], chords: [[0, 3, 7], [0, 3, 7], [0, 4, 7], [0, 4, 7]], kick: [0, 4, 8, 12], snare: [4, 12], openHat: true, bass: [0, 2, 4, 6, 8, 10, 12, 14], bassWave: 'sawtooth', arpWave: 'sawtooth', arpEvery: 1, scale: [0, 2, 3, 5, 7, 8, 10] };
+
+  // Shootout FFA / Siege soundtrack: crisp in-key dark action synthwave with real hooks
   const STRACKS = [
-    { name: 'FIREFIGHT', bpm: 132, roots: [55, 43.65, 65.41, 49], chords: [[0, 3, 7], [0, 4, 7], [0, 4, 7], [0, 4, 7]], kick: [0, 4, 8, 10, 12], snare: [4, 12], bass: [0, 2, 3, 6, 8, 10, 11, 14], bassWave: 'sawtooth', arpWave: 'sawtooth', arpEvery: 1, scale: [0, 3, 5, 7, 10], openHat: true },
-    { name: 'KILL ZONE', bpm: 142, roots: [49, 49, 58.27, 55], chords: [[0, 3, 7], [0, 3, 7], [0, 4, 7], [0, 3, 7]], kick: [0, 3, 6, 10, 12, 14], snare: [4, 12], bass: [0, 1, 3, 4, 6, 8, 9, 11, 12, 14], bassWave: 'square', arpWave: 'sawtooth', arpEvery: 2, scale: [0, 2, 3, 5, 7, 8, 10], deep: true },
-    { name: 'GUNSMOKE', bpm: 128, roots: [46.25, 55, 49, 41.2], chords: [[0, 3, 7], [0, 4, 7], [0, 3, 7, 10], [0, 4, 7]], kick: [0, 3, 8, 11], snare: [4, 12], bass: [0, 3, 8, 11, 14], bassWave: 'square', arpWave: 'sawtooth', arpEvery: 2, scale: [0, 3, 5, 7, 8, 10], deep: true },
-    { name: 'NEON SIEGE', bpm: 136, roots: [55, 58.27, 43.65, 49], chords: [[0, 3, 7, 10], [0, 4, 7], [0, 4, 7, 11], [0, 3, 7]], kick: [0, 4, 8, 12], snare: [4, 12], openHat: true, bass: [0, 2, 4, 6, 8, 10, 12, 14], octaveJump: true, bassWave: 'sawtooth', arpWave: 'square', arpEvery: 1, scale: [0, 2, 3, 7, 10] },
-    { name: 'LAST STAND', bpm: 120, roots: [41.2, 49, 55, 46.25], chords: [[0, 3, 7, 10], [0, 4, 7], [0, 3, 7, 10], [0, 4, 7, 11]], kick: [0, 6, 8, 14], snare: [4, 12], bass: [0, 3, 6, 8, 11, 14], bassWave: 'sawtooth', arpWave: 'square', arpEvery: 2, scale: [0, 3, 5, 7, 10, 12], deep: true, openHat: true }
+    { name: 'FIREFIGHT', bpm: 128, tonic: 55, roots: [55, 43.65, 65.41, 49], chords: [[0, 3, 7], [0, 4, 7], [0, 4, 7], [0, 4, 7]], kick: [0, 4, 8, 10, 12], snare: [4, 12], bass: [0, 2, 4, 6, 8, 10, 12, 14], bassWave: 'sawtooth', arpWave: 'triangle', arpEvery: 2, scale: [0, 2, 3, 5, 7, 8, 10], openHat: true, hook: [12, null, 10, 7, 8, null, 7, 5] },
+    { name: 'KILL ZONE', bpm: 134, tonic: 49, roots: [49, 65.41, 43.65, 58.27], chords: [[0, 3, 7], [0, 3, 7], [0, 4, 7], [0, 4, 7]], kick: [0, 4, 8, 12], snare: [4, 12], bass: [0, 3, 6, 8, 11, 14], bassWave: 'sawtooth', arpWave: 'triangle', arpEvery: 2, scale: [0, 2, 3, 5, 7, 8, 10], deep: true, hook: [7, null, 10, 12, 10, null, 7, 3] },
+    { name: 'GUNSMOKE', bpm: 122, tonic: 55, roots: [55, 55, 49, 43.65], chords: [[0, 3, 7], [0, 3, 7], [0, 4, 7], [0, 4, 7]], kick: [0, 3, 8, 11], snare: [4, 12], bass: [0, 3, 8, 11, 14], bassWave: 'triangle', arpWave: 'triangle', arpEvery: 2, scale: [0, 2, 3, 5, 7, 8, 10], deep: true, hook: [0, 3, 7, null, 10, 7, 5, 3] },
+    { name: 'NEON SIEGE', bpm: 132, tonic: 73.42, roots: [73.42, 58.27, 65.41, 55], chords: [[0, 3, 7], [0, 4, 7], [0, 4, 7], [0, 3, 7]], kick: [0, 4, 8, 12], snare: [4, 12], openHat: true, bass: [0, 2, 4, 6, 8, 10, 12, 14], octaveJump: true, bassWave: 'sawtooth', arpWave: 'triangle', arpEvery: 2, scale: [0, 2, 3, 5, 7, 8, 10], hook: [0, 3, 7, 10, 8, 7, 5, 3] },
+    { name: 'LAST STAND', bpm: 120, tonic: 55, roots: [55, 43.65, 49, 41.2], chords: [[0, 3, 7], [0, 4, 7], [0, 4, 7], [0, 3, 7]], kick: [0, 6, 8, 14], snare: [4, 12], bass: [0, 3, 6, 8, 11, 14], bassWave: 'sawtooth', arpWave: 'triangle', arpEvery: 2, scale: [0, 2, 3, 5, 7, 8, 10], deep: true, openHat: true, hook: [12, 10, 7, null, 8, 7, 3, 0] }
   ];
-  const SRUSH = { name: 'SUDDEN DEATH', bpm: 158, roots: [55, 55, 49, 43.65], chords: [[0, 3, 7], [0, 3, 7], [0, 4, 7], [0, 4, 7]], kick: [0, 4, 8, 12], snare: [4, 12], bass: [0, 2, 3, 4, 6, 7, 8, 10, 11, 12, 14], bassWave: 'sawtooth', arpWave: 'sawtooth', arpEvery: 1, scale: [0, 3, 5, 7, 10], openHat: true };
-  // zombie mode has its own horror soundtrack (Beatdown / lobby keep the playlist above)
-  // each zombie song has a fixed 8-note motif (semitones over the root, null = rest) so it has a hook you remember;
-  // layers are added by `intensity` (calm -> tension strings -> combat drums + bass), like L4D's adaptive score
+  const SRUSH = { name: 'SUDDEN DEATH', bpm: 142, tonic: 55, roots: [55, 43.65, 49, 41.2], chords: [[0, 3, 7], [0, 4, 7], [0, 4, 7], [0, 3, 7]], kick: [0, 4, 8, 12], snare: [4, 12], bass: [0, 2, 4, 6, 8, 10, 12, 14], bassWave: 'sawtooth', arpWave: 'triangle', arpEvery: 2, scale: [0, 2, 3, 5, 7, 8, 10], openHat: true, hook: [12, 12, 10, 7, 8, 7, 5, 3] };
+
+  // Zombie Shootout adaptive soundtrack: moody dark-action cinematic synthwave in true musical minor keys!
+  // Zero minor-second screeches, zero tritone mud, zero colliding heartbeats & kicks; hooks stay in-key via `tonic`.
   const ZTRACKS = [
-    { name: 'DEAD CITY', bpm: 72, roots: [55, 51.91, 55, 46.25], scale: [0, 1, 3, 5, 7, 8], beat: [0, 3], bell: true, motif: [0, 3, 1, null, 0, 7, 5, 1] },
-    { name: 'OUTBREAK', bpm: 100, roots: [49, 46.25, 43.65, 46.25], scale: [0, 1, 3, 5, 6, 8], beat: [0, 10], pulse: true, drive: true, motif: [0, 0, 3, 5, 6, 5, 3, 1] },
-    { name: 'NO SIGNAL', bpm: 86, roots: [49, 49, 46.25, 51.91], scale: [0, 1, 3, 6, 7, 10], beat: [0, 6, 10], pulse: true, ticker: true, motif: [7, null, 6, 3, 1, null, 0, null] },
-    { name: 'LAST LIGHT', bpm: 64, roots: [43.65, 41.2, 43.65, 38.89], scale: [0, 2, 3, 7, 8], beat: [0, 8], keys: true, wind: true, motif: [0, 2, 3, 7, 8, 7, 3, 2] },
-    // 2026-12-01 owner: "put in more on the background music" — four more zombie songs, each with its own new layer
-    { name: 'NIGHT SHIFT', bpm: 98, roots: [46.25, 46.25, 43.65, 41.2], scale: [0, 1, 3, 5, 7, 8], beat: [0, 8], arp: [0, 12, 7, 12, 0, 12, 8, 12], motif: [12, null, 11, 7, 8, null, 7, 3] },
-    { name: 'CHAPEL OF RUGS', bpm: 62, roots: [55, 49, 51.91, 46.25], scale: [0, 2, 3, 5, 7, 8], beat: [0], choir: true, bell: true, wind: true, motif: [7, null, 8, 7, 3, null, 2, 0] },
-    { name: 'OPERATION HODL', bpm: 112, roots: [43.65, 43.65, 49, 41.2], scale: [0, 2, 3, 5, 7, 10], beat: [0, 10], march: true, drive: true, motif: [0, 3, 5, 7, 5, 3, 7, 10] },
-    { name: 'GHOST CHAIN', bpm: 84, roots: [49, 51.91, 46.25, 49], scale: [0, 1, 3, 6, 7, 8], beat: [0, 6], piano: true, pulse: true, motif: [0, 7, 6, 3, 1, 3, 6, null] }
+    { name: 'DEAD CITY', bpm: 88, tonic: 55, roots: [55, 43.65, 65.41, 49], chords: [[0, 3, 7], [0, 4, 7], [0, 4, 7], [0, 4, 7]], scale: [0, 2, 3, 5, 7, 8, 10], beat: [0, 8], bell: true, motif: [12, null, 10, 7, 8, null, 7, 3] },
+    { name: 'OUTBREAK', bpm: 112, tonic: 73.42, roots: [73.42, 58.27, 65.41, 55], chords: [[0, 3, 7], [0, 4, 7], [0, 4, 7], [0, 3, 7]], scale: [0, 2, 3, 5, 7, 8, 10], beat: [0, 10], pulse: true, drive: true, motif: [0, 3, 7, null, 8, 7, 5, 3] },
+    { name: 'NO SIGNAL', bpm: 96, tonic: 49, roots: [49, 65.41, 43.65, 58.27], chords: [[0, 3, 7], [0, 3, 7], [0, 4, 7], [0, 4, 7]], scale: [0, 2, 3, 5, 7, 8, 10], beat: [0, 8], pulse: true, ticker: true, motif: [7, null, 10, 7, 5, null, 3, 0] },
+    { name: 'LAST LIGHT', bpm: 82, tonic: 55, roots: [55, 65.41, 43.65, 49], chords: [[0, 3, 7], [0, 4, 7], [0, 4, 7], [0, 4, 7]], scale: [0, 2, 3, 5, 7, 8, 10], beat: [0, 8], keys: true, motif: [0, 3, 7, 10, 8, 7, 5, 3] },
+    { name: 'NIGHT SHIFT', bpm: 108, tonic: 73.42, roots: [73.42, 73.42, 58.27, 65.41], chords: [[0, 3, 7], [0, 3, 7], [0, 4, 7], [0, 4, 7]], scale: [0, 2, 3, 5, 7, 8, 10], beat: [0, 8], arp: [0, 1, 2, 1, 0, 2, 1, 2], motif: [12, null, 10, 7, 8, null, 7, 5] },
+    { name: 'CHAPEL OF RUGS', bpm: 78, tonic: 55, roots: [55, 43.65, 49, 41.2], chords: [[0, 3, 7], [0, 4, 7], [0, 4, 7], [0, 3, 7]], scale: [0, 2, 3, 5, 7, 8, 10], beat: [0], choir: true, bell: true, motif: [7, null, 8, 7, 5, null, 3, 0] },
+    { name: 'OPERATION HODL', bpm: 118, tonic: 49, roots: [49, 43.65, 58.27, 65.41], chords: [[0, 3, 7], [0, 4, 7], [0, 4, 7], [0, 3, 7]], scale: [0, 2, 3, 5, 7, 8, 10], beat: [0, 8], march: true, drive: true, motif: [0, 3, 5, 7, 10, 7, 5, 3] },
+    { name: 'GHOST CHAIN', bpm: 94, tonic: 55, roots: [55, 49, 43.65, 49], chords: [[0, 3, 7], [0, 4, 7], [0, 4, 7], [0, 4, 7]], scale: [0, 2, 3, 5, 7, 8, 10], beat: [0, 6], piano: true, pulse: true, motif: [0, 7, 5, 3, 5, 7, 10, null] }
   ];
-  const ZRUSH = { name: "THEY'RE HERE", bpm: 150, roots: [55, 55, 51.91, 49], scale: [0, 1, 3, 5, 6, 8], hard: true };
-  const ZRUSH2 = { name: 'NO EXIT LIQUIDITY', bpm: 162, roots: [49, 49, 46.25, 43.65], scale: [0, 1, 3, 5, 7, 8], hard: true, arp: [0, 12, 0, 13, 0, 12, 7, 6] };
-  let rushAlt = false;
+  // 3 driving, melodic horde combat tracks (dark action synthwave — energetic, clean, zero screech!)
+  const ZRUSH_LIST = [
+    { name: 'FINAL STAND', bpm: 132, tonic: 55, roots: [55, 43.65, 49, 41.2], chords: [[0, 3, 7], [0, 4, 7], [0, 4, 7], [0, 3, 7]], scale: [0, 2, 3, 5, 7, 8, 10], hard: true, motif: [12, null, 10, 12, 7, null, 5, 7, 8, null, 7, 5, 7, null, 3, null] },
+    { name: 'NO EXIT LIQUIDITY', bpm: 138, tonic: 49, roots: [49, 65.41, 43.65, 58.27], chords: [[0, 3, 7], [0, 3, 7], [0, 4, 7], [0, 4, 7]], scale: [0, 2, 3, 5, 7, 8, 10], hard: true, arp: [0, 1, 2, 1, 0, 2, 1, 2], motif: [7, 7, 10, 12, null, 10, 7, 5, 3, null, 5, 7, 10, null, 7, null] },
+    { name: 'CITADEL OVERDRIVE', bpm: 136, tonic: 73.42, roots: [73.42, 58.27, 65.41, 55], chords: [[0, 3, 7], [0, 4, 7], [0, 4, 7], [0, 3, 7]], scale: [0, 2, 3, 5, 7, 8, 10], hard: true, arp: [0, 2, 1, 2, 0, 1, 2, 1], motif: [0, null, 3, 7, 10, null, 8, 7, 5, null, 7, 3, 2, null, 0, null] }
+  ];
+  let rushIdx = 0;
   const BARS_PER_SONG = 32;
   let trackIdx = 0, rush = false, songBar = 0, melody = [], onTrackChange = null, theme = 'main';
   const list = () => (theme === 'zombie' ? ZTRACKS : theme === 'shootout' ? STRACKS : TRACKS);
-  const cur = () => (theme === 'zombie' ? (rush ? (rushAlt ? ZRUSH2 : ZRUSH) : ZTRACKS[trackIdx % ZTRACKS.length]) : theme === 'shootout' ? (rush ? SRUSH : STRACKS[trackIdx % STRACKS.length]) : rush ? RUSH : TRACKS[trackIdx % TRACKS.length]);
+  const cur = () => (theme === 'zombie' ? (rush ? ZRUSH_LIST[rushIdx % ZRUSH_LIST.length] : ZTRACKS[trackIdx % ZTRACKS.length]) : theme === 'shootout' ? (rush ? SRUSH : STRACKS[trackIdx % STRACKS.length]) : rush ? RUSH : TRACKS[trackIdx % TRACKS.length]);
+
   const pad = (type, f, dur, vol, at, filterHz, detune = 0) => {
-    if (load > 0.5 && detune !== 0) return; // only the un-detuned layer in a busy fight
+    if (load > 0.5 && detune !== 0) return;
     const o = ctx.createOscillator();
     o.type = type;
     o.frequency.setValueAtTime(f, at);
     o.detune.value = detune;
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, at);
-    g.gain.linearRampToValueAtTime(vol, at + dur * 0.35);
+    g.gain.linearRampToValueAtTime(vol, at + Math.min(0.45, dur * 0.35));
     g.gain.linearRampToValueAtTime(0.0001, at + dur);
     const fl = ctx.createBiquadFilter();
     fl.type = 'lowpass';
@@ -820,44 +910,43 @@ const sfx = (() => {
     o.stop(at + dur + 0.05);
   };
   const semis = (f, n) => f * Math.pow(2, n / 12);
-  // sidechain-style pump: bass and pads dip for an instant on every kick, which is what makes a mix "breathe"
-  // Always anchor at 1.0 before dipping so rapid double-scheduled hits never trap harmBus near zero in Chrome WebAudio.
-  const duck = (t, depth, rel) => {
+  // smooth musical sidechain pump (never traps harmBus near zero; called once per kick)
+  const duck = (t, depth = 0.68, rel = 0.16) => {
+    if (!harmBus) return;
     const g = harmBus.gain;
     g.cancelScheduledValues(t);
     g.setValueAtTime(1, t);
-    g.linearRampToValueAtTime(Math.max(0.45, depth), t + 0.012);
+    g.linearRampToValueAtTime(Math.max(0.55, depth), t + 0.012);
     g.linearRampToValueAtTime(1, t + rel);
   };
-  // drum kit (all synthesised): a kick with a beater click, a snare with a body tone, tight hats, toms
+  // Tight dry drum kit: punchy, crisp, never muddy
   const kick = (t, vol, deep) => {
-    tone('sine', deep ? 130 : 170, 42, deep ? 0.34 : 0.24, 0.95 * vol, musicBus, t);
-    tone('triangle', 1000, 140, 0.02, 0.16 * vol, musicBus, t);
-    hiss(0.012, 0.22 * vol, 'highpass', 3200, null, musicBus, t);
-    duck(t, 0.5, 0.2);
+    tone('sine', deep ? 128 : 158, 44, deep ? 0.24 : 0.19, 0.78 * vol, musicBus, t);
+    tone('triangle', 760, 120, 0.018, 0.14 * vol, musicBus, t);
+    duck(t, 0.68, 0.15);
   };
   const snare = (t, vol, big) => {
-    hiss(big ? 0.24 : 0.17, 0.42 * vol, 'bandpass', 2300, 1000, musicBus, t);
-    tone('triangle', 240, 140, 0.1, 0.24 * vol, musicBus, t);
-    if (big) hiss(0.05, 0.2 * vol, 'highpass', 4500, null, musicBus, t + 0.011); // a second slap = clap
+    hiss(big ? 0.18 : 0.13, 0.3 * vol, 'bandpass', 2200, 1100, musicBus, t);
+    tone('triangle', 225, 130, 0.085, 0.22 * vol, musicBus, t);
+    if (big) hiss(0.04, 0.14 * vol, 'highpass', 4200, null, musicBus, t + 0.008);
   };
-  const hat = (t, open, vol) => hiss(open ? 0.14 : 0.035, vol, 'highpass', open ? 6500 : 8500, null, musicBus, t);
+  const hat = (t, open, vol) => hiss(open ? 0.11 : 0.028, vol * 0.85, 'highpass', open ? 6800 : 8800, null, musicBus, t);
   const tom = (t, f, vol) => {
-    tone('sine', f, f * 0.5, 0.38, vol, musicBus, t);
-    hiss(0.05, vol * 0.3, 'bandpass', f * 6, f * 2, musicBus, t);
+    tone('sine', f, f * 0.55, 0.24, vol * 0.62, musicBus, t);
+    hiss(0.035, vol * 0.18, 'bandpass', f * 5, f * 2, musicBus, t);
   };
-  // a detuned pair of oscillators through a filter that opens and closes on every note: much fatter than one raw osc
+  // Warm detuned synth voice with smooth low-pass contour
   const voice = (type, f, dur, vol, at, cutHz, o = {}) => {
-    const bus = o.bus || harmBus, det = o.det == null ? 7 : o.det, top = Math.max(200, cutHz);
+    const bus = o.bus || harmBus, det = o.det == null ? 6 : o.det, top = Math.max(220, cutHz);
     const fl = ctx.createBiquadFilter();
     fl.type = 'lowpass';
-    fl.Q.value = o.q || 1;
-    fl.frequency.setValueAtTime(top * 0.3, at);
-    fl.frequency.exponentialRampToValueAtTime(top, at + Math.min(0.1, dur * 0.4));
-    fl.frequency.exponentialRampToValueAtTime(Math.max(120, top * 0.35), at + dur);
+    fl.Q.value = Math.min(2.2, o.q || 0.9);
+    fl.frequency.setValueAtTime(top * 0.38, at);
+    fl.frequency.exponentialRampToValueAtTime(top, at + Math.min(0.08, dur * 0.35));
+    fl.frequency.exponentialRampToValueAtTime(Math.max(150, top * 0.4), at + dur);
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, at);
-    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol * 0.6), at + (o.atk || 0.01));
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol * 0.58), at + (o.atk || 0.008));
     g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
     fl.connect(g);
     g.connect(bus);
@@ -868,172 +957,200 @@ const sfx = (() => {
       os.detune.value = d;
       os.connect(fl);
       os.start(at);
-      os.stop(at + dur + 0.05);
+      os.stop(at + dur + 0.04);
     });
   };
-  // filtered noise that swells up into the next section
   const riser = (t, dur, vol) => {
     const n = ctx.createBufferSource();
     n.buffer = noiseBuf;
     n.loop = true;
     const f = ctx.createBiquadFilter();
     f.type = 'bandpass';
-    f.Q.value = 1.5;
-    f.frequency.setValueAtTime(300, t);
-    f.frequency.exponentialRampToValueAtTime(6000, t + dur);
+    f.Q.value = 1.2;
+    f.frequency.setValueAtTime(320, t);
+    f.frequency.exponentialRampToValueAtTime(3600, t + dur);
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(vol, t + dur * 0.95);
+    g.gain.exponentialRampToValueAtTime(vol * 0.65, t + dur * 0.92);
     g.gain.linearRampToValueAtTime(0.0001, t + dur + 0.04);
     n.connect(f);
     f.connect(g);
     g.connect(leadBus);
     n.start(t);
-    n.stop(t + dur + 0.1);
+    n.stop(t + dur + 0.08);
   };
+  const smoothSwap = () => {
+    if (!ctx || !musicMix) return;
+    const t = ctx.currentTime;
+    musicMix.gain.cancelScheduledValues(t);
+    musicMix.gain.setValueAtTime(musicMix.gain.value || 1, t);
+    musicMix.gain.linearRampToValueAtTime(0.25, t + 0.04);
+    musicMix.gain.linearRampToValueAtTime(1, t + 0.22);
+  };
+
   const scheduleHorror = (tr, st, t) => {
     const STEP = 60 / tr.bpm / 4;
-    const s16 = st % 16, bar = Math.floor(st / 16) % 4, root = tr.roots[bar];
-    const section = songBar < 2 ? 0 : songBar < 8 ? 1 : 2;
+    const s16 = st % 16, bar = Math.floor(st / 16) % 4;
+    const root = tr.roots[bar], tonic = tr.tonic || tr.roots[0];
+    const ch = (tr.chords && tr.chords[bar]) || [0, 3, 7];
+    const section = songBar < 2 ? 0 : songBar < 6 ? 1 : 2;
+
     if (tr.hard) {
-      // the horde is here: pounding toms, a grinding saw ostinato, shrieking string stabs
-      if ([0, 3, 6, 8, 10, 11, 14].includes(s16)) {
-        tom(t, s16 % 8 === 0 ? 120 : 175, 0.85);
-        duck(t, 0.6, 0.14);
+      // HORDE COMBAT SCORE: driving dark-action synthwave (clean punchy drums, rolling in-key bass, heroic lead hook, warm chords)
+      const isFill = songBar % 8 === 7 && s16 >= 12;
+      if (s16 === 0 || s16 === 4 || s16 === 8 || s16 === 10 || s16 === 12) kick(t, s16 === 10 ? 0.65 : 0.88, true);
+      if (isFill) {
+        snare(t, 0.35 + (s16 - 12) * 0.12, false);
+        tom(t, 165 - (s16 - 12) * 18, 0.42);
+      } else if (s16 === 4 || s16 === 12) {
+        snare(t, 0.78, true);
       }
-      if (s16 % 2 === 0) voice('sawtooth', root * (s16 % 8 === 6 ? 2 : 1), STEP * 1.1, 0.3, t, 800 + intensity * 800, { det: 9, q: 3 });
-      if (s16 % 2 === 1) hat(t, false, 0.08 + intensity * 0.05);
-      if (s16 === 4 || s16 === 12) snare(t, 0.8, true);
-      if (s16 === 0 && bar % 2 === 0) {
-        pad('sawtooth', semis(root * 8, 1), STEP * 7, 0.05, t, 3600);
-        pad('sawtooth', semis(root * 8, 0), STEP * 7, 0.05, t, 3600, 12);
-      }
-      if (s16 === 0 && bar === 3) riser(t, STEP * 16, 0.1);
-      if (s16 === 15 && bar === 3) tone('sawtooth', semis(root * 16, 6), semis(root * 8, 0), STEP * 3, 0.05, leadBus, t, 4000);
-      if (tr.arp && load <= 0.5) voice('square', semis(root * 4, tr.arp[s16 % 8]), STEP * 0.9, 0.04, t, 2600, { bus: leadBus, det: 3, atk: 0.003 });
-      return;
-    }
-    // NEW LAYERS (2026-12-01)
-    // 80s horror-synth arpeggio (a ticking 16th-note figure, gets brighter as they close in)
-    if (tr.arp && section > 0 && load <= 0.7) voice('square', semis(root * 4, tr.arp[s16 % 8]), STEP * 0.85, 0.035 + intensity * 0.025, t, 900 + intensity * 2600, { bus: leadBus, det: 2, atk: 0.003 });
-    // choir: slow "aah" chords (three detuned voices through a vowel-ish band)
-    if (tr.choir && s16 === 0 && bar % 2 === 0 && load <= 0.5) [0, 3, 7].forEach((n, i) => {
-      voice('sawtooth', semis(root * 4, n), STEP * 30, 0.026, t + i * 0.05, 1100, { bus: leadBus, det: 7, atk: 0.9, q: 4 });
-      voice('triangle', semis(root * 2, n), STEP * 30, 0.03, t + i * 0.05, 700, { det: -5, atk: 1.1 });
-    });
-    // march: a military snare roll pattern under the drive (the squad is on an operation)
-    if (tr.march && section > 0) {
-      if ([0, 3, 4, 6, 8, 11, 12, 14, 15].includes(s16)) snare(t, s16 % 4 === 0 ? 0.32 : 0.14, false);
-      if (s16 === 0 || s16 === 8) tom(t, root * 2, 0.4);
-    }
-    // piano: a sparse, slightly out-of-tune piano line (fast attack, short decay)
-    if (tr.piano && (s16 % 4 === 0 || s16 === 6) && Math.random() < 0.8) {
-      const n = tr.scale[(s16 / 2 + bar * 3) % tr.scale.length];
-      voice('triangle', semis(root * 8, n), STEP * 3.2, 0.07, t, 3400, { bus: leadBus, det: 9, atk: 0.002 });
-      if (s16 === 0) voice('sine', semis(root * 4, 0), STEP * 6, 0.06, t, 1200, { atk: 0.002 });
-    }
-    // drone bed every bar: detuned saws under a low sine
-    if (s16 === 0) {
-      const L = STEP * 16;
-      pad('sawtooth', root, L * 1.05, 0.07, t, 340 + intensity * 400);
-      pad('sawtooth', root, L * 1.05, 0.06, t, 300, 9);
-      pad('sine', root / 2, L * 1.05, 0.16, t, 200);
-      if (section > 0) pad('triangle', semis(root * 2, 6), L * 1.05, 0.02, t, 900, -6); // a cold tritone shimmer
-      if (bar === 0 && songBar % 4 === 0) tone('sine', 46, 28, 2.2, 0.55, musicBus, t); // far-off boom
-    }
-    // heartbeat (lub-dub); it quickens when zombies get close
-    const beats = intensity > 0.6 ? [0, 3, 8, 11] : tr.beat;
-    if (beats.includes(s16)) {
-      tone('sine', 72, 38, 0.2, 0.7, musicBus, t);
-      tone('sine', 64, 34, 0.16, 0.38, musicBus, t + STEP * 1.5);
-      duck(t, 0.7, 0.18);
-    }
-    if (tr.pulse && s16 % 2 === 0) voice('square', root * 2, STEP * 0.8, 0.07 + intensity * 0.05, t, 420 + intensity * 1400, { det: 5 });
-    // TENSION layer: low tremolo strings creep in when zombies are around
-    if (intensity >= 0.3 && load <= 0.5 && s16 % 2 === 0) voice('sawtooth', semis(root * 2, [0, 0, 1, 0][(s16 / 2) % 4]), STEP * 1.9, 0.035 + intensity * 0.03, t, 650 + intensity * 700, { det: 8, atk: 0.04 });
-    // COMBAT layer: a real groove when the fight is on (or always, quietly, on the driving track)
-    const combat = intensity >= 0.6 ? 1 : tr.drive && section > 0 ? 0.55 : 0;
-    if (combat) {
-      if (s16 === 0 || s16 === 8 || (combat === 1 && (s16 === 6 || s16 === 14))) kick(t, 0.75 * combat, true);
-      if (s16 === 4 || s16 === 12) snare(t, 0.55 * combat, combat === 1 && section === 2);
+      if (s16 % 2 === 1) hat(t, s16 === 15, 0.075);
+      else if (s16 % 4 === 2) hat(t, true, 0.065);
+      // Driving rolling 8th-note bass with clean sub
       if (s16 % 2 === 0) {
         const oct = s16 % 8 === 6 ? 2 : 1;
-        voice('sawtooth', root * oct, STEP * 1.5, 0.22 * combat, t, 480 + intensity * 900, { det: 4, q: 3 });
+        voice('sawtooth', root * oct, STEP * 1.45, 0.26, t, 680 + intensity * 420, { det: 5, q: 1.4 });
+        tone('sine', root, 0, STEP * 1.35, 0.22, harmBus, t);
       }
+      // Warm minor/major chord pad on each bar downbeat (100% consonant!)
+      if (s16 === 0) {
+        ch.forEach((n, i) => pad('triangle', semis(root * 4, n), STEP * 15, 0.032, t, 1450, (i - 1) * 4));
+      }
+      // Subtle sparkling chord arpeggio (never piercing)
+      if (tr.arp && load <= 0.5 && s16 % 2 === 0) {
+        const ci = tr.arp[(s16 / 2) % tr.arp.length] % ch.length;
+        voice('triangle', semis(root * 4, ch[ci] + (s16 % 8 === 4 ? 12 : 0)), STEP * 1.3, 0.045, t, 2200, { bus: leadBus, det: 3, atk: 0.005 });
+      }
+      // Memorable in-key action lead melody (16-step phrase, warm 290–750 Hz range)
+      if (tr.motif && s16 % 2 === 0) {
+        const idx = ((bar % 2) * 8 + (s16 / 2)) % tr.motif.length;
+        const m = tr.motif[idx];
+        if (m !== null && m !== undefined) {
+          const leadF = semis(tonic * 4, m);
+          voice('sawtooth', leadF, STEP * 2.2, 0.068, t, 2100, { bus: leadBus, det: 6, atk: 0.008 });
+          voice('triangle', leadF * 2, STEP * 1.8, 0.036, t, 2600, { bus: leadBus, det: 3, atk: 0.006 });
+        }
+      }
+      // Subtle bar-8 transition breath
+      if (s16 === 0 && songBar % 8 === 7) riser(t, STEP * 16, 0.06);
+      return;
+    }
+
+    // ---- Adaptive Zombie Exploration -> Tension -> Combat Score ----
+    const combat = intensity >= 0.55 ? 1 : tr.drive && section > 0 ? 0.65 : 0;
+
+    // Warm, consonant dark chord bed every bar (no tritone mud!)
+    if (s16 === 0) {
+      const L = STEP * 16;
+      pad('triangle', root, L * 1.02, 0.11, t, 260);
+      ch.forEach((n, i) => pad('sawtooth', semis(root * 2, n), L * 1.02, 0.024 + intensity * 0.008, t, 780 + intensity * 380, (i - 1) * 5));
+    }
+
+    // Drums: clean combat groove when fighting, OR soft atmospheric heartbeat when calm (NEVER both colliding!)
+    if (combat) {
+      if (s16 === 0 || s16 === 8 || (combat === 1 && (s16 === 4 || s16 === 12))) kick(t, 0.76 * combat, true);
+      if (s16 === 4 || s16 === 12) snare(t, 0.62 * combat, combat === 1 && section === 2);
+      if (s16 % 2 === 0) {
+        const oct = s16 % 8 === 6 ? 2 : 1;
+        voice('sawtooth', root * oct, STEP * 1.45, 0.2 * combat, t, 560 + intensity * 540, { det: 4, q: 1.5 });
+      }
+      if (s16 % 2 === 1) hat(t, false, 0.045 * combat);
       if (s16 % 4 === 2) hat(t, true, 0.05 * combat);
-    }
-    if (tr.ticker && s16 % 4 === 0) hiss(0.015, 0.09, 'highpass', 9000, null, musicBus, t);
-    if (intensity > 0.4 && s16 % 2 === 1) hiss(0.02, 0.04 + intensity * 0.05, 'highpass', 9500, null, musicBus, t);
-    if (intensity > 0.55 && (s16 === 0 || s16 === 8)) tom(t, root * 3, 0.45); // war drums, far away, getting closer
-    if (tr.keys && (s16 === 0 || s16 === 8) && section > 0) [0, 3, 7].forEach((n, i) => voice('triangle', semis(root * 4, n), STEP * 7, 0.05, t + i * 0.03, 1800, { bus: leadBus, det: 4, atk: 0.02 }));
-    if (tr.wind && s16 === 0 && bar % 2 === 0) hiss(STEP * 24, 0.05, 'bandpass', 260, 900, musicBus, t);
-    // music box: a lonely bell line; the shared echo + room reverb do the rest
-    // the song's motif: a lonely music box when calm, a darker saw lead doubling it in a fight
-    if ((tr.bell || tr.motif || section === 2) && section > 0 && s16 % 4 === 0 && (tr.motif || Math.random() < 0.55)) {
-      const mot = tr.motif || melody;
-      const m = mot[(s16 / 4 + bar * 4) % 8];
-      if (m !== null && m !== undefined) {
-        voice('triangle', semis(root * 16, m), STEP * 6, 0.065, t, 5200, { bus: leadBus, det: 3, atk: 0.004 });
-        if (combat && section === 2) voice('sawtooth', semis(root * 8, m), STEP * 3.5, 0.045, t, 2400, { bus: leadBus, det: 6, atk: 0.01 });
+    } else {
+      if (tr.beat.includes(s16)) {
+        tone('sine', 74, 42, 0.18, 0.42, musicBus, t);
+        duck(t, 0.78, 0.16);
+      }
+      if (tr.pulse && s16 % 2 === 0) {
+        voice('triangle', root * 2, STEP * 1.1, 0.08 + intensity * 0.04, t, 540 + intensity * 600, { det: 3 });
       }
     }
-    // a dissonant string swell now and then, with a riser into it
-    if (section === 2 && bar === 3 && s16 === 0) riser(t, STEP * 16, 0.06);
-    if (section === 2 && bar === 3 && s16 === 8) {
-      pad('sawtooth', semis(root * 4, 1), STEP * 10, 0.035, t, 2200);
-      pad('sawtooth', semis(root * 4, 0), STEP * 10, 0.035, t, 2200, -8);
+
+    // Song-specific signature layers (all consonant & warm)
+    if (tr.arp && section > 0 && load <= 0.7 && s16 % 2 === 0) {
+      const ci = tr.arp[(s16 / 2) % tr.arp.length] % ch.length;
+      voice('triangle', semis(root * 4, ch[ci]), STEP * 1.1, 0.048, t, 1600 + intensity * 900, { bus: leadBus, det: 3, atk: 0.005 });
     }
-    // something metal clanks somewhere in the dark
-    if (Math.random() < 0.012) {
-      tone('square', 500 + Math.random() * 900, 180, 0.09, 0.025, leadBus, t, 2500);
-      hiss(0.12, 0.03, 'bandpass', 2000, 800, leadBus, t);
+    if (tr.choir && s16 === 0 && bar % 2 === 0 && load <= 0.5) {
+      ch.forEach((n, i) => voice('triangle', semis(root * 4, n), STEP * 28, 0.032, t + i * 0.04, 1150, { bus: leadBus, det: 6, atk: 0.75 }));
+    }
+    if (tr.march && section > 0 && !combat) {
+      if ([0, 4, 8, 12, 14].includes(s16)) snare(t, s16 % 4 === 0 ? 0.24 : 0.12, false);
+    }
+    if (tr.piano && (s16 % 4 === 0 || s16 === 6)) {
+      const n = ch[(Math.floor(s16 / 4) + bar) % ch.length];
+      voice('triangle', semis(root * 4, n), STEP * 3.0, 0.068, t, 2400, { bus: leadBus, det: 4, atk: 0.003 });
+    }
+    if (tr.keys && (s16 === 0 || s16 === 8) && section > 0) {
+      ch.forEach((n, i) => voice('triangle', semis(root * 4, n), STEP * 6.5, 0.044, t + i * 0.025, 1700, { bus: leadBus, det: 3, atk: 0.015 }));
+    }
+    if (tr.ticker && s16 % 4 === 0) hat(t, false, 0.045);
+
+    // Tension strings (smooth octave fifths, never harsh)
+    if (intensity >= 0.3 && load <= 0.5 && s16 % 4 === 0) {
+      voice('sawtooth', semis(root * 2, ch[s16 === 8 ? 2 : 0]), STEP * 3.2, 0.036 + intensity * 0.02, t, 880 + intensity * 520, { det: 6, atk: 0.04 });
+    }
+
+    // In-key memorable motif hook (warm bell/synth range using track tonic)
+    if (tr.motif && s16 % 2 === 0 && (section > 0 || tr.bell)) {
+      const m = tr.motif[((bar % 2) * 8 + (s16 / 2)) % tr.motif.length];
+      if (m !== null && m !== undefined) {
+        const mf = semis(tonic * 4, m);
+        voice('triangle', mf * (tr.bell ? 2 : 1), STEP * 3.4, 0.058, t, 2600, { bus: leadBus, det: 3, atk: 0.005 });
+        if (combat && section >= 1) voice('sawtooth', mf, STEP * 2.4, 0.048, t, 1900, { bus: leadBus, det: 5, atk: 0.008 });
+      }
     }
   };
+
   const newMelody = tr => {
-    // 8-step phrase from the song's scale; repeats so it becomes a hook
-    melody = Array.from({ length: 8 }, () => (Math.random() < 0.22 ? null : tr.scale[Math.floor(Math.random() * tr.scale.length)] + (Math.random() < 0.3 ? 12 : 0)));
+    // Musical stepwise 8-note phrase (never wild random jumps)
+    if (tr.hook) { melody = tr.hook.slice(); return; }
+    const sc = tr.scale || [0, 2, 3, 5, 7, 8, 10];
+    let idx = Math.floor(Math.random() * Math.min(4, sc.length));
+    melody = Array.from({ length: 8 }, (_, i) => {
+      if (i > 0 && Math.random() < 0.22) return null;
+      idx = Math.max(0, Math.min(sc.length - 1, idx + (Math.random() < 0.5 ? 1 : -1)));
+      return sc[idx];
+    });
   };
   newMelody(TRACKS[0]);
 
-  // arcade / Shootout songs: kick + snare + hats, a bass line with a sub, chord pads, an arp and a lead hook
+  // Beatdown / Shootout FFA & Siege tracks: clean dry drums, warm sub+bass, consonant pads & hooks
   const scheduleBeat = (tr, st, t) => {
     const STEP = 60 / tr.bpm / 4;
-    const s16 = st % 16, bar = Math.floor(st / 16) % 4, root = tr.roots[bar];
+    const s16 = st % 16, bar = Math.floor(st / 16) % 4, root = tr.roots[bar], tonic = tr.tonic || root;
     const heavy = theme === 'shootout';
-    const section = songBar < 4 ? 0 : songBar < 12 ? 1 : 2; // intro, build, full
+    const section = songBar < 2 ? 0 : songBar < 8 ? 1 : 2;
     const tt = t + (tr.swing && s16 % 2 === 1 ? tr.swing * STEP : 0);
     const lastBar = songBar % 8 === 7;
     const fill = lastBar && s16 >= 12;
-    // drums
-    if (tr.kick.includes(s16) || (rush && s16 % 2 === 0 && songBar % 4 === 3)) kick(tt, 1, tr.deep);
+    if (tr.kick.includes(s16) || (rush && s16 % 4 === 0)) kick(tt, 0.9, tr.deep);
     if (fill) {
-      snare(tt, 0.5 + (s16 - 12) * 0.15, false);
-      if (heavy) tom(tt, 190 - (s16 - 12) * 22, 0.55);
-    } else if (section > 0 && tr.snare.includes(s16)) snare(tt, 1, section === 2);
-    if (section > 0 && s16 % 2 === 0 && s16 % 4 !== 2) hat(tt, false, 0.06 + intensity * 0.05);
-    if (s16 % 4 === 2) hat(tt, !!tr.openHat, 0.12 + intensity * 0.1);
-    if ((intensity > 0.4 || rush) && s16 % 2 === 1) hat(tt, false, 0.05 + intensity * 0.04);
-    // bass: a filtered saw/square on top of a clean sub sine
+      snare(tt, 0.42 + (s16 - 12) * 0.12, false);
+      if (heavy) tom(tt, 175 - (s16 - 12) * 20, 0.45);
+    } else if (section > 0 && tr.snare.includes(s16)) snare(tt, 0.85, section === 2);
+    if (section > 0 && s16 % 2 === 0 && s16 % 4 !== 2) hat(tt, false, 0.055 + intensity * 0.035);
+    if (s16 % 4 === 2) hat(tt, !!tr.openHat, 0.09 + intensity * 0.06);
+    if ((intensity > 0.4 || rush) && s16 % 2 === 1) hat(tt, false, 0.045);
     if (tr.bass.includes(s16)) {
       const oct = tr.octaveJump ? (s16 % 4 === 2 ? 2 : 1) : s16 === 6 || s16 === 14 ? 2 : 1;
-      voice(tr.bassWave, root * oct, STEP * 1.7, tr.bassWave === 'square' ? 0.28 : 0.4, tt, 650 + intensity * 900, { det: 4, q: 2.5 });
-      tone('sine', root * oct, 0, STEP * 1.6, 0.26, harmBus, tt);
+      voice(tr.bassWave, root * oct, STEP * 1.6, tr.bassWave === 'square' ? 0.24 : 0.34, tt, 620 + intensity * 650, { det: 4, q: 1.6 });
+      tone('sine', root * oct, 0, STEP * 1.5, 0.24, harmBus, tt);
     }
-    // chord pad once a bar
-    if (section > 0 && s16 === 0) tr.chords[bar].forEach((n, i) => pad('sawtooth', semis(root * 4, n), STEP * 15.5, 0.02, t, 1300 + intensity * 900, (i - 1.5) * 5));
-    // arp and lead (these feed the echo)
+    if (section > 0 && s16 === 0) tr.chords[bar].forEach((n, i) => pad('triangle', semis(root * 4, n), STEP * 15.2, 0.026, t, 1450 + intensity * 500, (i - 1.5) * 4));
     if (section > 0 && s16 % tr.arpEvery === 0) {
       const ch = tr.chords[bar];
-      voice(tr.arpWave, semis(root * 8, ch[(s16 / tr.arpEvery) % ch.length]), STEP * 1.4, 0.05 + intensity * 0.04, tt, 2200 + intensity * 1800, { bus: leadBus, det: 6, atk: 0.006 });
+      voice(tr.arpWave, semis(root * 4, ch[(s16 / tr.arpEvery) % ch.length] + 12), STEP * 1.3, 0.045 + intensity * 0.025, tt, 2000 + intensity * 1000, { bus: leadBus, det: 4, atk: 0.006 });
     }
     if (section === 2 && s16 % 2 === 0) {
       const m = melody[(s16 / 2) % 8];
-      if (m !== null) voice(heavy ? 'sawtooth' : 'triangle', semis(root * 8, m), STEP * 2.4, heavy ? 0.075 : 0.12, tt, heavy ? 3000 : 4200, { bus: leadBus, det: 5 });
+      if (m !== null && m !== undefined) voice(heavy ? 'sawtooth' : 'triangle', semis((heavy ? tonic : root) * (heavy ? 4 : 8), m), STEP * 2.2, heavy ? 0.065 : 0.095, tt, heavy ? 2200 : 3200, { bus: leadBus, det: 5 });
     }
-    // section markers: a riser into the last bar of each 8, a crash on the downbeat after
-    if (s16 === 0 && section > 0 && lastBar) riser(t, STEP * 16, 0.09);
-    if (s16 === 0 && section > 0 && songBar % 8 === 0) hiss(1.0, 0.2, 'highpass', 5500, 3000, leadBus, t);
+    if (s16 === 0 && section > 0 && lastBar) riser(t, STEP * 16, 0.065);
+    if (s16 === 0 && section > 0 && songBar % 8 === 0) hiss(0.75, 0.14, 'highpass', 5800, 3200, leadBus, t);
   };
+
   const scheduleStep = (st, t) => {
     const s16 = st % 16;
     if (s16 === 0 && st > 0) {
@@ -1043,14 +1160,17 @@ const sfx = (() => {
         trackIdx = (trackIdx + 1) % list().length;
         newMelody(cur());
         if (onTrackChange) onTrackChange(cur().name);
-      } else if (songBar % 8 === 0) {
+      } else if (rush && theme === 'zombie' && songBar >= BARS_PER_SONG) {
+        songBar = 0;
+        rushIdx = (rushIdx + 1) % ZRUSH_LIST.length;
+        if (onTrackChange) onTrackChange(cur().name);
+      } else if (songBar % 8 === 0 && !cur().hook && !cur().motif) {
         newMelody(cur());
       }
     }
     const tr = cur();
     const STEP = 60 / tr.bpm / 4;
     if (s16 === 0 && delayNode) {
-      // keep the echo locked to the beat: a dotted eighth
       delayNode.delayTime.setTargetAtTime(STEP * 3, t, 0.05);
     }
     if (theme === 'zombie') scheduleHorror(tr, st, t);
@@ -1181,13 +1301,14 @@ const sfx = (() => {
     nextTrack(dir = 1) {
       ensure();
       const arr = list();
-      if (rush) {
-        rushAlt = !rushAlt;
+      if (rush && theme === 'zombie') {
+        rushIdx = (rushIdx + (dir >= 0 ? 1 : -1) + ZRUSH_LIST.length) % ZRUSH_LIST.length;
       } else {
         trackIdx = (trackIdx + (dir >= 0 ? 1 : -1) + arr.length) % arr.length;
       }
       songBar = 2;
       newMelody(cur());
+      smoothSwap();
       if (ctx) nextStepTime = ctx.currentTime + 0.05;
       if (musicOff) { musicOff = false; try { localStorage.setItem('ngmi_music_off', '0'); } catch (e) {} applyGains(0.06); }
       if (!musicTimer && wantTheme) musicTimer = setInterval(tick, 25);
@@ -1208,7 +1329,6 @@ const sfx = (() => {
     ctxState() { return ctx ? ctx.state : 'none'; },
     musicOn() { return !!musicTimer && !musicOff; },
     setIntensity(x) { intensity = Math.max(0, Math.min(1, x)); },
-    // busy-fight mode: slightly tighter reverb/echo while keeping the music clear and audible
     setLoad(x) {
       const l = x ? 1 : 0;
       if (l === load) return;
@@ -1216,15 +1336,16 @@ const sfx = (() => {
       if (!ctx) return;
       const t = ctx.currentTime;
       applyGains(0.35);
-      if (revInG) revInG.gain.setTargetAtTime(l ? 0.16 : 0.36, t, 0.4);
-      if (dsendG) dsendG.gain.setTargetAtTime(l ? 0.10 : 0.3, t, 0.4);
+      if (revInG) revInG.gain.setTargetAtTime(l ? 0.14 : 0.28, t, 0.4);
+      if (dsendG) dsendG.gain.setTargetAtTime(l ? 0.08 : 0.22, t, 0.4);
     },
     setRush(on) {
       if (rush === on) return;
       rush = on;
-      if (on) rushAlt = !rushAlt; // alternate the two horde themes
-      songBar = 4;
+      if (on && theme === 'zombie') rushIdx = (rushIdx + 1) % ZRUSH_LIST.length;
+      songBar = 2;
       newMelody(cur());
+      smoothSwap();
       if (onTrackChange) onTrackChange(cur().name);
     },
     onTrack(fn) { onTrackChange = fn; },
@@ -4112,7 +4233,7 @@ const SHOOT_WEAPONS = {
   rifle: { name: 'MOON RIFLE', short: 'RIFLE', icon: '🌙', dmg: 24, rate: 0.115, mag: 45, reload: 0.8, spread: 0.012, moveSpread: 0.03, pellets: 1, auto: true, recoil: 0.016, snd: 'shot_rifle', zoom: 1.4 },
   pistol: { name: 'GM PISTOL', short: 'PISTOL', icon: '🔫', dmg: 27, rate: 0.2, mag: 18, reload: 0.55, spread: 0.01, moveSpread: 0.02, pellets: 1, auto: false, recoil: 0.03, snd: 'shot_pistol', zoom: 1.25 },
   ak: { name: 'AK-47', short: 'AK-47', icon: '🔥', dmg: IS_TOUCH ? 31 : 44, rate: 0.1, mag: 45, reload: 0.95, spread: 0.016, moveSpread: 0.035, pellets: 1, auto: true, recoil: 0.024, snd: 'shot_ak', zoom: 1.45 },
-  smg: { name: 'DEGEN SMG', short: 'SMG', icon: '⚡', dmg: 15, rate: 0.068, mag: 60, reload: 0.75, spread: 0.028, moveSpread: 0.025, pellets: 1, auto: true, recoil: 0.011, snd: 'shot_pistol', zoom: 1.25 },
+  smg: { name: 'DEGEN SMG', short: 'SMG', icon: '⚡', dmg: 15, rate: 0.068, mag: 60, reload: 0.75, spread: 0.028, moveSpread: 0.025, pellets: 1, auto: true, recoil: 0.011, snd: 'shot_smg', zoom: 1.25 },
   shotgun: { name: 'FLOOR SWEEPER', short: 'SHOTGUN', icon: '💥', dmg: 13, rate: 0.8, mag: 10, reload: 1.0, spread: 0.085, moveSpread: 0.02, pellets: 9, auto: false, recoil: 0.07, snd: 'shot_shotgun', zoom: 1.15 },
   gatling: { name: 'WOODEN GATLING', short: 'GATLING', icon: '🌀', dmg: 13, rate: 0.04, slowRate: 0.17, mag: 200, reload: 1.4, spread: 0.03, moveSpread: 0.03, pellets: 1, auto: true, recoil: 0.005, snd: 'shot_gatling', zoom: 1.1, spinUp: true, vmScale: 0.48, hip: [0.3, -0.36, -0.62] },
   rpg: { name: 'RPG-7', short: 'RPG', icon: '🚀', dmg: IS_TOUCH ? 100 : 145, rate: IS_TOUCH ? 0.9 : 0.44, mag: IS_TOUCH ? 3 : 6, reload: IS_TOUCH ? 1.2 : 0.78, spread: 0.003, moveSpread: 0.01, pellets: 1, auto: !IS_TOUCH, recoil: IS_TOUCH ? 0.11 : 0.075, snd: 'shot_rpg', zoom: 1.35, rocket: true, rspeed: IS_TOUCH ? 48 : 74, vmScale: 0.6, hip: [0.3, -0.24, -0.5] },
@@ -10730,7 +10851,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         if (f.isMe) hurtFx(dmg * 0.5);
         return;
       }
-      if (zombie && f.isBot) dmg *= 0.7; // tougher squad: they soak hits so they can carry their weight
+      if (zombie && f.isBot) dmg *= DESK ? 0.88 : 0.7; // squad bots still soak a little extra, while strong desktop hordes can pressure them
       // 🛡️ ARMOR (Counter-Strike style Kevlar): the vest soaks 60 % of every hit until it's used up,
       // so a survivor is worn down in two layers (armor, then HP) instead of being shredded in seconds
       let soaked = 0;
@@ -11168,14 +11289,12 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       const dme = me.pos.distanceTo(point);
       me.shake = Math.max(me.shake, Math.max(0, (1.3 - dme / (22 * scale)) * Math.min(1.5, scale)));
       const spx = spatial(point, 90);
-      // back-to-back blasts: skip the sound inside 120 ms, play it quieter inside 600 ms
-      // (the master compressor ducks EVERYTHING under each boom, so a boom every second buries the music)
       const tB = performance.now(), gapB = tB - (world.boomSndAt || 0);
-      if (gapB > 120) {
+      if (gapB > 160) {
         world.boomSndAt = tB;
-        sfx.play('explode', Math.max(0.12, 1 - dme / 90) * (gapB < 600 ? 0.5 : 1), 1, spx.pan, Math.min(0.6, dme / 140));
+        sfx.play('explode', Math.max(0.1, 0.85 - dme / 95) * (gapB < 550 ? 0.55 : 1), 1, spx.pan, Math.min(0.65, dme / 130));
       }
-      if (scale > 1.2) sfx.play('roar', Math.max(0.05, 0.35 - dme / 120), 2.2, spx.pan, 0);
+      if (scale > 1.25 && gapB > 500) sfx.play('roar', Math.max(0.05, 0.25 - dme / 120), 2.0, spx.pan, 0.25);
       // snap scorch decal onto the ground or rooftop directly beneath the blast
       blastTmp.set(point.x, point.y + 0.25, point.z);
       const downD = rayGridHit(blastTmp, blastDown, 3.6);
@@ -11351,7 +11470,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       const ev = [5, r1(tgt.x), r1(tgt.z), r1(ax / al), r1(az / al)];
       net.pendingZfx.push(ev);
       announceNow('📞 SQUAD CALLS IN DYNAMITE', '#fbbf24');
-      sfx.play('radio', 0.6);
+      if (!isHeavyHorde()) sfx.play('radio', 0.45);
     };
     // ---- M2 MACHINE-GUN NEST (2026-12-01 owner: "something we can set up to defend the building") ----
     // A .50 cal on a tripod that you drop in front of you (V / the MG button on phones). It swivels to the nearest zombie
@@ -11609,10 +11728,10 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
                 turretTgt.set(z.pos.x + (Math.random() - 0.5) * 0.5, z.pos.y + z.s * (0.7 + Math.random() * 0.5), z.pos.z + (Math.random() - 0.5) * 0.5);
                 spawnTracer(turretMuzzle, turretTgt, 0xffc25a);
                 const kd = horiz;
-                const dmgScale = CITADEL ? (1.35 + 0.12 * Math.max(0, zW() - 1)) : (t.owner.isBot ? 1 + 0.1 * Math.max(0, zW() - 1) : 1);
-                hurtZombie(z, TURRET_DMG * dmgScale, false, t.owner, false, [(dx / kd) * 2.5, (dz / kd) * 2.5, 0.06]);
+                const dmgScale = CITADEL ? (t.permanent ? 0.92 + 0.07 * Math.max(0, zW() - 1) : 1.15 + 0.09 * Math.max(0, zW() - 1)) : (t.owner.isBot ? 1 + (DESK ? 0.07 : 0.1) * Math.max(0, zW() - 1) : 1);
+                hurtZombie(z, TURRET_DMG * dmgScale, false, t.owner, false, [(dx / kd) * (DESK ? 1.4 : 2.5), (dz / kd) * (DESK ? 1.4 : 2.5), DESK ? 0 : 0.06]);
                 t.flashT = 0.05;
-                if (!CITADEL || Math.random() < 0.45) play3d('shot_gatling', turretMuzzle, CITADEL ? 0.32 : 0.55, 0.62, 70);
+                if (!CITADEL || Math.random() < 0.24) play3d('shot_gatling', turretMuzzle, CITADEL ? 0.16 : 0.28, 0.64, 48);
               }
             }
           } else {
@@ -11630,7 +11749,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
             turretTgt.set(t.x + Math.sin(ga) * 30, t.y + 0.9, t.z + Math.cos(ga) * 30);
             spawnTracer(turretMuzzle, turretTgt, 0xffc25a);
             t.flashT = 0.05;
-            play3d('shot_gatling', turretMuzzle, 0.5, 0.62, 70);
+            play3d('shot_gatling', turretMuzzle, 0.24, 0.64, 48);
           }
           if (performance.now() - (t.seen || 0) > 2500) { removeTurret(t); continue; }
         }
@@ -11872,7 +11991,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       const hb = t.isZombie ? (t.def.hb || ZHB) : null;
       const sf = t.isZombie ? Math.sin(t.face) : 0, cf = t.isZombie ? Math.cos(t.face) : 0;
       // laptop squad: go for the head on anything that isn't sprinting at us point-blank, and lead moving targets
-      const goHead = sharp && !t.def.boss && (d0 > 6 || !movingT) && Math.random() < 0.55;
+      const goHead = sharp && !t.def.boss && (d0 > 6 || !movingT) && Math.random() < 0.42;
       const lead = sharp ? Math.min(0.12, d0 / 400) : 0;
       const aimX = (t.isZombie ? t.pos.x + sf * hb[5] * t.s : t.pos.x) + t.vel.x * lead;
       const aimY = t.isZombie ? t.s * (goHead ? hb[0] : hb[2]) : 1.3;
@@ -11884,13 +12003,17 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       queueTracer(muzzle, res.point);
       const vol = Math.max(0, 1 - me.pos.distanceTo(b.pos) / 70);
       b.shotN = (b.shotN || 0) + 1;
-      if (botGunKey(b) !== 'gatling' || b.shotN % 3 === 0) play3d('shot_ak', b.pos, 0.5, 1, 70);
+      const bgk = botGunKey(b);
+      if (bgk !== 'gatling' || b.shotN % 3 === 0) {
+        const bSnd = bgk === 'gatling' ? 'shot_gatling' : bgk === 'sniper' ? 'shot_sniper' : (bgk === 'shotgun' || bgk === 'auto12') ? 'shot_shotgun' : bgk === 'smg' ? 'shot_smg' : bgk === 'revolver' ? 'shot_revolver' : 'shot_ak';
+        play3d(bSnd, b.pos, bgk === 'gatling' ? 0.16 : 0.22, 0.96, 46);
+      }
       b.protT = 0;
       if (res.zombie) {
         // squad bots hit zombies hard so they pull their weight; each gun has its own punch (BOT_GUN)
         const P = botGun(b);
         const fall = P.pellets ? P.pellets * Math.max(0.25, 1 - d0 / 22) : 1; // buckshot: all pellets up close, fewer far away
-        hurtZombie(res.zombie, P.dmg * fall * (res.head ? 1.6 : 1) * (1 + (zW() - 1) * 0.17), res.head, b); // keeps pace with zombie HP (+16%/wave)
+        hurtZombie(res.zombie, P.dmg * fall * (res.head ? 1.55 : 1) * (1 + (zW() - 1) * (DESK ? 0.12 : 0.17)), res.head, b);
         if (vol > 0.2) hitFx(res.zombie, res.point, res.head);
       } else if (res.fighter) {
         damage(res.fighter, b, (b.golden ? 20 : b.wkey === 'gatling' ? 6 : 11) * (res.head ? 1.6 : 1) * BOT.dmg, res.head);
@@ -12072,7 +12195,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
               const aim = new THREE.Vector3(t.pos.x + (Math.random() - 0.5) * 2, t.pos.y + 0.9, t.pos.z + (Math.random() - 0.5) * 2);
               fireRocket(mz, aim.sub(mz).normalize(), b);
               b.protT = 0;
-              sfx.play('shot_rpg', Math.max(0, 1 - me.pos.distanceTo(b.pos) / 70) * 0.6);
+              play3d('shot_rpg', b.pos, 0.28, 1.02, 52);
             } else botShoot(b, t);
           } else {
             const gat = b.wkey === 'gatling' && !b.golden;
@@ -12214,31 +12337,32 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     };
     const pickKind = horde => {
       const w = zW(), r = Math.random();
-      const capM = CITADEL ? 14 : 1; // 1000-zombie waves keep special zombies surging across all 10+ hordes
+      const capM = CITADEL ? 14 : (DESK ? 2 : 1); // keep lively special zombies surging across desktop waves & Citadel hordes
       if (horde) {
         if (w >= 4 && (zd.bombers || 0) < (2 + Math.floor(w / 4)) * capM && r < 0.065) { zd.bombers = (zd.bombers || 0) + 1; return 'bomber'; }
         if (w >= 3 && (zd.pyros || 0) < (2 + Math.floor(w / 3)) * capM && r < 0.13) { zd.pyros = (zd.pyros || 0) + 1; return 'pyro'; }
-        if (CITADEL && r > 0.94) return 'brute';
-        if (CITADEL && r > 0.89) return 'diamond';
-        if (w >= 4 && r > 0.84) return 'jumper';
-        if (w >= 2 && r > 0.77) return 'chef';
-        if (CITADEL && r > 0.71) return 'riot';
-        return r < 0.46 ? 'runner' : r < 0.58 && w >= 3 ? 'crawler' : 'walker';
+        if ((CITADEL || DESK) && w >= 5 && r > 0.95) return 'charger';
+        if ((CITADEL || DESK) && r > (DESK ? 0.9 : 0.94)) return 'brute';
+        if ((CITADEL || DESK) && r > (DESK ? 0.85 : 0.89)) return 'diamond';
+        if (w >= (DESK ? 3 : 4) && r > (DESK ? 0.78 : 0.84)) return 'jumper';
+        if (w >= 2 && r > (DESK ? 0.71 : 0.77)) return 'chef';
+        if ((CITADEL || DESK) && r > (DESK ? 0.65 : 0.71)) return 'riot';
+        return r < (DESK ? 0.52 : 0.46) ? 'runner' : r < (DESK ? 0.62 : 0.58) && w >= 3 ? 'crawler' : 'walker';
       }
       let t = 0;
       if (w >= 3 && (zd.bombers || 0) < (1 + Math.floor(w / 3)) * capM && r < (t += 0.05 + w * 0.006)) { zd.bombers = (zd.bombers || 0) + 1; return 'bomber'; }
       if (w >= 2 && (zd.pyros || 0) < (2 + Math.floor(w / 3)) * capM && r < (t += 0.055 + w * 0.005)) { zd.pyros = (zd.pyros || 0) + 1; return 'pyro'; }
-      if (w >= 3 && (zd.riots || 0) < (1 + Math.floor(w / 3)) * capM && r < (t += 0.05 + w * 0.005)) { zd.riots = (zd.riots || 0) + 1; return 'riot'; }
-      if (w >= 2 && (zd.chefs || 0) < (2 + Math.floor(w / 2)) * capM && r < (t += 0.06 + w * 0.006)) { zd.chefs = (zd.chefs || 0) + 1; return 'chef'; }
-      if (w >= 4 && (zd.diamonds || 0) < (1 + Math.floor(w / 3)) * capM && r < (t += 0.05 + w * 0.005)) { zd.diamonds = (zd.diamonds || 0) + 1; return 'diamond'; }
-      if (w >= 5 && (zd.chargers || 0) < Math.max(1, Math.floor(w / 4)) * capM && r < (t += 0.035 + w * 0.004)) { zd.chargers = (zd.chargers || 0) + 1; return 'charger'; }
-      if (w >= 3 && (zd.jumpers || 0) < (2 + Math.floor(w / 2)) * capM && r < (t += 0.06 + w * 0.006)) { zd.jumpers = (zd.jumpers || 0) + 1; return 'jumper'; }
+      if (w >= 3 && (zd.riots || 0) < (1 + Math.floor(w / 3)) * capM && r < (t += (DESK ? 0.055 : 0.05) + w * 0.005)) { zd.riots = (zd.riots || 0) + 1; return 'riot'; }
+      if (w >= 2 && (zd.chefs || 0) < (2 + Math.floor(w / 2)) * capM && r < (t += (DESK ? 0.065 : 0.06) + w * 0.006)) { zd.chefs = (zd.chefs || 0) + 1; return 'chef'; }
+      if (w >= 4 && (zd.diamonds || 0) < (1 + Math.floor(w / 3)) * capM && r < (t += (DESK ? 0.055 : 0.05) + w * 0.005)) { zd.diamonds = (zd.diamonds || 0) + 1; return 'diamond'; }
+      if (w >= 5 && (zd.chargers || 0) < Math.max(1, Math.floor(w / (DESK ? 3 : 4))) * capM && r < (t += (DESK ? 0.045 + w * 0.005 : 0.035 + w * 0.004))) { zd.chargers = (zd.chargers || 0) + 1; return 'charger'; }
+      if (w >= 3 && (zd.jumpers || 0) < (2 + Math.floor(w / 2)) * capM && r < (t += (DESK ? 0.065 : 0.06) + w * 0.006)) { zd.jumpers = (zd.jumpers || 0) + 1; return 'jumper'; }
       if (w >= 2 && r < (t += 0.04 + w * 0.01)) return 'bloater';
       if (w >= 4 && zd.spitters < (1 + Math.floor(w / 3)) * capM && r < (t += 0.05 + w * 0.006)) { zd.spitters += 1; return 'spitter'; }
       if (w >= 3 && zd.screamers < (w >= 7 ? 2 : 1) * capM && r < (t += 0.045)) { zd.screamers += 1; return 'screamer'; }
-      if (w >= 2 && zd.brutes < (1 + Math.floor(w / 2)) * capM && r < (t += 0.05 + w * 0.009)) return 'brute';
+      if (w >= 2 && zd.brutes < (1 + Math.floor(w / 2)) * capM && r < (t += (DESK ? 0.06 + w * 0.01 : 0.05 + w * 0.009))) return 'brute';
       if (w >= 3 && r < (t += 0.06 + w * 0.008)) return 'crawler';
-      return r < t + 0.14 + w * 0.04 ? 'runner' : 'walker';
+      return r < t + (DESK ? 0.16 : 0.14) + w * 0.04 ? 'runner' : 'walker';
     };
     const spawnZ = (kind, x, z, hp) => {
       const [fx, fz] = freeSpot(x + rnd() * 6, z + rnd() * 6);
@@ -12604,12 +12728,12 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       const dme = me.pos.distanceTo(p);
       me.shake = Math.max(me.shake, Math.max(0, 1.1 - dme / 22));
       if (dme < 9) buzz(40);
-      sfx.play('explode', Math.max(0.12, 0.9 - dme / 80));
+      play3d('explode', p, 0.78, 1, 75);
       if (!auth) return;
       fighters.forEach(f => {
         if (f.dead) return;
         const d = Math.hypot(f.pos.x - p.x, f.pos.y + 1.2 - p.y, f.pos.z - p.z);
-        if (d < 6.5 && hasLOS(p, chestOf(f))) damage(f, { id: 'zbomb', name: 'LEVERAGE BOMBER' }, Math.round((28 * (1 - d / 6.5) + 8) * Math.min(1.8, zd.dmgMul)), false);
+        if (d < 6.5 && hasLOS(p, chestOf(f))) damage(f, { id: 'zbomb', name: 'LEVERAGE BOMBER' }, Math.round((28 * (1 - d / 6.5) + 8) * Math.min(DESK ? 2.2 : 1.8, zd.dmgMul)), false);
       });
       zombies.slice().forEach(o => {
         if (o.dead || o.hp <= 0 || o.def.pop || o.def.bomb) return;
@@ -12625,8 +12749,8 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       splat(pos, 4);
       const dme = me.pos.distanceTo(p);
       me.shake = Math.max(me.shake, Math.max(0, 0.9 - dme / 20));
-      sfx.play('explode', Math.max(0.1, 0.7 - dme / 80));
-      sfx.play('splat', Math.max(0.1, 1 - dme / 50), 0.6);
+      play3d('explode', p, 0.58, 0.9, 68);
+      play3d('splat', p, 0.75, 0.6, 48);
       if (!auth) return;
       fighters.forEach(f => {
         if (f.dead) return;
@@ -12650,8 +12774,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       booms.push(bm);
       spawnFx({ pos: p, size: 2.0, grow: 7, life: 0.28, color: 0xff7a1a, add: true, opacity: 0.9 });
       for (let i = 0; i < 14; i++) spawnFx({ pos: p, size: 0.18, life: 0.65 + Math.random() * 0.4, color: i % 2 ? 0xff5722 : 0xfacc15, add: true, vx: rnd() * 14, vy: 4 + Math.random() * 8, vz: rnd() * 14, g: 14, drag: 0.8 });
-      const dme = me.pos.distanceTo(p);
-      sfx.play('explode', Math.max(0.1, 0.55 - dme / 75), 1.25);
+      play3d('explode', p, 0.48, 1.25, 62);
       if (!auth) return;
       zombies.slice().forEach(o => {
         if (o.dead || o.hp <= 0 || o.def.pyro) return;
@@ -12678,7 +12801,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       inkSplat(new THREE.Vector3(x, y + 0.02, z), new THREE.Vector3(0, 1, 0), 6);
       const dme = me.pos.distanceTo(point);
       me.shake = Math.max(me.shake, Math.max(0, 1.4 - dme / 25));
-      sfx.play('explode', Math.max(0.2, 1 - dme / 70));
+      play3d('explode', point, 0.85, 0.82, 80);
     };
     // FOMO scream: a pink shock ring, a shriek you can place by ear, and a light camera shove when it's close
     const screamFx = (x, y, z) => {
@@ -12694,7 +12817,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         const a = (i / 10) * Math.PI * 2;
         spawnFx({ pos: point, size: 0.5, grow: 3, life: 0.7, color: 0xf9a8d4, add: true, opacity: 0.6, vx: Math.cos(a) * 12, vy: 1, vz: Math.sin(a) * 12, drag: 2 });
       }
-      play3d('shriek', point, 1, 0.94 + Math.random() * 0.12, 80);
+      play3d('shriek', point, 0.85, 0.94 + Math.random() * 0.12, 75);
       const dme = me.pos.distanceTo(point);
       if (dme < 30) me.shake = Math.max(me.shake, 0.35 * (1 - dme / 30));
       if (dme < 60) pushFeed('📣 A Screamer called the horde · shut it up!', '#f9a8d4');
@@ -12720,7 +12843,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       m.position.set(p.x, Math.max(0.05, p.y + 0.05), p.z);
       scene.add(m);
       acids.push({ m, x: p.x, y: p.y, z: p.z, t: 5.5, tick: 0, auth });
-      sfx.play('splat', Math.max(0.1, 1 - me.pos.distanceTo(p) / 40), 1.4);
+      play3d('splat', p, 0.65, 1.4, 42);
     };
     const rockImpact = (p, auth, kind) => {
       if (kind === 'spit') {
@@ -12733,7 +12856,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       puff(p, '#6b5a4a', 10, 9);
       const dme = me.pos.distanceTo(p);
       me.shake = Math.max(me.shake, Math.max(0, 1.1 - dme / 22));
-      sfx.play('explode', Math.max(0.15, 0.9 - dme / 80));
+      play3d('explode', p, 0.75, 0.88, 75);
       if (!auth) return;
       const boss = zombies.find(o => o.def.boss) || { id: 'zboss', name: 'THE RUG LORD' };
       fighters.forEach(f => {
@@ -12760,7 +12883,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       }
       else if (e[0] === 5) {
         announceNow('📞 SQUAD CALLS IN DYNAMITE', '#fbbf24');
-        sfx.play('radio', 0.6);
+        if (!isHeavyHorde()) sfx.play('radio', 0.45);
         if (e.length >= 5) launchOffice(new THREE.Vector3(n(1), 0, n(2)), n(3), n(4), null, false, false);
       }
       else if (e[0] === 1) slamFx(n(1), n(2), n(3));
@@ -12772,18 +12895,22 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     const applyZDamage = (zz, dmg, head, kid, kname, gib, knock) => {
       if (!zz || zz.dead || zz.hp <= 0 || match.over) return;
       zz.hp -= dmg;
-      zz.flinch = Math.min(0.4, Math.max(zz.flinch, (zz.def.boss ? 0.02 : 0.1) + dmg / (zz.def.boss ? 1200 : 160)));
+      const heavyPoise = DESK && (zz.def.boss || zz.kind === 'brute' || zz.def.charge || zz.def.armored || zz.def.cleave);
+      const maxFl = heavyPoise ? 0.18 : 0.4;
+      zz.flinch = Math.min(maxFl, Math.max(zz.flinch, (zz.def.boss ? 0.02 : heavyPoise ? 0.04 : 0.1) + dmg / (zz.def.boss ? 1400 : heavyPoise ? 420 : 180)));
       if (knock && !zz.def.boss) {
-        zz.vel.x += knock[0];
-        zz.vel.z += knock[1];
+        const kbMul = heavyPoise && !knock[3] ? 0.45 : 1;
+        zz.vel.x += knock[0] * kbMul;
+        zz.vel.z += knock[1] * kbMul;
         // a shove / heavy melee blow leaves them staggering: slowed and unable to bite for a moment
         if (knock[2] > 0) {
-          zz.stunT = Math.max(zz.stunT || 0, knock[2]);
-          zz.flinch = 0.4;
+          zz.stunT = Math.max(zz.stunT || 0, knock[2] * (heavyPoise ? 0.55 : 1));
+          zz.flinch = maxFl;
         }
       }
       if (kid) zz.lastBy = { id: kid, name: kname };
-      if (zz.def.boss && !zz.enraged && zz.hp < zz.maxHp * (zz.final ? 0.6 : 0.5)) zz.enraged = true;
+      if (DESK && !zz.def.boss && !zz.def.pop && !zz.def.bomb && !zz.feral && zz.hp > 0 && zz.hp < zz.maxHp * 0.58) zz.feral = true;
+      if (zz.def.boss && !zz.enraged && zz.hp < zz.maxHp * (DESK ? 0.65 : zz.final ? 0.6 : 0.5)) zz.enraged = true;
       if (zz.hp <= 0) killZombie(zz, kid, kname, head, gib);
     };
     const hurtZombie = (zz, dmg, head, src, burn, knock, gib) => {
@@ -12903,39 +13030,41 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         slamFx(zz.pos.x, zz.pos.y, zz.pos.z);
         net.pendingZfx.push([1, r1(zz.pos.x), r1(zz.pos.y), r1(zz.pos.z)]);
         const slamOrig = new THREE.Vector3(zz.pos.x, zz.pos.y + 1.5, zz.pos.z);
+        const slamR = DESK ? 13 : 11;
         fighters.forEach(f => {
           if (f.dead) return;
           const d = Math.hypot(f.pos.x - zz.pos.x, f.pos.z - zz.pos.z);
-          if (d > 11 || f.pos.y - zz.pos.y > 3 || !hasLOS(slamOrig, chestOf(f))) return;
-          damage(f, zz, Math.round((30 * (1 - d / 11) + 8) * zd.dmgMul), false);
+          if (d > slamR || f.pos.y - zz.pos.y > 3.5 || !hasLOS(slamOrig, chestOf(f))) return;
+          damage(f, zz, Math.round(((DESK ? 34 : 30) * (1 - d / slamR) + (DESK ? 10 : 8)) * zd.dmgMul), false);
           if (f.isMe || f.isBot) {
-            const k = 14 * (1 - d / 11);
+            const k = (DESK ? 16 : 14) * (1 - d / slamR);
             f.vel.x += ((f.pos.x - zz.pos.x) / (d || 1)) * k;
             f.vel.z += ((f.pos.z - zz.pos.z) / (d || 1)) * k;
-            f.vel.y = Math.max(f.vel.y, 9);
+            f.vel.y = Math.max(f.vel.y, 9.5);
           }
         });
       } else if (zz.act === 5) {
         // the FOMO scream: everything nearby frenzies, and a few runners answer the call
         screamFx(zz.pos.x, zz.pos.y, zz.pos.z);
         net.pendingZfx.push([6, r1(zz.pos.x), r1(zz.pos.y), r1(zz.pos.z)]);
-        zombies.forEach(o => { if (o !== zz && !o.dead && !o.def.boss && Math.hypot(o.pos.x - zz.pos.x, o.pos.z - zz.pos.z) < 22) o.fomoT = 5; });
-        const calls = Math.min(3, Math.max(0, ZMAX + (IS_TOUCH ? 2 : 6) - zombies.length));
+        const fR = DESK ? 28 : 22, fT = DESK ? 6.5 : 5;
+        zombies.forEach(o => { if (o !== zz && !o.dead && !o.def.boss && Math.hypot(o.pos.x - zz.pos.x, o.pos.z - zz.pos.z) < fR) o.fomoT = Math.max(o.fomoT || 0, fT); });
+        const calls = Math.min(DESK ? 4 : 3, Math.max(0, ZMAX + (IS_TOUCH ? 2 : 8) - zombies.length));
         for (let k = 0; k < calls; k++) {
           const a = Math.random() * Math.PI * 2;
           const rz = spawnZ('runner', zz.pos.x + Math.cos(a) * 4, zz.pos.z + Math.sin(a) * 4);
-          rz.rise = 0.6;
-          rz.fomoT = 5;
+          rz.rise = 0.5;
+          rz.fomoT = fT;
         }
       } else if ((zz.act === 3 || zz.act === 4) && zz.rockTarget && !zz.rockTarget.dead) {
         const t = zz.rockTarget, spit = zz.act === 4;
         const from = new THREE.Vector3(zz.pos.x + Math.sin(zz.face) * (spit ? 0.8 : 2), zz.pos.y + zz.s * (spit ? 1.3 : 1.6), zz.pos.z + Math.cos(zz.face) * (spit ? 0.8 : 2));
         const to = new THREE.Vector3(t.pos.x + t.vel.x * 0.45, t.pos.y + (spit ? 0.2 : 1), t.pos.z + t.vel.z * 0.45);
-        const T = Math.max(0.5, from.distanceTo(to) / (spit ? 22 : 34));
+        const T = Math.max(0.45, from.distanceTo(to) / (spit ? (DESK ? 25 : 22) : (DESK ? 38 : 34)));
         const v = new THREE.Vector3((to.x - from.x) / T, (to.y - from.y) / T + 0.5 * 20 * T, (to.z - from.z) / T);
         throwRock(from, v, true, spit ? 'spit' : 'rock');
         net.pendingZfx.push([spit ? 3 : 2, r1(from.x), r1(from.y), r1(from.z), r1(v.x), r1(v.y), r1(v.z)]);
-        if (spit) sfx.play('splat', Math.max(0.1, 1 - me.pos.distanceTo(zz.pos) / 40), 1.7);
+        if (spit) play3d('splat', zz.pos, 0.55, 1.7, 42);
       }
       zz.act = 0;
     };
@@ -12954,7 +13083,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       zz.spitCd -= dt;
       zz.thinkT -= dt;
       if (zz.thinkT <= 0) {
-        zz.thinkT = 0.3 + Math.random() * 0.3;
+        zz.thinkT = DESK ? 0.22 + Math.random() * 0.16 : 0.3 + Math.random() * 0.3;
         let best = null, bd = 1e9, bScore = 1e9;
         // 2026-12-02 owner: "zombies need to be more intelligent". Like L4D's director they hunt the straggler:
         // a survivor far from the rest of the squad, or one who's hurt, is worth chasing further; and once a lot of
@@ -12992,17 +13121,19 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       zz.lastHp = zz.hp;
       const t = zz.target && !zz.target.dead ? zz.target : null;
       zz.wp = t ? flowWp(zz, t) : null;
-      const flinchK = 1 - Math.min(0.85, zz.flinch * 2.6);
+      // Poise on laptop: heavy/armored zombies stride straight through gunfire; regular zombies recoil crisply without getting glued to the floor
+      const heavyPoise = DESK && (def.boss || zz.kind === 'brute' || def.charge || def.armored || def.cleave);
+      const flinchK = heavyPoise ? (1 - Math.min(0.22, zz.flinch * 1.1)) : DESK ? (1 - Math.min(0.52, zz.flinch * 1.6)) : (1 - Math.min(0.85, zz.flinch * 2.6));
       if (zz.fomoT > 0) zz.fomoT -= dt;
-      let dx = 0, dz = 0, spd = zz.spd * zd.spdMul * (zz.rush ? 1.2 : 1) * (zz.enraged ? 1.35 : 1) * (zz.fomoT > 0 ? 1.3 : 1) * (world.bullT > 0 ? 1.2 : 1) * flinchK;
+      let dx = 0, dz = 0, spd = zz.spd * zd.spdMul * (zz.rush ? (DESK ? 1.28 : 1.2) : 1) * (zz.enraged ? (DESK ? 1.42 : 1.35) : 1) * (zz.feral ? 1.24 : 1) * (zz.fomoT > 0 ? (DESK ? 1.36 : 1.3) : 1) * (world.bullT > 0 ? 1.2 : 1) * flinchK;
       if (zz.stunT > 0) {
         zz.stunT -= dt;
-        spd *= 0.12;
+        spd *= heavyPoise ? 0.35 : 0.12;
         zz.atkCd = Math.max(zz.atkCd, 0.25);
       }
       if (zz.actT > 0) {
         zz.actT -= dt;
-        spd *= zz.act >= 2 ? 0 : 0.35;
+        spd *= zz.act >= 2 ? 0 : 0.4;
         if (zz.actT <= 0 && zz.act >= 2) bossAct(zz);
         else if (zz.actT <= 0) zz.act = 0;
       }
@@ -13019,17 +13150,23 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         }
         // SURROUND: walking straight at you, they fan out to their own side and close in from an angle instead of
         // queueing in a line (the offset shrinks as they get close, so they still arrive on you)
-        if (!zz.wp && sameReg && !def.boss && !def.charge && !(zz.leapT > 0) && !(zz.lungeT > 0) && d > 4 && d < 26 && Math.abs(dy) < 1.5) {
+        if (!zz.wp && sameReg && !def.boss && !def.charge && !(zz.leapT > 0) && !(zz.lungeT > 0) && d > 4 && d < 28 && Math.abs(dy) < 1.5) {
           const off = zz.flank * Math.min(7, (d - 3.5) * 0.5);
           gx += (-tz / d) * off;
           gz += (tx / d) * off;
+          // Dynamic predator weave on desktop: agile/feral zombies actively bob and weave as they storm in
+          if (DESK && (zz.kind === 'runner' || zz.kind === 'jumper' || def.pyro || zz.feral) && d > 5 && d < 26) {
+            const wv = Math.sin(performance.now() * 0.0055 + zz.jukeP) * (zz.kind === 'runner' ? 3.8 : 2.2);
+            gx += (-tz / d) * wv;
+            gz += (tx / d) * wv;
+          }
           // JUKE: a walker/runner you're aiming at, 7-32 m out, side-steps in a zig-zag (headshots get earned)
-          if ((zz.kind === 'walker' || zz.kind === 'runner' || zz.kind === 'jumper') && d > 7 && d < 32) {
+          if ((zz.kind === 'walker' || zz.kind === 'runner' || zz.kind === 'jumper' || (DESK && (def.pyro || def.cleave))) && d > 6 && d < 32) {
             let ax, az;
             if (t.isMe) { ax = -Math.sin(me.yaw); az = -Math.cos(me.yaw); } else { ax = Math.sin(t.face || 0); az = Math.cos(t.face || 0); }
             const aimed = (-tx * ax - tz * az) / d; // cos of the angle between their aim and the line to this zombie
-            if (aimed > 0.985) {
-              const zig = Math.sin(performance.now() * 0.006 + zz.jukeP) * (zz.kind === 'runner' ? 9 : 5);
+            if (aimed > (DESK ? 0.975 : 0.985)) {
+              const zig = Math.sin(performance.now() * 0.0068 + zz.jukeP) * (zz.kind === 'runner' ? (DESK ? 11 : 9) : (DESK ? 6.5 : 5));
               gx += (-tz / d) * zig;
               gz += (tx / d) * zig;
             }
@@ -13039,7 +13176,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         if (gl > 0.01) { dx = gx / gl; dz = gz / gl; }
         let df = Math.atan2(faceX, faceZ) - zz.face;
         df = Math.atan2(Math.sin(df), Math.cos(df));
-        zz.face += df * Math.min(1, dt * 8);
+        zz.face += df * Math.min(1, dt * (DESK ? 12 : 8));
         if (!frozen && d < def.reach && Math.abs(dy) < 2.6 && zz.atkCd <= 0 && zz.actT <= 0) {
           const zc = new THREE.Vector3(zz.pos.x, zz.pos.y + 1.2, zz.pos.z);
           if (hasLOS(zc, chestOf(t))) {
@@ -13047,77 +13184,79 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
               killZombie(zz, null, '', false); // bloaters burst in your face, bombers blow up in it
               return;
             }
-            zz.atkCd = def.cd * (zz.enraged ? 0.7 : 1);
+            zz.atkCd = def.cd * (DESK ? 0.78 : 1) * (zz.enraged ? 0.7 : 1) * (zz.feral ? 0.82 : 1);
             zz.act = 1;
-            zz.actT = 0.3;
+            zz.actT = 0.28;
             zz.swing = 1;
             damage(t, zz, Math.round(def.dmg * zd.dmgMul), false);
-            if ((def.boss || zz.kind === 'brute') && (t.isMe || t.isBot)) {
-              const kb = def.boss ? 16 : 9;
+            if ((def.boss || zz.kind === 'brute' || (DESK && def.cleave)) && (t.isMe || t.isBot)) {
+              const kb = def.boss ? 16 : zz.kind === 'brute' ? 10 : 7;
               t.vel.x += (tx / d) * kb;
               t.vel.z += (tz / d) * kb;
-              t.vel.y = Math.max(t.vel.y, def.boss ? 8 : 5);
+              t.vel.y = Math.max(t.vel.y, def.boss ? 8 : zz.kind === 'brute' ? 5.5 : 3.5);
             }
-          } else zz.atkCd = 0.25;
+          } else zz.atkCd = 0.22;
         }
-        // runners pounce: a hop-and-burst from mid range (every few seconds) that closes the gap before you can back away
-        if (zz.kind === 'runner' && !frozen) {
+        // Runners pounce (plus laptop Walkers, Wok Butchers & Hotpot Pyros lunge aggressively to close the gap!)
+        const canLunge = zz.kind === 'runner' || (DESK && (zz.kind === 'walker' || def.cleave || def.pyro));
+        if (canLunge && !frozen) {
           zz.lungeCd = (zz.lungeCd || 0) - dt;
-          if (zz.lungeT > 0) { zz.lungeT -= dt; spd *= 1.9; }
-          else if (zz.lungeCd <= 0 && d > 4 && d < 9 && zz.onGround && Math.abs(dy) < 1.5 && sameReg && hasLOS(new THREE.Vector3(zz.pos.x, zz.pos.y + 1.2, zz.pos.z), chestOf(t))) {
-            zz.lungeT = 0.45;
-            zz.lungeCd = 3.5 + Math.random() * 2.5;
-            zz.vel.y = 6.5;
+          const isRun = zz.kind === 'runner';
+          if (zz.lungeT > 0) { zz.lungeT -= dt; spd *= isRun ? (DESK ? 2.05 : 1.9) : 1.65; }
+          else if (zz.lungeCd <= 0 && d > (isRun ? 3.8 : 3.4) && d < (isRun ? (DESK ? 11 : 9) : 8.6) && zz.onGround && Math.abs(dy) < 1.5 && sameReg && hasLOS(new THREE.Vector3(zz.pos.x, zz.pos.y + 1.2, zz.pos.z), chestOf(t))) {
+            zz.lungeT = isRun ? 0.48 : 0.42;
+            zz.lungeCd = isRun ? (DESK ? 2.2 + Math.random() * 1.6 : 3.5 + Math.random() * 2.5) : (3.2 + Math.random() * 2.2);
+            zz.vel.y = isRun ? (DESK ? 7.2 : 6.5) : 4.2;
           }
         }
-        // MARGIN CALLER: wind up (roar, 0.7 s), then ram in a straight line; whoever it hits goes flying
+        // MARGIN CALLER: wind up (roar), then ram in a straight line; whoever it hits goes flying
         if (def.charge && !frozen) {
-          zz.chargeCd = (zz.chargeCd ?? 2.5) - dt;
+          zz.chargeCd = (zz.chargeCd ?? (DESK ? 1.8 : 2.5)) - dt;
           if (zz.chargeWind > 0) {
             zz.chargeWind -= dt;
             spd = 0;
-            if (zz.chargeWind <= 0) { zz.chargeT = 1.5; zz.chargeHit = new Set(); }
-          } else if (!(zz.chargeT > 0) && zz.chargeCd <= 0 && d > 7 && d < 26 && zz.onGround && Math.abs(dy) < 1.5 && zz.stunT <= 0 && hasLOS(new THREE.Vector3(zz.pos.x, zz.pos.y + 1.2, zz.pos.z), chestOf(t))) {
-            zz.chargeWind = 0.7;
+            if (zz.chargeWind <= 0) { zz.chargeT = 1.55; zz.chargeHit = new Set(); }
+          } else if (!(zz.chargeT > 0) && zz.chargeCd <= 0 && d > 6.5 && d < (DESK ? 30 : 26) && zz.onGround && Math.abs(dy) < 1.5 && zz.stunT <= 0 && hasLOS(new THREE.Vector3(zz.pos.x, zz.pos.y + 1.2, zz.pos.z), chestOf(t))) {
+            zz.chargeWind = DESK ? 0.52 : 0.7;
             zz.chargeDir = [tx / d, tz / d];
-            zz.chargeCd = 6 + Math.random() * 3;
+            zz.chargeCd = DESK ? 4.0 + Math.random() * 2.2 : 6 + Math.random() * 3;
             zz.face = Math.atan2(tx, tz);
-            play3d('roar', zz.pos, 0.9, 1.25, 70);
+            play3d('roar', zz.pos, 0.72, 1.25, 65);
           }
         }
-        // PUMP JUMPER: one huge bound onto you (rooftops and bridges included)
+        // PUMP JUMPER: one huge bound onto you (rooftops, bridges & Citadel windows included!)
         if (def.leap && !frozen && !(zz.leapT > 0)) {
-          zz.leapCd = (zz.leapCd ?? 1.5) - dt;
-          if (zz.leapCd <= 0 && zz.onGround && d > 6 && d < 22 && dy > -1 && hasLOS(new THREE.Vector3(zz.pos.x, zz.pos.y + 1.4, zz.pos.z), chestOf(t))) {
-            const g = 26, vy = Math.sqrt(2 * g * (Math.max(0, dy) + 3.2));
+          zz.leapCd = (zz.leapCd ?? 1.2) - dt;
+          if (zz.leapCd <= 0 && zz.onGround && d > 5.5 && d < (DESK ? 28 : 22) && dy > -1 && hasLOS(new THREE.Vector3(zz.pos.x, zz.pos.y + 1.4, zz.pos.z), chestOf(t))) {
+            const g = 26, vy = Math.sqrt(2 * g * (Math.max(0, dy) + 3.4));
             const up = vy / g, down = Math.sqrt(Math.max(0.01, 2 * (vy * vy / (2 * g) - dy) / g));
-            const T = up + down, land = Math.max(1, d - 1.6);
+            const T = up + down, land = Math.max(1, d - 1.5);
             zz.leapV = [(tx / d) * land / T, (tz / d) * land / T];
             zz.vel.y = vy;
             zz.leapT = T;
-            zz.leapCd = 4.5 + Math.random() * 2.5;
+            zz.leapCd = DESK ? 2.8 + Math.random() * 1.8 : 4.5 + Math.random() * 2.5;
             zz.face = Math.atan2(tx, tz);
-            play3d('zswipe', zz.pos, 0.8, 0.7, 50);
+            play3d('zswipe', zz.pos, 0.55, 0.72, 46);
           }
         }
-        if (d < def.reach * 0.6 && sameReg) { dx = 0; dz = 0; }
+        if (d < def.reach * (DESK ? 0.42 : 0.6) && sameReg) { dx = 0; dz = 0; }
         // spitters keep their distance and lob acid
         if (def.spit && !frozen && zz.actT <= 0) {
-          if (d < 24 && d > 6 && zz.spitCd <= 0 && hasLOS(new THREE.Vector3(zz.pos.x, zz.pos.y + zz.s * 1.3, zz.pos.z), chestOf(t))) {
+          if (d < (DESK ? 34 : 24) && d > 6 && zz.spitCd <= 0 && hasLOS(new THREE.Vector3(zz.pos.x, zz.pos.y + zz.s * 1.3, zz.pos.z), chestOf(t))) {
             zz.act = 4;
-            zz.actT = 0.65;
-            zz.spitCd = 3.2 + Math.random() * 1.5;
+            zz.actT = DESK ? 0.55 : 0.65;
+            zz.spitCd = DESK ? 2.1 + Math.random() * 1.1 : 3.2 + Math.random() * 1.5;
             zz.rockTarget = t;
           }
           if (d < 13 && d > 4 && sameReg) { dx *= -0.4; dz *= -0.4; }
         }
-        // screamers hang back at 14-28 m and scream every ~8 s (the first one soon after they rise)
+        // screamers hang back at 14-28 m and scream to frenzy the pack & summon runners
         if (def.scream && !frozen && zz.actT <= 0) {
           zz.screamCd -= dt;
-          if (zz.screamCd <= 0 && d < 70) {
+          if (zz.screamCd <= 0 && d < 75) {
             zz.act = 5;
-            zz.actT = 1.1;
-            zz.screamCd = 7.5 + Math.random() * 2.5;
+            zz.actT = 1.0;
+            zz.screamCd = DESK ? 5.8 + Math.random() * 2.0 : 7.5 + Math.random() * 2.5;
           }
           if (d < 14 && d > 3 && sameReg) { dx *= -0.5; dz *= -0.5; }
           else if (d < 28 && sameReg && zz.stuckT < 0.3) { dx *= 0.15; dz *= 0.15; }
@@ -13125,15 +13264,15 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         if (def.boss && !frozen && zz.actT <= 0) {
           zz.slamCd -= dt;
           zz.rockCd -= dt;
-          if (zz.slamCd <= 0 && d < 10) {
+          if (zz.slamCd <= 0 && d < (DESK ? 12 : 10)) {
             zz.act = 2;
-            zz.actT = 0.85;
-            zz.slamCd = (zz.enraged ? 5 : 7) + Math.random() * 3;
-            sfx.play('roar', Math.max(0.2, 1 - me.pos.distanceTo(zz.pos) / 60));
+            zz.actT = DESK ? 0.72 : 0.85;
+            zz.slamCd = (zz.enraged ? (DESK ? 3.8 : 5) : (DESK ? 5.2 : 7)) + Math.random() * 2.2;
+            play3d('roar', zz.pos, 0.78, 1, 75);
           } else if (zz.rockCd <= 0 && (d > 13 || !sameReg || zz.pos.y + 1.5 < t.pos.y)) {
             zz.act = 3;
-            zz.actT = 0.7;
-            zz.rockCd = (zz.enraged ? 3.5 : 5.5) + Math.random() * 2.5;
+            zz.actT = DESK ? 0.6 : 0.7;
+            zz.rockCd = (zz.enraged ? (DESK ? 2.6 : 3.5) : (DESK ? 4.0 : 5.5)) + Math.random() * 2.0;
             zz.rockTarget = t;
           }
         }
@@ -13186,28 +13325,29 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         zz.sepZ = sz;
       }
       if (zz.chargeT > 0 && !frozen) {
-        // the charge: locked direction, 21 m/s, knocks survivors aside, ends early on a wall
+        // the charge: locked direction, high speed, knocks survivors aside, ends early on a wall
         zz.chargeT -= dt;
-        zz.vel.x = zz.chargeDir[0] * 21;
-        zz.vel.z = zz.chargeDir[1] * 21;
+        const cSpd = DESK ? 24 : 21;
+        zz.vel.x = zz.chargeDir[0] * cSpd;
+        zz.vel.z = zz.chargeDir[1] * cSpd;
         zz.face = Math.atan2(zz.chargeDir[0], zz.chargeDir[1]);
         for (const f of fighters) {
           if (f.dead || zz.chargeHit.has(f) || Math.abs(f.pos.y - zz.pos.y) > 2) continue;
-          if (Math.hypot(f.pos.x - zz.pos.x, f.pos.z - zz.pos.z) < 1.9) {
+          if (Math.hypot(f.pos.x - zz.pos.x, f.pos.z - zz.pos.z) < 2.0) {
             zz.chargeHit.add(f);
-            damage(f, zz, Math.round(22 * zd.dmgMul), false);
+            damage(f, zz, Math.round((DESK ? 32 : 22) * zd.dmgMul), false);
             if (f.isMe || f.isBot) {
-              f.vel.x += zz.chargeDir[0] * 17;
-              f.vel.z += zz.chargeDir[1] * 17;
-              f.vel.y = Math.max(f.vel.y, 9);
+              f.vel.x += zz.chargeDir[0] * 18;
+              f.vel.z += zz.chargeDir[1] * 18;
+              f.vel.y = Math.max(f.vel.y, 9.5);
             }
-            play3d('mhit', f.pos, 1, 0.6, 60);
+            play3d('mhit', f.pos, 0.85, 0.6, 55);
           }
         }
         if (zBlocked(zz.pos.x + zz.chargeDir[0] * 1.6, zz.pos.z + zz.chargeDir[1] * 1.6, zz.pos.y)) {
           zz.chargeT = 0;
-          zz.stunT = 1.4; // slammed into a wall: dazed
-          play3d('mhit', zz.pos, 0.9, 0.5, 60);
+          zz.stunT = 1.25; // slammed into a wall: dazed
+          play3d('mhit', zz.pos, 0.78, 0.5, 55);
         }
       } else if (zz.leapT > 0) {
         zz.leapT -= dt;
@@ -13215,8 +13355,9 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         zz.vel.z = zz.leapV[1];
         if (zz.onGround && zz.vel.y <= 0) zz.leapT = 0;
       } else {
-        zz.vel.x += (dx * spd + sx * 4 - zz.vel.x) * Math.min(1, dt * 6);
-        zz.vel.z += (dz * spd + sz * 4 - zz.vel.z) * Math.min(1, dt * 6);
+        const accel = Math.min(1, dt * (DESK ? 9.5 : 6));
+        zz.vel.x += (dx * spd + sx * 4 - zz.vel.x) * accel;
+        zz.vel.z += (dz * spd + sz * 4 - zz.vel.z) * accel;
       }
       zz.vel.y -= (world.moonT > 0 ? 9 : 26) * dt;
       const ox = zz.pos.x, oz = zz.pos.z;
@@ -13237,9 +13378,16 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     };
 
     // ---- squad chatter: speech bubbles, radio blips and (optional) voices ----
+    // 2026-12-16 owner: "if there're a lot of horde coming right, those squad member can just shut up"
     const CALLS = { reload: 'RELOADING!', help: 'HELP ME!', horde: 'HORDE INCOMING!', nade: 'FIRE IN THE HOLE!', med: 'CATCH — MEDKIT!', revive: 'I GOT YOU!', thanks: 'THANKS!', boss: 'RUG LORD! FOCUS FIRE!', brute: 'BIG ONE COMING!', bloater: 'BLOATER! SHOOT IT FROM RANGE!', spitter: 'SPITTER! WATCH THE ACID!', hurt: "I'M HURT BAD!", onme: 'ON ME! STICK TOGETHER!', clear: 'CLEAR!', barrel: 'SHOOT THE BARREL!', medrun: 'GETTING A MEDKIT!', cover: "I'LL COVER YOU!", gotkit: 'GOT A KIT · HOLD ON!', gotgun: 'GOT A BIG GUN!', rocket: 'ROCKET OUT!', gold: "GOLDEN AK · LET'S GO!", screamer: 'SCREAMER! SHUT IT UP!', bomber: 'BOMBER! DROP IT BEFORE IT REACHES US!', ping: 'ROGER THAT · ON YOUR PING!' };
     const CALL_IDS = Object.keys(CALLS);
+    const QUIET_ONLY_CALLS = { reload: 1, barrel: 1, gotkit: 1, gotgun: 1, rocket: 1, nade: 1, medrun: 1, cover: 1, thanks: 1, hurt: 1 };
     let lastVoiceAt = 0;
+    const isHeavyHorde = () => !!(zombie && (zd.horde === 1 || zd.horde === 2 || (zd.activeHordes && zd.activeHordes.length > 0) || zombies.length >= (IS_TOUCH ? 14 : 12)));
+    const hushSquad = () => {
+      try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (e) {}
+      fighters.forEach(o => { if (!o.isMe && o.say) { o.say.t = 0; o.say.sprite.visible = false; } });
+    };
     const showBubble = (f, text) => {
       if (!f.mesh) return;
       if (!f.say) {
@@ -13272,14 +13420,18 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       g.textBaseline = 'middle';
       g.fillText(text, 256, 42, 470);
       f.say.tex.needsUpdate = true;
-      f.say.t = 2.4;
+      f.say.t = 2.2;
       f.say.sprite.visible = true;
     };
     const speak = (f, text) => {
       if (!voiceRef.current || sfx.isMuted() || !window.speechSynthesis || document.hidden) return;
+      if (isHeavyHorde()) {
+        try { window.speechSynthesis.cancel(); } catch (e) {}
+        return;
+      }
       const now = performance.now();
-      if (now - lastVoiceAt < 1400) return;
-      if (!f.isMe && me.pos.distanceTo(f.pos) > 50) return;
+      if (now - lastVoiceAt < (IS_TOUCH ? 2200 : 4500)) return;
+      if (!f.isMe && me.pos.distanceTo(f.pos) > 42) return;
       lastVoiceAt = now;
       try {
         const u = new SpeechSynthesisUtterance(text.replace(/[^A-Za-z' ]/g, ' ').toLowerCase());
@@ -13287,7 +13439,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         for (let i = 0; i < f.id.length; i++) h = (h * 31 + f.id.charCodeAt(i)) >>> 0;
         u.pitch = f.isMe ? 1.05 : 0.5 + (h % 8) * 0.13;
         u.rate = 1.25;
-        u.volume = f.isMe ? 0.6 : 0.95;
+        u.volume = f.isMe ? 0.55 : 0.8;
         window.speechSynthesis.cancel();
         window.speechSynthesis.speak(u);
       } catch (e) {}
@@ -13295,24 +13447,35 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     const callout = (f, code) => {
       const text = CALLS[code];
       if (!text || !f || !zombie) return;
+      if (code === 'onme') fighters.forEach(o => { if (o.isBot) { o.followT = 12; o.followWho = f; } });
+      const heavy = isHeavyHorde();
+      if (heavy) {
+        // Big horde active: squad members completely shut up (no TTS, no radio, no bubbles, no feed spam)
+        if (!f.isMe) return;
+        if (code !== 'onme' && code !== 'ping') return;
+      }
       const now = performance.now();
-      if (f.lastCode === code && now - (f.lastCall || 0) < 4500) return;
+      if (!f.isMe) {
+        if (QUIET_ONLY_CALLS[code] && zombies.length >= 7) return;
+        if (now - (world.lastBotCallAt || 0) < (IS_TOUCH ? 4500 : 8500) && code !== 'help' && code !== 'boss') return;
+      }
+      if (f.lastCode === code && now - (f.lastCall || 0) < 6000) return;
       f.lastCall = now;
       f.lastCode = code;
+      if (!f.isMe) world.lastBotCallAt = now;
       pushFeed(`💬 ${f.isMe ? 'You' : f.name}: ${text}`, f.isMe ? '#bbf7d0' : '#fde68a');
       showBubble(f, text);
       if (IS_TOUCH) {
-        sfx.play('radio', 0.5);
+        if (now - (world.lastRadio || 0) > 6000) { world.lastRadio = now; sfx.play('radio', 0.35); }
         speak(f, text);
-      } else if ((f.isMe || code === 'help') && now - (world.lastRadio || 0) > 10000) {
+      } else if (f.isMe && (code === 'onme' || code === 'help') && now - (world.lastRadio || 0) > 10000) {
         world.lastRadio = now;
-        sfx.play('radio', 0.35);
+        sfx.play('radio', 0.28);
       }
       if (f.isMe || (f.isBot && net.isHost)) {
         f.callSeq = (f.callSeq || 0) + 1;
         f.callIdx = CALL_IDS.indexOf(code);
       }
-      if (code === 'onme') fighters.forEach(o => { if (o.isBot) { o.followT = 12; o.followWho = f; } });
     };
 
     // ---- healing ----
@@ -14358,7 +14521,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       const maxMag = zombie ? botGun(b).mag : b.wkey === 'gatling' ? 90 : b.wkey === 'rpg' ? 3 : 30;
       const prevFace = b.face || 0;
       // a little health comes back while nothing is close (they're tougher, not immortal)
-      if (zombie && !b.downed && !frozen && b.hp < 100 && b.nearD > 14) b.hp = Math.min(100, b.hp + 3 * dt);
+      if (zombie && !b.downed && !frozen && b.hp < 100 && b.nearD > 14) b.hp = Math.min(100, b.hp + (DESK ? 1.6 : 3) * dt);
       if (b.barrelT && !b.barrelT.dead && !b.downed && !frozen) {
         const br = b.barrelT;
         b.face = Math.atan2(br.x - b.pos.x, br.z - b.pos.z);
@@ -14369,7 +14532,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           const tp = new THREE.Vector3(br.x, 0.8, br.z);
           spawnTracer(mz, tp);
           queueTracer(mz, tp);
-          sfx.play('shot_ak', Math.max(0, 1 - me.pos.distanceTo(b.pos) / 70) * 0.5);
+          play3d('shot_ak', b.pos, 0.22, 1, 46);
           hitBarrel(br.i, 12, b);
         }
       } else if (t && !b.downed) {
@@ -14391,7 +14554,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
             const safe = fighters.every(f => f.dead || Math.hypot(f.pos.x - cx, f.pos.z - cz) > 6.5);
             const rd = Math.hypot(cx - b.pos.x, cz - b.pos.z);
             if (b.rk == null) b.rk = RKN;
-            const squadGap = performance.now() - (world.botRkAt || 0) > (DESK ? 450 : 1400); // the whole squad: at most one bot rocket per 1.4 s (laptop 0.45 s)
+            const squadGap = performance.now() - (world.botRkAt || 0) > (DESK ? 650 : 1400);
             if (safe && squadGap && rd > 7.5 && b.rk > 0 && (isGL ? n >= 2 || big || rd > 16 : n >= 3 || big || (n >= 2 && rd > 14))) {
               world.botRkAt = performance.now();
               b.face = Math.atan2(cx - b.pos.x, cz - b.pos.z);
@@ -14399,8 +14562,8 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
               const mz = new THREE.Vector3(b.pos.x + fx0 * 1.2, b.pos.y + 1.7, b.pos.z + fz0 * 1.2);
               const aim = new THREE.Vector3(cx, t.pos.y + 0.9, cz);
               fireRocket(mz, aim.sub(mz).normalize(), b, isGL ? 0.8 : 1, isGL ? 40 : 48);
-              sfx.play('shot_rpg', Math.max(0, 1 - me.pos.distanceTo(b.pos) / 70) * 0.6);
-              b.fireCd = isGL ? 0.5 + Math.random() * 0.25 : DESK ? 1.0 + Math.random() * 0.4 : 1.9 + Math.random() * 0.8;
+              play3d('shot_rpg', b.pos, 0.26, 1.04, 52);
+              b.fireCd = isGL ? 0.55 + Math.random() * 0.25 : DESK ? 1.1 + Math.random() * 0.4 : 1.9 + Math.random() * 0.8;
               if (n >= 4) callout(b, 'rocket');
               if (--b.rk <= 0) { b.reloadT = world.frenzyT > 0 ? 0.8 : isGL ? 1.8 : DESK ? 0.9 : 1.6; b.rk = RKN; }
             } else {
@@ -14426,7 +14589,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
               const mz = new THREE.Vector3(b.pos.x + fx0 * 1.2, b.pos.y + 1.7, b.pos.z + fz0 * 1.2);
               const aim = new THREE.Vector3(t.pos.x + (Math.random() - 0.5) * 2, t.pos.y + 0.9, t.pos.z + (Math.random() - 0.5) * 2);
               fireRocket(mz, aim.sub(mz).normalize(), b);
-              sfx.play('shot_rpg', Math.max(0, 1 - me.pos.distanceTo(b.pos) / 70) * 0.6);
+              play3d('shot_rpg', b.pos, 0.28, 1.02, 52);
             } else botShoot(b, t);
           } else {
             const gat = b.wkey === 'gatling' && !b.golden;
@@ -14667,21 +14830,21 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     const onHorde = (hs, count = 1, dirs = '') => {
       const nowT = performance.now();
       if (hs === 1) {
+        hushSquad();
         const hTag = CITADEL ? (count > 1 ? ` ×${count} (${dirs})` : ` ${zd.hordeN || 1}/${zd.hordes || 10}`) : '';
         announceNow(CITADEL && count > 1 ? `🚨 ${count} HORDES INCOMING · ${dirs}!` : `⚠️ HORDE${hTag} INCOMING!`, '#f87171');
         if (nowT - (world.lastSiren || 0) > 12000) {
           world.lastSiren = nowT;
           sfx.play('siren');
-          sfx.play('braam', 1);
+          sfx.play('braam', 0.85);
         }
         sfx.setRush(true);
         pushFeed(CITADEL
           ? (count > 1 ? `🚨 ${count} SIMULTANEOUS HORDES (${dirs}) converging on FINAL CITADEL — man all windows!` : `🚨 HORDE ${zd.hordeN || 1}/${zd.hordes || 10} (${dirs || '360°'}) surging in!`)
           : '🚨 A horde is coming · check the minimap and group up', '#f87171');
         buzz([60, 40, 60]);
-        const yeller = fighters.find(f => f.isBot && !f.dead) || me;
-        if (yeller.isMe || net.isHost) callout(yeller, 'horde');
       } else if (hs === 2) {
+        hushSquad();
         const actN = CITADEL && zd.activeHordes ? zd.activeHordes.length : 1;
         announceNow(CITADEL ? `🔥 ${actN} HORDES CHARGING ALL SIDES · ♾️ BOTTOMLESS MAGS` : '🧟 HERE THEY COME! · ♾️ BOTTOMLESS MAGS', '#fb923c');
         world.frenzyT = 18;
@@ -14766,14 +14929,23 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       zd.activeHordes = [];
       zd.hordeRR = 0;
       if (CITADEL) {
-        // Final Citadel Fortress Siege: Wave 1 = Threat 10 straight away, 5 simultaneous hordes at once & 1,062+ zombies in Wave 1!
-        zd.hpMul = 1 + (w - 1) * 0.22;
-        zd.dmgMul = 1 + (w - 1) * 0.12;
-        zd.spdMul = 1 + Math.min(0.42, (w - 1) * 0.042);
+        // Final Citadel Fortress Siege: Wave 1 = Threat 10, strong siege-grade zombies that survive MG nests & breach the fortress!
+        zd.hpMul = (1 + (w - 1) * 0.28) * 1.75;
+        zd.dmgMul = (1 + (w - 1) * 0.15) * 1.55;
+        zd.spdMul = 1 + Math.min(0.55, (w - 1) * 0.05) + 0.12;
         zd.toSpawn = 300 + (zd.wave - 1) * 80;
         zd.hordes = 10 + (zd.wave - 1) * 2;
         zd.hordeLeft = 60 + (zd.wave - 1) * 14;
         zd.hordeLeft0 = zd.hordeLeft;
+      } else if (DESK) {
+        // Laptop raid/incoming: strong, fast, high-pressure zombies that truly challenge you and your 3 squad bots
+        zd.hpMul = (1 + (w - 1) * (zmode === 'incoming' ? 0.24 : 0.22)) * 1.65;
+        zd.dmgMul = (1 + (w - 1) * 0.13) * 1.5;
+        zd.spdMul = 1 + Math.min(0.46, (w - 1) * 0.045) + 0.12;
+        zd.toSpawn = Math.round((zd.bossWave ? 12 + w * 2 : 14 + w * 7) * c);
+        zd.hordeLeft = Math.round((zd.bossWave ? 12 + w : 9 + w * 4) * c);
+        zd.hordeLeft0 = zd.hordeLeft;
+        zd.hordes = hordesFor(w);
       } else {
         zd.hpMul = 1 + (w - 1) * (zmode === 'incoming' ? 0.18 : 0.16);
         zd.dmgMul = 1 + (w - 1) * 0.08;
@@ -14800,9 +14972,9 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       zd.hordeN = 0;
       setPhase('wave', CITADEL ? 0.4 : 1.2);
       if (zd.bossWave) {
-        // 2026-12-01 owner: TWO Rug Lords, from two different sides (each ~62 % of the old single boss HP)
+        // 2026-12-01 owner: TWO Rug Lords, from two different sides (each ~62 % of the old single boss HP; buffed on laptop)
         const fin = isFinalWave(zd.wave);
-        const hp = Math.round(4500 * 0.62 * (0.7 + 0.3 * fighters.length) * (1 + (w / 5 - 1) * 0.7) * (fin ? 1.3 : 1));
+        const hp = Math.round(4500 * (DESK ? 0.96 : 0.62) * (0.7 + 0.3 * fighters.length) * (1 + (w / 5 - 1) * 0.7) * (fin ? 1.3 : 1));
         const p1 = zSpawnPoint(CITADEL ? 58 : 30);
         const pts = (map.zspawns || map.spawns).filter(sp => Math.hypot(sp[0] - p1[0], sp[1] - p1[1]) > 40);
         const p2 = pts.length ? pts[Math.floor(Math.random() * pts.length)] : zSpawnPoint(CITADEL ? 58 : 30);
@@ -15047,9 +15219,15 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     ];
     const extStage = () => {
       const w = zd.wave;
-      zd.hpMul = 1 + (w - 1) * 0.15;
-      zd.dmgMul = 1 + (w - 1) * 0.07;
-      zd.spdMul = 1 + Math.min(0.3, (w - 1) * 0.03);
+      if (DESK) {
+        zd.hpMul = (1 + (w - 1) * 0.24) * 1.55;
+        zd.dmgMul = (1 + (w - 1) * 0.13) * 1.4;
+        zd.spdMul = 1 + Math.min(0.45, (w - 1) * 0.045) + 0.1;
+      } else {
+        zd.hpMul = 1 + (w - 1) * 0.15;
+        zd.dmgMul = 1 + (w - 1) * 0.07;
+        zd.spdMul = 1 + Math.min(0.3, (w - 1) * 0.03);
+      }
       zd.brutes = zd.spitters = zd.screamers = zd.bombers = zd.diamonds = zd.chargers = zd.jumpers = zd.chefs = zd.riots = zd.pyros = 0;
     };
     const pickLZ = () => {
@@ -15787,9 +15965,9 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
             const muz = new THREE.Vector3(surv.pos.x + Math.sin(surv.yaw) * 0.85, 1.38, surv.pos.z + Math.cos(surv.yaw) * 0.85);
             spawnTracer(muz, aimPt, 0x34d399);
             spawnFx({ pos: muz, size: 0.3, life: 0.08, color: 0xfef08a, add: true, opacity: 0.9 });
-            hurtZombie(bestZ, 34, me, false);
+            hurtZombie(bestZ, 34, false, me);
             if (bestZ.hp <= 0) surv.kills++;
-            sfx.play('smg', Math.max(0.08, 0.32 - me.pos.distanceTo(surv.pos) / 60), 1.18);
+            play3d('shot_smg', surv.pos, 0.22, 1.15, 42);
           }
         }
       } else {
@@ -15888,7 +16066,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
             // Rug Lord spectacle on Horde 5 (1 boss) and final Horde (2 bosses)!
             if (!zd.bossWave && (hNum === 5 || hNum === nH)) {
               const bCnt = hNum === nH ? 2 : 1;
-              const bHpVal = Math.round(4500 * 0.72 * (0.7 + 0.3 * fighters.length) * (1 + (zW() / 5 - 1) * 0.55));
+              const bHpVal = Math.round(4500 * 1.25 * (0.75 + 0.3 * fighters.length) * (1 + (zW() / 5 - 1) * 0.65));
               for (let bi = 0; bi < bCnt; bi++) {
                 const [bx, bz] = bi === 0 ? at : pickFarFront(usedPts);
                 spawnZ('boss', bx, bz, bHpVal);
@@ -16414,12 +16592,12 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     const animZombies = (dt, now, frozen) => {
       zLodTick = (zLodTick + 1) & 1023;
       groanT -= dt;
-      stepBudget = 4;
+      stepBudget = 2;
       rumbleT -= dt;
       if (zd.horde === 2 && rumbleT <= 0 && dt > 0) {
-        // you hear the horde before you see it
-        rumbleT = 0.7;
-        play3d('hordeRumble', { x: zd.hordeAt[0], y: 0, z: zd.hordeAt[1] }, 1, 0.9 + Math.random() * 0.2, 140);
+        // atmospheric distant horde rumble without cluttering the mix
+        rumbleT = 2.4;
+        play3d('hordeRumble', { x: zd.hordeAt[0], y: 0, z: zd.hordeAt[1] }, 0.42, 0.9 + Math.random() * 0.2, 110);
       }
       for (let i = zombies.length - 1; i >= 0; i--) {
         const zz = zombies[i];
@@ -16444,16 +16622,17 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         }
         const def = zz.def, s0 = zz.s, m = zz.mesh, ud = m.userData;
         const sp = Math.hypot(zz.vel.x, zz.vel.z);
-        zz.walk += dt * (2 + sp * 1.5);
+        const feralAnim = !IS_TOUCH && !!(zz.feral || zz.fomoT > 0 || zz.enraged);
+        zz.walk += dt * (2 + sp * 1.55) * (feralAnim ? 1.2 : 1);
         const gait = Math.min(1, sp / 2);
         const ss = Math.sin(zz.walk);
         const dCamSq = (zz.pos.x - camera.position.x) ** 2 + (zz.pos.z - camera.position.z) ** 2;
-        if (dCamSq < 900 && (zz.stepS || 0) * ss < 0 && gait > 0.3 && dt > 0) zStep(zz);
+        if (dCamSq < 700 && (zz.stepS || 0) * ss < 0 && gait > 0.3 && dt > 0) zStep(zz);
         zz.stepS = ss;
-        if (dt > 0 && !zz.def.boss && dCamSq < 49 && Math.random() < dt * 0.35) play3d('zbreath', zz.pos, 0.8, 0.8 + Math.random() * 0.4, 9);
-        if (zz.swing > 0.9 && !zz.swipeSnd && dt > 0) { zz.swipeSnd = true; play3d('zswipe', zz.pos, 0.9, 1, 14); }
+        if (dt > 0 && !zz.def.boss && dCamSq < 42 && Math.random() < dt * 0.25) play3d('zbreath', zz.pos, 0.42, 0.8 + Math.random() * 0.4, 9);
+        if (zz.swing > 0.9 && !zz.swipeSnd && dt > 0) { zz.swipeSnd = true; play3d('zswipe', zz.pos, 0.55, 1, 14); }
         if (zz.swing <= 0.1) zz.swipeSnd = false;
-        zz.flinch = Math.max(0, zz.flinch - dt * 1.6);
+        zz.flinch = Math.max(0, zz.flinch - dt * (DESK ? 2.4 : 1.6));
         zz.swing = Math.max(0, zz.swing - dt * 3.5);
         const riseOff = zz.rise > 0 ? -Math.min(1, zz.rise / 0.9) * s0 * 1.6 : 0;
         if (CITADEL && !def.crawl && !def.boss && dCamSq > 1444 && zz.tumbleT <= 0 && ((zLodTick + zz.id) & 1) === 1) {
@@ -16465,7 +16644,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           ud.arms[0].rotation.x = -0.3 + Math.sin(zz.walk) * 0.9;
           ud.arms[1].rotation.x = -0.3 - Math.sin(zz.walk) * 0.9;
           ud.head.rotation.x = -0.25 + zz.flinch * -0.8;
-          ud.head.rotation.y = !IS_TOUCH ? Math.sin(zz.walk + (ud.phase || 0)) * 0.25 : 0;
+          ud.head.rotation.y = !IS_TOUCH ? Math.sin(zz.walk + (ud.phase || 0)) * 0.28 : 0;
           ud.head.rotation.z = ud.headTilt || 0;
           m.rotation.set(1.3 - zz.flinch * 0.6, zz.face, Math.sin(zz.walk) * 0.14);
           m.position.set(zz.pos.x, zz.pos.y + riseOff, zz.pos.z);
@@ -16493,95 +16672,108 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
             ud.arms[1].rotation.x = -2.0 - Math.sin(pr * 18) * 0.6;
           }
         } else {
-          // Laptop vivid & expressive panda zombie animation: per-zombie phase offset,
-          // lively head scanning, distinct per-kind postures, swagger roll, and action poses.
+          // Laptop vivid & feral panda zombie animation: ground-burst clawing, predatory lunges,
+          // bloodlust/frenzy twitches, close-quarters hunger, bull charge pawing, and snappy hit recoil.
           const ph = ud.phase || 0;
           const w = zz.walk + ph;
-          const sprinter = zz.kind === 'runner' || def.bomb || def.pyro || zz.rush;
-          const charging = def.charge && (zz.chargeWind > 0 || zz.chargeT > 0);
+          const sprinter = zz.kind === 'runner' || def.bomb || def.pyro || zz.rush || feralAnim;
+          const winding = def.charge && zz.chargeWind > 0;
+          const charging = def.charge && zz.chargeT > 0;
           const leaping = def.leap && zz.leapT > 0;
-          const legAmp = def.pop ? 0.52 : sprinter ? 0.95 : charging ? 1.05 : 0.78;
-          if (leaping) {
-            ud.legs[0].rotation.x = 0.65;
-            ud.legs[1].rotation.x = 0.45;
+          const lunging = zz.lungeT > 0;
+          const closeQ = dCamSq < 64 && zz.rise <= 0; // within 8 m: snarling, lunging, clawing toward you!
+          const legAmp = def.pop ? 0.55 : lunging ? 1.1 : sprinter ? 1.02 : charging ? 1.12 : 0.84;
+          if (leaping || lunging) {
+            ud.legs[0].rotation.x = leaping ? 0.68 : 0.55 + Math.sin(zz.walk * 1.4) * 0.4;
+            ud.legs[1].rotation.x = leaping ? 0.42 : -0.45 - Math.sin(zz.walk * 1.4) * 0.4;
+          } else if (winding) {
+            // Margin Caller stomping & pawing the ground before bull charge
+            ud.legs[0].rotation.x = Math.sin(now * 0.028) * 0.6;
+            ud.legs[1].rotation.x = -0.25;
           } else {
             ud.legs[0].rotation.x = Math.sin(zz.walk) * legAmp * gait * ud.limp;
             ud.legs[1].rotation.x = -Math.sin(zz.walk) * legAmp * gait;
           }
           // Base reaching zombie arm posture (+Z is straight forward; +1.25 hangs down; negative raises overhead)
-          let armL = 0.06 + Math.sin(w * 0.65) * 0.22 * (0.35 + 0.65 * gait);
-          let armR = 0.06 - Math.sin(w * 0.65 + 0.6) * 0.22 * (0.35 + 0.65 * gait);
+          let armL = (closeQ ? -0.18 : 0.04) + Math.sin(w * (feralAnim ? 0.95 : 0.72)) * (feralAnim ? 0.34 : 0.24) * (0.35 + 0.65 * gait);
+          let armR = (closeQ ? -0.18 : 0.04) - Math.sin(w * (feralAnim ? 0.95 : 0.72) + 0.6) * (feralAnim ? 0.34 : 0.24) * (0.35 + 0.65 * gait);
           let armLY = 0, armRY = 0;
-          let armLZ = 0.08 + Math.sin(w * 0.5) * 0.06, armRZ = -0.08 - Math.sin(w * 0.5) * 0.06;
-          if (sprinter) {
-            // Frantic pumping hustle at chest/waist level
-            armL = 0.42 + Math.sin(zz.walk) * 0.62 * gait;
-            armR = 0.42 - Math.sin(zz.walk) * 0.62 * gait;
-            armLZ = 0.12; armRZ = -0.12;
+          let armLZ = (closeQ ? 0.18 : 0.1) + Math.sin(w * 0.55) * 0.08, armRZ = -(closeQ ? 0.18 : 0.1) - Math.sin(w * 0.55) * 0.08;
+          if (sprinter && !closeQ) {
+            // Frantic pumping sprint hustle
+            armL = 0.36 + Math.sin(zz.walk) * 0.72 * gait;
+            armR = 0.36 - Math.sin(zz.walk) * 0.72 * gait;
+            armLZ = 0.15; armRZ = -0.15;
           } else if (def.pop) {
-            // Wide heavy belly waddle
-            armL = 0.28 + Math.sin(w * 0.5) * 0.22 * gait;
-            armR = 0.28 - Math.sin(w * 0.5) * 0.22 * gait;
-            armLZ = 0.26; armRZ = -0.26;
+            armL = 0.24 + Math.sin(w * 0.55) * 0.26 * gait;
+            armR = 0.24 - Math.sin(w * 0.55) * 0.26 * gait;
+            armLZ = 0.28; armRZ = -0.28;
           } else if (def.shield) {
-            // Riot Bear: holds bolted riot shield upright directly across chest & face!
-            armL = 0.04 + Math.sin(w * 0.5) * 0.05;
+            armL = 0.02 + Math.sin(w * 0.5) * 0.06;
             armLY = 0.26;
             armLZ = 0;
-            armR = 0.35 + Math.sin(zz.walk) * 0.42 * gait;
+            armR = 0.3 + Math.sin(zz.walk) * 0.48 * gait;
           } else if (def.cleave) {
-            // Wok Butcher: holds gleaming cleaver cocked at shoulder height, eager to chop
-            armL = 0.12 + Math.sin(w * 0.6) * 0.22 * gait;
-            armR = -0.32 + Math.sin(w * 0.8) * 0.16;
-            armRZ = -0.14;
+            armL = 0.08 + Math.sin(w * 0.7) * 0.26 * gait;
+            armR = -0.38 + Math.sin(w * 0.95) * 0.22;
+            armRZ = -0.16;
           }
           if (def.pyro) {
-            // Hotpot Pyro: thrusts fiery chili ladle forward while hustling
-            armR = -0.18 + Math.sin(w * 1.1) * 0.22;
-            armRZ = -0.12;
+            armR = -0.22 + Math.sin(w * 1.2) * 0.26;
+            armRZ = -0.14;
           }
-          if (charging) {
-            // Margin Caller: head-down bull ram, arms swept low & back
-            armL = 0.85 + Math.sin(zz.walk * 1.5) * 0.2;
-            armR = 0.72 - Math.sin(zz.walk * 1.5) * 0.2;
-            armLZ = 0.22; armRZ = -0.22;
-          } else if (leaping) {
-            // Pump Jumper: mid-air pounce with both claws stretched ahead
-            armL = -0.45; armR = -0.45;
-            armLZ = 0.22; armRZ = -0.22;
+          if (zz.rise > 0) {
+            // Bursting up out of the ground, claws raking upward
+            armL = -1.55 + Math.sin(now * 0.022 + ph) * 0.35;
+            armR = -1.45 - Math.sin(now * 0.022 + ph) * 0.35;
+            armLZ = 0.26; armRZ = -0.26;
+          } else if (winding) {
+            armL = 0.45 + Math.sin(now * 0.03) * 0.35;
+            armR = 0.45 - Math.sin(now * 0.03) * 0.35;
+            armLZ = 0.32; armRZ = -0.32;
+          } else if (charging) {
+            armL = 0.92 + Math.sin(zz.walk * 1.6) * 0.22;
+            armR = 0.78 - Math.sin(zz.walk * 1.6) * 0.22;
+            armLZ = 0.24; armRZ = -0.24;
+          } else if (leaping || lunging) {
+            armL = -0.48 + (lunging ? Math.sin(now * 0.035) * 0.25 : 0);
+            armR = -0.48 - (lunging ? Math.sin(now * 0.035) * 0.25 : 0);
+            armLZ = 0.26; armRZ = -0.26;
           }
           if (zz.swing > 0) {
             const sw = Math.sin(zz.swing * Math.PI);
             if (def.cleave) {
-              // Dramatic overhead cleaver chop!
-              armR = -1.45 + sw * 2.1;
-              armL = 0.1 - sw * 0.35;
+              armR = -1.55 + sw * 2.25;
+              armL = 0.06 - sw * 0.4;
             } else if (def.shield) {
-              armR = 0.2 - sw * 1.3;
-              armL = -0.08 - sw * 0.15;
+              armR = 0.16 - sw * 1.38;
+              armL = -0.12 - sw * 0.18;
             } else {
-              armL = -0.1 - sw * 1.25;
-              armR = -0.1 - sw * 1.15;
+              armL = -0.15 - sw * 1.35;
+              armR = -0.15 - sw * 1.22;
             }
           }
-          if (def.boss && zz.act === 2) { armL = -2.1; armR = -2.1; armLZ = 0.28; armRZ = -0.28; }
-          if (def.scream && zz.act === 5) { armL = -1.55; armR = -1.55; armLZ = 0.36; armRZ = -0.36; }
-          ud.arms[0].rotation.set(ud.hang === 0 && zz.swing <= 0 && !def.shield && !charging ? 1.25 : armL, armLY, armLZ);
-          ud.arms[1].rotation.set(def.boss && zz.act === 3 ? -2.75 : ud.hang === 1 && zz.swing <= 0 && !def.cleave && !charging ? 1.25 : armR, armRY, armRZ);
-          // Expressive head scanning, bobbing, and roar/stun reactions
-          const headY = def.scream && zz.act === 5 ? Math.sin(now * 0.045) * 0.36
-            : zz.stunT > 0 ? Math.sin(now * 0.022) * 0.42
-            : Math.sin(w * 0.55) * (sprinter ? 0.22 : 0.16) * (0.4 + 0.6 * gait);
-          const headX = zz.act === 4 ? -0.55
-            : def.scream && zz.act === 5 ? -0.8
-            : charging ? 0.52
-            : zz.stunT > 0 ? 0.42
-            : 0.16 + Math.sin(w * 1.0) * 0.08 * gait + zz.flinch * -1.25;
-          const headZ = (ud.headTilt || 0) + Math.sin(w * 0.5) * (def.pop ? 0.18 : 0.12) * (0.4 + 0.6 * gait);
+          if (def.boss && zz.act === 2) { armL = -2.35; armR = -2.35; armLZ = 0.32; armRZ = -0.32; }
+          if (def.scream && zz.act === 5) { armL = -1.65; armR = -1.65; armLZ = 0.38; armRZ = -0.38; }
+          ud.arms[0].rotation.set(ud.hang === 0 && zz.swing <= 0 && !def.shield && !charging && !lunging && !winding && zz.rise <= 0 ? 1.25 : armL, armLY, armLZ);
+          ud.arms[1].rotation.set(def.boss && zz.act === 3 ? -2.8 : ud.hang === 1 && zz.swing <= 0 && !def.cleave && !charging && !lunging && !winding && zz.rise <= 0 ? 1.25 : armR, armRY, armRZ);
+          // Expressive predator head scanning, feral twitches, charge shakes, and snappy hit recoil
+          const headY = (def.scream && zz.act === 5) || (def.boss && zz.act === 2) ? Math.sin(now * 0.048) * 0.38
+            : winding ? Math.sin(now * 0.038) * 0.34
+            : zz.stunT > 0 ? Math.sin(now * 0.024) * 0.44
+            : feralAnim ? Math.sin(w * 0.9) * 0.22 + Math.sin(now * 0.019 + ph) * 0.12
+            : Math.sin(w * 0.6) * (sprinter ? 0.24 : 0.18) * (0.4 + 0.6 * gait);
+          const headX = zz.act === 4 ? -0.78
+            : def.scream && zz.act === 5 ? -0.82
+            : charging || winding ? 0.56
+            : lunging ? -0.22
+            : zz.stunT > 0 ? 0.44
+            : (closeQ ? 0.05 : 0.16) + Math.sin(w * 1.1) * 0.09 * gait + zz.flinch * -1.35;
+          const headZ = (ud.headTilt || 0) + (feralAnim ? Math.sin(now * 0.016 + ph) * 0.16 : 0) + Math.sin(w * 0.55) * (def.pop ? 0.2 : 0.14) * (0.4 + 0.6 * gait) + zz.flinch * 0.45 * (ph > 3 ? 1 : -1);
           ud.head.rotation.set(headX, headY, headZ);
-          const lean = (charging ? 0.48 : sprinter ? 0.34 : def.pop ? 0.08 : 0.16) * (charging ? 1 : gait) - zz.flinch * 1.3;
-          const swagger = (def.pop ? 0.17 : def.boss || zz.kind === 'brute' ? 0.11 : sprinter ? 0.1 : 0.085) * Math.sin(zz.walk) * gait;
-          const bounce = (def.leap ? 0.12 : sprinter ? 0.1 : 0.085) * Math.abs(Math.sin(zz.walk)) * s0 * gait;
+          const lean = (charging ? 0.54 : lunging ? 0.52 : winding ? 0.42 : sprinter ? 0.38 : closeQ ? 0.28 : def.pop ? 0.08 : 0.18) * (charging || winding || lunging ? 1 : gait) - zz.flinch * 0.95;
+          const swagger = (winding ? 0.14 * Math.sin(now * 0.034) : (def.pop ? 0.19 : def.boss || zz.kind === 'brute' ? 0.13 : feralAnim ? 0.14 : sprinter ? 0.12 : 0.095) * Math.sin(zz.walk) * gait);
+          const bounce = (def.leap || lunging ? 0.13 : sprinter ? 0.115 : 0.095) * Math.abs(Math.sin(zz.walk)) * s0 * gait;
           m.rotation.set(lean, zz.face, swagger);
           m.position.set(zz.pos.x, zz.pos.y + riseOff + bounce, zz.pos.z);
           if (zz.tumbleT > 0 && !def.boss) {
@@ -16594,6 +16786,11 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
             ud.arms[0].rotation.x = -2.2 + Math.sin(pr * 18) * 0.6;
             ud.arms[1].rotation.x = -2.0 - Math.sin(pr * 18) * 0.6;
           }
+          // Subtle lively dust/rage FX (strictly pooled & throttled)
+          if (winding && dt > 0 && Math.random() < dt * 10) puff(new THREE.Vector3(zz.pos.x + rnd() * 0.9, zz.pos.y + 0.15, zz.pos.z + rnd() * 0.9), '#78716c', 2, 4);
+          if (feralAnim && dt > 0 && zz.rise <= 0 && dCamSq < 900 && (zz.fomoT > 0 || zz.enraged || zz.kind === 'brute' || def.cleave || def.charge) && Math.random() < dt * 5) {
+            spawnFx({ pos: new THREE.Vector3(zz.pos.x + rnd() * s0 * 0.4, zz.pos.y + s0 * 1.35, zz.pos.z + rnd() * s0 * 0.4), size: 0.14 * s0, grow: 0.5, life: 0.32, color: zz.fomoT > 0 ? 0xf472b6 : 0xef4444, add: true, opacity: 0.85, vy: 2.2, drag: 1 });
+          }
         }
         if (zz.rise > 0 && Math.random() < dt * 14) puff(new THREE.Vector3(zz.pos.x + rnd() * 1.2, 0.2, zz.pos.z + rnd() * 1.2), '#5b4a3a', 2, 3);
         if (!IS_TOUCH && def.pyro && dt > 0 && zz.rise <= 0 && Math.random() < dt * 8) {
@@ -16603,13 +16800,13 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         if (def.boss && zz.enraged && !zz.enrageShown) {
           zz.enrageShown = true;
           announceNow('😡 THE RUG LORD IS ENRAGED', '#ef4444');
-          sfx.play('roar');
+          sfx.play('roar', 0.8);
         }
-        if (groanT <= 0 && Math.random() < dt * 0.6) {
+        if (groanT <= 0 && Math.random() < dt * 0.45) {
           const d0 = zz.pos.distanceTo(camera.position);
-          if (d0 < (def.boss ? 70 : 34)) {
-            play3d(def.boss ? 'roar' : 'groan', zz.pos, def.boss ? 0.45 : 0.75, def.boss ? 1 : 0.75 + Math.random() * 0.5 + (zz.kind === 'runner' ? 0.3 : 0) - (zz.kind === 'brute' ? 0.25 : 0), def.boss ? 80 : 34, true);
-            groanT = 0.4;
+          if (d0 < (def.boss ? 70 : 30)) {
+            play3d(def.boss ? 'roar' : 'groan', zz.pos, def.boss ? 0.4 : 0.45, def.boss ? 1 : 0.75 + Math.random() * 0.5 + (zz.kind === 'runner' ? 0.3 : 0) - (zz.kind === 'brute' ? 0.25 : 0), def.boss ? 75 : 30, true);
+            groanT = 0.75;
           }
         }
       }
@@ -17175,8 +17372,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           const a = new THREE.Vector3(t[0], t[1], t[2]), b = new THREE.Vector3(t[3], t[4], t[5]);
           spawnTracer(a, b);
           if (me.pos.distanceTo(b) < 45) spawnFx({ pos: b, size: 0.5, grow: 0.4, life: 0.07, color: 0xfff3c4, add: true });
-          const vol = Math.max(0, 1 - me.pos.distanceTo(a) / 70);
-          if (vol > 0.05) sfx.play('shot_rifle', vol * 0.45);
+          play3d('shot_rifle', a, 0.24, 1, 52);
         });
       } else if (d.t === 'h') {
         const target = fighters.find(x => x.id === d.to && (x.isMe || x.isBot));
@@ -17992,6 +18188,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       updateBlobs();
       fighters.forEach(f => {
         if (f.say && f.say.t > 0) {
+          if (!f.isMe && isHeavyHorde()) { f.say.t = 0; f.say.sprite.visible = false; return; }
           f.say.t -= dt;
           if (f.say.t <= 0) f.say.sprite.visible = false;
         }
@@ -19243,7 +19440,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
                 onClick={() => { const v = !voiceRef.current; voiceRef.current = v; setVoiceUi(v); saveProfile({ ...loadProfile(), squadVoice: v }); if (!v && window.speechSynthesis) window.speechSynthesis.cancel(); }}
                 className="w-full max-w-[720px] mx-auto mt-4 flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-slate-900/80 border border-slate-700 cursor-pointer"
               >
-                <span className="text-left text-base md:text-lg font-black text-white">🗣️ Squad voices <span className="block text-sm md:text-base font-semibold text-slate-300">Teammates yell "Reloading!", "Help me!", "Horde incoming!"</span></span>
+                <span className="text-left text-base md:text-lg font-black text-white">🗣️ Squad voices <span className="block text-sm md:text-base font-semibold text-slate-300">Light callouts when quiet · auto-silenced whenever a horde is coming</span></span>
                 <span className={`shrink-0 w-12 h-7 rounded-full relative transition ${voiceUi ? 'bg-emerald-400' : 'bg-slate-600'}`}><span className={`absolute top-1 w-5 h-5 rounded-full bg-white transition-all ${voiceUi ? 'left-6' : 'left-1'}`} /></span>
               </button>
             )}
