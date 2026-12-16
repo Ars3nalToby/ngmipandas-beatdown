@@ -4315,6 +4315,8 @@ const SHOOT_PICKUPS = {
 // ============================================================================
 // ZOMBIE MODE — co-op survivors vs the NGMI undead
 // ============================================================================
+// 2026-12-17: short icon + label per zombie type for HUD markers / the Citadel incoming board
+const ZSHORT = { walker: ['🧟', 'WALKER'], runner: ['🏃', 'RUNNER'], brute: ['💪', 'BRUTE'], bloater: ['🤢', 'BLOATER'], boss: ['👹', 'RUG LORD'], crawler: ['🐛', 'CRAWLER'], spitter: ['🤮', 'SPITTER'], screamer: ['📣', 'SCREAMER'], bomber: ['🧨', 'BOMBER'], diamond: ['💎', 'DIAMOND'], charger: ['🐂', 'CHARGER'], jumper: ['🦘', 'JUMPER'], chef: ['🔪', 'BUTCHER'], riot: ['🛡️', 'RIOT BEAR'], pyro: ['🔥', 'PYRO'] };
 const ZOMBIE_KINDS = {
   // hb = hitbox [headY, headR, bodyY, bodyR, headFwd, bodyFwd] in mesh units (× size)
   walker: { name: 'NGMI ZOMBIE', hp: 95, spd: [4.3, 5.7], dmg: 10, reach: 2.3, cd: 1.0, s: 1.45, w: 1, color: '#8fbf7a', shirt: 0x4b5563 },
@@ -13108,6 +13110,18 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       if (vl < 7 || vl > 70) return false;
       return (vx * -Math.sin(me.yaw) + vz * -Math.cos(me.yaw)) / vl > 0.9;
     };
+    // 2026-12-17 owner (laptop): "the zombies are too strong, make the weapon damage stronger". Laptop waves start at
+    // THREAT 7 (Citadel 10) with ×1.65–1.75 HP, so zombies had 3.8× (Citadel 6.2×) base HP while your ARMORY bonus was only
+    // 1.57× (1.78×). Now YOUR damage follows the zombies' real HP multiplier, so a zombie takes ~1.3× its base number of
+    // hits from you on wave 1 (+0.12× per real wave). Never below the old ARMORY bonus; Rug Lords capped at 1.6× ARMORY
+    // so boss fights stay boss fights. Zombie speed/damage/numbers are unchanged — the pressure stays, you just hit harder.
+    const deskPlayerMul = zz => {
+      const base = armoryMul();
+      if (!DESK) return base;
+      const tgt = 1.3 + Math.max(0, (zd.wave || 1) - 1) * 0.12;
+      const m = Math.max(base, (zd.hpMul || 1) / tgt);
+      return zz && zz.def.boss ? Math.min(m, base * 1.6) : m;
+    };
     const hurtZombie = (zz, dmg, head, src, burn, knock, gib) => {
       if (!zz || zz.dead || zz.hp <= 0 || match.over || match.countdown > 0) return;
       const chilled = DESK && (zz.chillT || 0) > 0;
@@ -13124,7 +13138,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       if (chilled) dmg *= 1.8; // Cryo-EMP shatter multiplier!
       if (src && src.isBot && myKill(zz)) dmg *= 0.55; // leave the player's kills to the player (laptop)
       // ARMORY (2026-12-01 owner: "more powerful weapons"): your guns hit 15 % harder in zombie mode, +7 % per wave (+HVT/Overdrive/Double-DMG boosts!)
-      if (src && src.isMe) dmg *= armoryMul() * (world.hvtBoostT > 0 ? 1.3 : 1) * (DESK && me.odT > 0 ? 1.25 : 1) * (DESK && world.dblDmgT > 0 ? 1.6 : 1);
+      if (src && src.isMe) dmg *= deskPlayerMul(zz) * (world.hvtBoostT > 0 ? 1.3 : 1) * (DESK && me.odT > 0 ? 1.25 : 1) * (DESK && world.dblDmgT > 0 ? 1.6 : 1);
       if (burn) {
         zz.burnT = 2.5;
         zz.burnBy = src ? { id: src.id, name: src.name } : null;
@@ -19314,7 +19328,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           if (v.z > 1) { px = 100 - px; py = 92; }
           return { x: Math.max(4, Math.min(96, px)), y: Math.max(10, Math.min(90, py)), d: Math.round(Math.hypot(x - me.pos.x, z - me.pos.z)) };
         };
-        let zHud = null, squad = [], zmarks = [], reviving = null;
+        let zHud = null, squad = [], zmarks = [], reviving = null, citBoard = null;
         if (zombie) {
           drawMini(now);
           let nz = 1e9;
@@ -19371,6 +19385,32 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
             }
           });
           if (!me.dead) zombies.forEach(o => { if (o.def.scream && !o.dead && !(o.rise > 0)) zmarks.push({ k: '📣', c: '#f472b6', name: 'SCREAMER', ...proj(o.pos.x, o.pos.y + o.s * 2, o.pos.z) }); });
+          // 2026-12-17 owner (Final Citadel): "I want to see them coming up from the lower level and know WHICH zombies".
+          // Every zombie below your floor inside the tower (or climbing a ladder/pad) gets a marker with its type and
+          // floor, shown through the floors; the 6 closest are marked. citBoard = live zombies by type + climbing count.
+          if (CITADEL && !me.dead) {
+            const flo = y => Math.max(0, Math.min(3, Math.round(y / 4.6)));
+            const myF = flo(me.pos.y);
+            const counts = {};
+            let climbN = 0;
+            const climbers = [];
+            zombies.forEach(o => {
+              if (o.dead || o.hp <= 0) return;
+              counts[o.kind] = (counts[o.kind] || 0) + 1;
+              if (myF < 1 || o.rise > 0) return;
+              const inTower = Math.abs(o.pos.x) < 16.5 && Math.abs(o.pos.z) < 16.5;
+              const onWall = !inTower && o.pos.y > 1.2 && Math.abs(o.pos.x) < 20 && Math.abs(o.pos.z) < 20;
+              if ((inTower || onWall) && o.pos.y < me.pos.y - 1.2) {
+                climbN++;
+                climbers.push([Math.hypot(o.pos.x - me.pos.x, o.pos.y - me.pos.y, o.pos.z - me.pos.z), o]);
+              }
+            });
+            climbers.sort((a, b) => a[0] - b[0]).slice(0, 6).forEach(([, o]) => {
+              const k = ZSHORT[o.kind] || ZSHORT.walker;
+              zmarks.push({ k: k[0], c: '#facc15', name: `⬆ ${k[1]} · F${flo(o.pos.y)}`, ...proj(o.pos.x, o.pos.y + o.s * 2, o.pos.z) });
+            });
+            citBoard = { climb: climbN, myF, kinds: Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([kd, n]) => [...(ZSHORT[kd] || ZSHORT.walker), n]) };
+          }
           if (huntOn() && !me.dead) zombies.forEach(o => { if (!o.def.boss && !o.dead) zmarks.push({ k: '🧟', c: '#a3e635', ...proj(o.pos.x, o.pos.y + o.s * 1.9, o.pos.z) }); });
           if (huntOn() && !huntSaid) {
             huntSaid = true;
@@ -19450,6 +19490,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           zombie: zHud,
           squad,
           zmarks,
+          citBoard,
           reviving,
           downed: me.downed && !me.dead ? { bleed: Math.max(0, Math.ceil(me.bleed)), revive: me.revive || 0 } : null,
           nades: me.grenades || 0,
@@ -19836,6 +19877,17 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
             </div>
           ))}
         </div>
+        )}
+        {!IS_TOUCH && hud.citBoard && hud.citBoard.kinds.length > 0 && (
+          <div className="px-2.5 py-1.5 rounded-xl bg-slate-950/85 border-2 border-slate-600 shadow-lg text-right">
+            <div className="text-[11px] md:text-xs font-black text-slate-300 tracking-wider">🧟 ON THE FIELD</div>
+            {hud.citBoard.kinds.map(([ic, nm, n]) => (
+              <div key={nm} className="text-xs md:text-sm font-black text-white whitespace-nowrap">{ic} {nm} <span className="font-mono text-amber-300">×{n}</span></div>
+            ))}
+            {hud.citBoard.myF >= 1 && (
+              <div className={`mt-1 text-xs md:text-sm font-black whitespace-nowrap ${hud.citBoard.climb > 0 ? 'text-yellow-300 animate-pulse' : 'text-emerald-300'}`}>{hud.citBoard.climb > 0 ? `⬆ ${hud.citBoard.climb} CLIMBING BELOW YOU` : '✔ FLOORS BELOW CLEAR'}</div>
+            )}
+          </div>
         )}
         <div className={`${IS_TOUCH ? 'hidden' : 'flex'} flex-col items-end gap-1`}>
           {hud.feed.map(f => (
