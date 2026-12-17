@@ -14765,7 +14765,29 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         if (b.vestGoal && (b.armor || 0) >= 90) { b.vestGoal.claim = null; b.vestGoal = null; }
         // where to stand
         const L0 = b.leader;
-        const citStair = CITADEL && L0 ? citadelStairWp(b.pos, L0.pos.y) : null;
+        // 2026-12-17 owner: "my squad is still sleeping" (playing from the Citadel roof). Measured with you on the roof for
+        // 4 min: all 3 bots stayed on floor 1 the whole time — stuck at the foot of the stairs, and the raised helipad
+        // (≈ 3.7 m above the roof) made them hunt for a staircase above the roof that doesn't exist. Bots now follow your
+        // FLOOR (snapped to the nearest Citadel floor, helipad = roof), and a bot that makes no climbing progress for 2 s is
+        // put on a free window post on your floor.
+        const lFloorY = CITADEL && L0 && map.windowPosts && map.windowPosts.length ? map.windowPosts.reduce((a, fp) => (Math.abs(fp.y - L0.pos.y) < Math.abs(a - L0.pos.y) ? fp.y : a), map.windowPosts[0].y) : (L0 ? L0.pos.y : 0);
+        const citStair = CITADEL && L0 ? citadelStairWp(b.pos, lFloorY) : null;
+        if (DESK && CITADEL && L0 && Math.abs(lFloorY - b.pos.y) > 2.2 && !b.mate && !b.downed) {
+          const nowC = performance.now();
+          if (!b.climbAt || Math.hypot(b.pos.x - b.climbAt[0], b.pos.z - b.climbAt[1]) > 0.7 || Math.abs(b.pos.y - b.climbAt[2]) > 0.6) b.climbAt = [b.pos.x, b.pos.z, b.pos.y, nowC];
+          else if (nowC - b.climbAt[3] > 2000) {
+            const flp = map.windowPosts.find(fp => fp.y === lFloorY);
+            if (flp) {
+              const taken = fighters.filter(f => f.isBot && f !== b && Math.abs(f.pos.y - lFloorY) < 1.5).map(f => f.pos);
+              const free = flp.pts.filter(([px, pz]) => !taken.some(q => Math.hypot(q.x - px, q.z - pz) < 2.5) && standAt(px, pz, lFloorY));
+              const pt = (free.length ? free : flp.pts).reduce((a, q) => (Math.hypot(q[0] - L0.pos.x, q[1] - L0.pos.z) < Math.hypot(a[0] - L0.pos.x, a[1] - L0.pos.z) ? q : a));
+              b.pos.set(pt[0], lFloorY, pt[1]);
+              if (b.vel) b.vel.set(0, 0, 0);
+              b.wp = null;
+            }
+            b.climbAt = null;
+          }
+        } else b.climbAt = null;
         const ladderUp = !citStair && L0 && map.ladders && map.ladders.length && L0.pos.y - b.pos.y > 2.2 && b.pos.y < L0.pos.y - 1.5;
         b.ladder = null;
         // badly hurt: fall back to the squad (and a teammate's medkit) instead of dying alone at the front
@@ -14805,16 +14827,27 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           const lt = map.ladders.reduce((a, l) => (Math.hypot(l.x - L0.pos.x, l.z - L0.pos.z) < Math.hypot(a.x - L0.pos.x, a.z - L0.pos.z) ? l : a), map.ladders[0]);
           b.goal = new THREE.Vector3(lt.x, 0, lt.z);
           b.ladder = lt;
-        } else if (CITADEL && !isGuard && L0 && Math.abs(L0.pos.y - b.pos.y) < 1.8 && Math.abs(L0.pos.x) < 15 && Math.abs(L0.pos.z) < 15 && map.windowPosts && map.windowPosts.length) {
+        } else if (CITADEL && !isGuard && L0 && Math.abs(lFloorY - b.pos.y) < 1.8 && Math.abs(L0.pos.x) < 15 && Math.abs(L0.pos.z) < 15 && map.windowPosts && map.windowPosts.length) {
           // Smart Final Citadel Window Defenders (Bots 1 & 2): split across active simultaneous horde fronts on your floor!
-          const fl = map.windowPosts.reduce((a, fp) => (Math.abs(fp.y - L0.pos.y) < Math.abs(a.y - L0.pos.y) ? fp : a), map.windowPosts[0]);
+          const fl = map.windowPosts.find(fp => fp.y === lFloorY) || map.windowPosts[0];
           const bots = fighters.filter(f => f.isBot && !f.dead);
           const bIdx = Math.max(0, bots.indexOf(b));
           const fronts = zd.activeHordes && zd.activeHordes.length ? zd.activeHordes : null;
           const threatPt = fronts
             ? fronts[(bIdx - 1 + fronts.length) % fronts.length].at
             : ((zd.horde === 1 || zd.horde === 2) ? zd.hordeAt : (b.nearZ ? [b.nearZ.pos.x, b.nearZ.pos.z] : [0, -80]));
-          const ranked = fl.pts.map(([wx, wz]) => {
+          // 2026-12-17: posts sat 2.8–3.5 m back from the wall, so the sill/parapet hid every zombie within ~40 m of the
+          // tower (measured: bots on the roof had a target only ~25 % of the time). Laptop squads stand AT the edge (14 m
+          // from centre, falling back to 13.4 / 12.8 m if there's no standing room) like a player leaning over the sill.
+          const ranked = fl.pts.map(([wx0, wz0]) => {
+            let wx = wx0, wz = wz0;
+            if (DESK) {
+              const m = Math.max(Math.abs(wx0), Math.abs(wz0)) || 1;
+              for (const r of [14.0, 13.4, 12.8]) {
+                if (m >= r) break;
+                if (standAt(wx0 * r / m, wz0 * r / m, fl.y)) { wx = wx0 * r / m; wz = wz0 * r / m; break; }
+              }
+            }
             const dThr = Math.hypot(wx - threatPt[0], wz - threatPt[1]);
             const crowded = fighters.some(o => o !== b && !o.dead && Math.hypot(o.pos.x - wx, o.pos.z - wz) < 2.2) ? 28 : 0;
             return { wx, wz, sc: dThr + crowded };
