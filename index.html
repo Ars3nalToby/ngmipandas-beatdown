@@ -1647,6 +1647,37 @@ function inkMat(t, vm = false) {
   return m;
 }
 const noRay = () => {};
+// 2026-12-17 owner (Final Citadel, standing on the roof): "I can't see which zombies are coming up from the floor below".
+// X-ray silhouettes: a see-through copy of the zombie's skinned body (same skeleton, so it walks/swings exactly like the
+// real one) drawn on top of the floors — red for ordinary zombies, gold for specials/bosses. Created lazily, one extra
+// draw call per marked zombie, shared materials (never disposed). Transparent, so addInk skips it.
+const ZXRAY_MAT = new THREE.MeshBasicMaterial({ color: 0xff3048, transparent: true, opacity: 0.5, depthTest: false, depthWrite: false, fog: false });
+const ZXRAY_MAT_SPECIAL = new THREE.MeshBasicMaterial({ color: 0xffc21a, transparent: true, opacity: 0.6, depthTest: false, depthWrite: false, fog: false });
+ZXRAY_MAT.userData.shared = true;
+ZXRAY_MAT_SPECIAL.userData.shared = true;
+const zXray = (m, on, special) => {
+  if (!m || !m.userData) return;
+  const ud = m.userData;
+  if (!on) { if (ud.xray) ud.xray.visible = false; return; }
+  const sk = ud.skin;
+  if (!sk || !sk.skeleton || !sk.parent) return;
+  if (!ud.xray) {
+    const h = new THREE.SkinnedMesh(sk.geometry, ZXRAY_MAT);
+    h.bind(sk.skeleton, sk.bindMatrix);
+    h.position.copy(sk.position);
+    h.quaternion.copy(sk.quaternion);
+    h.scale.copy(sk.scale);
+    h.frustumCulled = false;
+    h.renderOrder = 998;
+    h.userData.isInk = true;
+    h.castShadow = h.receiveShadow = false;
+    h.raycast = noRay;
+    sk.parent.add(h);
+    ud.xray = h;
+  }
+  ud.xray.material = special ? ZXRAY_MAT_SPECIAL : ZXRAY_MAT;
+  ud.xray.visible = true;
+};
 // rigid parts merge into one BackSide ink shell per animated group; viewmodels use the same merged
 // BackSide shell (depth-tested in their own depth-cleared pass) for 1-2 draw calls and clean occlusion
 function addInk(root, t, vm = false) {
@@ -12447,6 +12478,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     // 2026-12-09: laptop panda zombies (v2) have real bear proportions: smaller head on a taller body
     const ZHB = IS_TOUCH ? [1.36, 0.46, 0.66, 0.6, 0.08, 0] : [1.55, 0.37, 0.92, 0.55, 0.1, 0];
     const zombies = [];
+    let xrayZ = new Set(); // zombies currently drawn as X-ray silhouettes (Citadel climbers)
     const zById = new Map();
     let zSeq = 1;
     const zPool = {};
@@ -19366,6 +19398,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           return { x: Math.max(4, Math.min(96, px)), y: Math.max(10, Math.min(90, py)), d: Math.round(Math.hypot(x - me.pos.x, z - me.pos.z)) };
         };
         let zHud = null, squad = [], zmarks = [], reviving = null, citBoard = null;
+        if (!CITADEL || me.dead) { xrayZ.forEach(o => zXray(o.mesh, false)); xrayZ = new Set(); }
         if (zombie) {
           drawMini(now);
           let nz = 1e9;
@@ -19445,7 +19478,15 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
                 climbers.push([Math.hypot(o.pos.x - me.pos.x, o.pos.y - me.pos.y, o.pos.z - me.pos.z), o]);
               }
             });
-            climbers.filter(c => c[0] < 28).sort((a, b) => a[0] - b[0]).slice(0, 3).forEach(([, o]) => { // 3 closest within 28 m (less clutter)
+            climbers.sort((a, b) => a[0] - b[0]);
+            const xNow = new Set();
+            climbers.filter(c => c[0] < 45).slice(0, 12).forEach(([, o]) => {
+              zXray(o.mesh, true, !!(o.def.boss || o.def.bomb || o.def.charge || o.def.armored || o.def.scream || o.def.leap || o.kind === 'brute' || o.kind === 'pyro' || o.kind === 'riot'));
+              xNow.add(o);
+            });
+            xrayZ.forEach(o => { if (!xNow.has(o)) zXray(o.mesh, false); });
+            xrayZ = xNow;
+            climbers.filter(c => c[0] < 28).slice(0, 3).forEach(([, o]) => { // 3 closest within 28 m (less clutter)
               const k = ZSHORT[o.kind] || ZSHORT.walker;
               zmarks.push({ k: k[0], c: '#facc15', name: `⬆ ${k[1]} · F${flo(o.pos.y)}`, ...proj(o.pos.x, o.pos.y + o.s * 2, o.pos.z) });
             });
