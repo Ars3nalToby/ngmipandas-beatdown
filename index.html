@@ -17385,7 +17385,10 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         zz.flinch = Math.max(0, zz.flinch - dt * (DESK ? 2.4 : 1.6));
         zz.swing = Math.max(0, zz.swing - dt * 3.5);
         const riseOff = zz.rise > 0 ? -Math.min(1, zz.rise / 0.9) * s0 * 1.6 : 0;
-        if (CITADEL && !def.crawl && !def.boss && dCamSq > 1444 && zz.tumbleT <= 0 && ((zLodTick + zz.id) & 1) === 1) {
+        // 2026-12-17 fps (owner: "cut the unnecessary zombie movement"): laptop zombies past 20 m only get their full limb
+        // animation every 2nd frame, past 38 m every 4th (they just slide/turn in between — invisible at that distance).
+        // Was: Citadel only, past 38 m, every 2nd frame.
+        if (DESK && !def.crawl && !def.boss && zz.tumbleT <= 0 && zz.rise <= 0 && ((dCamSq > 1444 && ((zLodTick + zz.id) & 3) !== 0) || (dCamSq > 400 && ((zLodTick + zz.id) & 1) === 1))) {
           m.position.set(zz.pos.x, zz.pos.y + riseOff, zz.pos.z);
           m.rotation.y = zz.face;
           continue;
@@ -19401,7 +19404,10 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           zHud = { wave: zd.wave, phase: zd.phase, t: Math.max(0, Math.ceil(zd.t)), left, horde: zd.horde, hordeN: zd.hordeN || 0, hordes: zd.hordes || 0, activeH, bossWave: zd.bossWave, final: isFinalWave(zd.wave), mode: zmode, ext: EXTRACT ? { T: Math.ceil(ext.T), chop: ext.chop, wait: Math.ceil(ext.waitT), lzD: ext.chop >= 1 ? Math.round(Math.hypot(ext.lz[0] - me.pos.x, ext.lz[1] - me.pos.z)) : 0, kills: zd.teamKills || 0, stage: zd.wave } : null, boss: boss ? { hp: Math.round(bossList.reduce((a, o) => a + Math.max(0, o.hp), 0)), max: bossList.reduce((a, o) => a + o.maxHp, 0), enraged: bossList.some(o => o.enraged), n: bossList.length } : null };
           squad = fighters.map(f => ({ id: f.id, name: f.name, color: f.color, hp: Math.max(0, Math.round(f.hp)), ar: Math.round(f.armor || 0), downed: !!f.downed, dead: f.dead, isMe: f.isMe, bot: f.isBot, role: f.sRole || null, kills: f.kills || 0, meds: f.medkits || 0, near: !f.isMe && !f.dead ? Math.round(Math.hypot(f.pos.x - me.pos.x, f.pos.z - me.pos.z)) : 0 }));
           if (CITADEL && zd.activeHordes && zd.activeHordes.length && !me.dead) {
-            zd.activeHordes.forEach(h => zmarks.push({ k: '⚠️', c: '#ef4444', name: `HORDE ${h.dir}`, ...proj(h.at[0], 3.5, h.at[1]) }));
+            // 2026-12-17 owner: "I feel like I'm shooting into a black hole" — 7–8 horde markers ringed the screen edges on top of
+            // everything else. Only the NEAREST active horde gets a screen marker now; all of them stay on the minimap.
+            const nh = zd.activeHordes.reduce((a, h) => (!a || Math.hypot(h.at[0] - me.pos.x, h.at[1] - me.pos.z) < Math.hypot(a.at[0] - me.pos.x, a.at[1] - me.pos.z) ? h : a), null);
+            if (nh) zmarks.push({ k: '⚠️', c: '#ef4444', name: `HORDE ${nh.dir}`, ...proj(nh.at[0], 3.5, nh.at[1]) });
           } else if ((zd.horde === 1 || zd.horde === 2) && !me.dead) {
             zmarks.push({ k: '⚠️', c: '#ef4444', ...proj(zd.hordeAt[0], 3, zd.hordeAt[1]) });
           }
@@ -19439,7 +19445,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
                 climbers.push([Math.hypot(o.pos.x - me.pos.x, o.pos.y - me.pos.y, o.pos.z - me.pos.z), o]);
               }
             });
-            climbers.sort((a, b) => a[0] - b[0]).slice(0, 6).forEach(([, o]) => {
+            climbers.filter(c => c[0] < 28).sort((a, b) => a[0] - b[0]).slice(0, 3).forEach(([, o]) => { // 3 closest within 28 m (less clutter)
               const k = ZSHORT[o.kind] || ZSHORT.walker;
               zmarks.push({ k: k[0], c: '#facc15', name: `⬆ ${k[1]} · F${flo(o.pos.y)}`, ...proj(o.pos.x, o.pos.y + o.s * 2, o.pos.z) });
             });
