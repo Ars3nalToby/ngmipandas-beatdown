@@ -330,13 +330,15 @@ function drawSuitTexture(suit) {
 const sfx = (() => {
   let ctx = null, master = null, sfxBus = null, sfxOutG = null, worldSfxBus = null, musicBus = null, noiseBuf = null, recDest = null, tapMod = null;
   let muted = false, musicTimer = null, nextStepTime = 0, step = 0, intensity = 0;
-  let harmBus = null, leadBus = null, musicMix = null, delayNode = null; // music mixing buses (see ensure)
-  let musicOutG = null, revInG = null, dsendG = null, load = 0, worldWinT = 0, worldWinN = 0;
+  let harmBus = null, driveBus = null, leadBus = null, musicMix = null, delayL = null, delayR = null; // music mixing buses (see ensure)
+  let panL = null, panR = null, panWideL = null, panWideR = null; // persistent stereo buses (zero per-note panner allocation)
+  let pwBrass = null, pwGuitar = null, pwKeys = null, pwPluck = null; // custom PeriodicWave instrument timbres
+  let musicOutG = null, revInG = null, dsendG = null, load = 0, worldWinT = 0, worldWinN = 0, lastDuckT = -1;
   let curBus = null; // when set, sounds route through a panner + muffle filter (positional audio)
   const lastSfxAt = Object.create(null);
   const readNum = (k, def) => { try { const v = parseFloat(localStorage.getItem(k)); return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : def; } catch (e) { return def; } };
   const readBool = k => { try { return localStorage.getItem(k) === '1'; } catch (e) { return false; } };
-  let musicVol = readNum('ngmi_music_vol', 0.76);
+  let musicVol = readNum('ngmi_music_vol', 0.8);
   let sfxVol = readNum('ngmi_sfx_vol', 0.82);
   let musicOff = readBool('ngmi_music_off');
   let wantTheme = null;
@@ -345,7 +347,7 @@ const sfx = (() => {
     const t = ctx.currentTime;
     if (master) master.gain.setTargetAtTime(muted ? 0 : 0.94, t, ramp);
     if (sfxOutG) sfxOutG.gain.setTargetAtTime(muted ? 0 : sfxVol, t, ramp);
-    if (musicOutG) musicOutG.gain.setTargetAtTime((muted || musicOff) ? 0 : musicVol * (load ? 0.6 : 0.68), t, ramp);
+    if (musicOutG) musicOutG.gain.setTargetAtTime((muted || musicOff) ? 0 : musicVol * (load ? 0.68 : 0.78), t, ramp);
   };
 
   const ensure = () => {
@@ -388,66 +390,124 @@ const sfx = (() => {
       // World/ally/ambient SFX sub-bus: gentle high roll-off & level trim so bot guns, MG nests & footsteps sit cleanly behind YOUR shots
       const worldLp = ctx.createBiquadFilter();
       worldLp.type = 'lowpass';
-      worldLp.frequency.value = 6400;
+      worldLp.frequency.value = 6000;
       worldSfxBus = ctx.createGain();
-      worldSfxBus.gain.value = 0.7;
+      worldSfxBus.gain.value = 0.66;
       worldSfxBus.connect(worldLp);
       worldLp.connect(sfxBus);
 
-      // Independent Music bus: dry punchy drums (musicBus) + bass/pads (harmBus) + leads/arps (leadBus).
-      // Only high-passed leads & pads feed reverb so kicks & sub-bass NEVER create low-end reverb mud!
+      // Independent Music bus with studio warmth, stereo width & clarity:
+      // dry punchy drums (musicBus) + bass/pads (harmBus) + warm saturated bass/guitar (driveBus -> harmBus) + stereo leads/arps (leadBus).
       const musicOut = ctx.createGain();
-      musicOut.gain.value = (muted || musicOff) ? 0 : musicVol * (load ? 0.6 : 0.68);
+      musicOut.gain.value = (muted || musicOff) ? 0 : musicVol * (load ? 0.68 : 0.78);
       musicOutG = musicOut;
       musicOut.connect(masterIn);
       const musicComp = ctx.createDynamicsCompressor();
-      musicComp.threshold.value = -14;
-      musicComp.knee.value = 10;
-      musicComp.ratio.value = 2.8;
-      musicComp.attack.value = 0.01;
+      musicComp.threshold.value = -13;
+      musicComp.knee.value = 12;
+      musicComp.ratio.value = 2.6;
+      musicComp.attack.value = 0.012;
       musicComp.release.value = 0.18;
       musicComp.connect(musicOut);
-      // Gentle midrange clarity pocket (-2.2 dB @ 1.8 kHz) so gunshots & cues cut cleanly through the score
+      // Warm mastering EQ: punchy low-mid body (+1.8 dB @ 115 Hz), clarity pocket for gunfire (-1.8 dB @ 1.8 kHz), airy sheen (+1.4 dB @ 8.5 kHz)
+      const musicLow = ctx.createBiquadFilter();
+      musicLow.type = 'lowshelf';
+      musicLow.frequency.value = 115;
+      musicLow.gain.value = 1.8;
       const musicEq = ctx.createBiquadFilter();
       musicEq.type = 'peaking';
       musicEq.frequency.value = 1800;
       musicEq.Q.value = 0.85;
-      musicEq.gain.value = -2.2;
-      musicEq.connect(musicComp);
+      musicEq.gain.value = -1.8;
+      const musicAir = ctx.createBiquadFilter();
+      musicAir.type = 'highshelf';
+      musicAir.frequency.value = 8500;
+      musicAir.gain.value = 1.4;
       musicMix = ctx.createGain();
-      musicMix.connect(musicEq);
+      musicMix.connect(musicLow);
+      musicLow.connect(musicEq);
+      musicEq.connect(musicAir);
+      musicAir.connect(musicComp);
+
       musicBus = ctx.createGain();
       musicBus.connect(musicMix);
       harmBus = ctx.createGain();
       harmBus.connect(musicMix);
       leadBus = ctx.createGain();
       leadBus.connect(musicMix);
+
+      // Warm analog soft-clipper sub-bus: makes basslines & power-chord guitars fat and audible even on laptop speakers
       try {
-        // Tight, clean studio plate impulse (1.15 s desktop, 0.8 s phone), fed ONLY by high-passed leads & pads
-        const sr = ctx.sampleRate, len = Math.floor(sr * (/Android|iPhone|iPad|Mobi/i.test(navigator.userAgent) ? 0.8 : 1.15));
+        const shaper = ctx.createWaveShaper();
+        const curve = new Float32Array(1024);
+        for (let i = 0; i < 1024; i++) {
+          const x = (i * 2) / 1023 - 1;
+          curve[i] = Math.tanh(x * 2.4) / Math.tanh(2.4);
+        }
+        shaper.curve = curve;
+        shaper.oversample = '2x';
+        const driveLp = ctx.createBiquadFilter();
+        driveLp.type = 'lowpass';
+        driveLp.frequency.value = 2800;
+        driveBus = ctx.createGain();
+        driveBus.gain.value = 0.92;
+        driveBus.connect(shaper);
+        shaper.connect(driveLp);
+        driveLp.connect(harmBus);
+      } catch (e) { driveBus = harmBus; }
+
+      // 4 persistent stereo pan buses (zero per-note StereoPannerNode churn!)
+      const makePan = (val, dest) => {
+        if (!ctx.createStereoPanner) return dest;
+        const sp = ctx.createStereoPanner();
+        sp.pan.value = val;
+        sp.connect(dest);
+        return sp;
+      };
+      panL = makePan(-0.48, leadBus);
+      panR = makePan(0.48, leadBus);
+      panWideL = makePan(-0.74, harmBus);
+      panWideR = makePan(0.74, harmBus);
+
+      // 4 custom PeriodicWave timbres built once (zero runtime cost: warm brass, crunchy guitar, Rhodes keys, glassy pluck)
+      try {
+        const mkWave = harms => {
+          const re = new Float32Array(harms.length);
+          const im = new Float32Array(harms);
+          return ctx.createPeriodicWave(re, im, { disableNormalization: false });
+        };
+        pwBrass = mkWave([0, 1.0, 0.74, 0.56, 0.4, 0.28, 0.19, 0.12, 0.07, 0.04]);
+        pwGuitar = mkWave([0, 1.0, 0.88, 0.66, 0.54, 0.36, 0.26, 0.18, 0.12, 0.08, 0.05]);
+        pwKeys = mkWave([0, 1.0, 0.36, 0.12, 0.2, 0.05, 0.025]);
+        pwPluck = mkWave([0, 1.0, 0.42, 0.6, 0.26, 0.18, 0.3, 0.12, 0.07]);
+      } catch (e) {}
+
+      try {
+        // Tight, clean studio plate impulse (0.9 s desktop, 0.65 s phone), fed ONLY by high-passed leads & pads
+        const sr = ctx.sampleRate, len = Math.floor(sr * (/Android|iPhone|iPad|Mobi/i.test(navigator.userAgent) ? 0.65 : 0.9));
         const ir = ctx.createBuffer(2, len, sr);
         for (let c = 0; c < 2; c++) {
           const ch = ir.getChannelData(c);
           let lp = 0;
           for (let i = 0; i < len; i++) {
             const k = i / len;
-            lp += (Math.random() * 2 - 1 - lp) * (0.48 - 0.38 * k);
-            ch[i] = lp * Math.pow(1 - k, 2.9) * (i < sr * 0.012 ? i / (sr * 0.012) : 1);
+            lp += (Math.random() * 2 - 1 - lp) * (0.46 - 0.36 * k);
+            ch[i] = lp * Math.pow(1 - k, 3.0) * (i < sr * 0.01 ? i / (sr * 0.01) : 1);
           }
         }
         const conv = ctx.createConvolver();
         conv.buffer = ir;
         const revHp = ctx.createBiquadFilter();
         revHp.type = 'highpass';
-        revHp.frequency.value = 340; // keeps all sub-bass & kicks completely out of the reverb
+        revHp.frequency.value = 380; // keeps all sub-bass & kicks completely out of the reverb
         const revIn = ctx.createGain();
-        revIn.gain.value = load ? 0.14 : 0.28;
+        revIn.gain.value = load ? 0.14 : 0.25;
         revInG = revIn;
         const revOut = ctx.createGain();
-        revOut.gain.value = 0.58;
+        revOut.gain.value = 0.54;
         leadBus.connect(revHp);
         const harmRevSend = ctx.createGain();
-        harmRevSend.gain.value = 0.35;
+        harmRevSend.gain.value = 0.26;
         harmBus.connect(harmRevSend);
         harmRevSend.connect(revHp);
         revHp.connect(revIn);
@@ -455,22 +515,41 @@ const sfx = (() => {
         conv.connect(revOut);
         revOut.connect(musicComp);
 
-        delayNode = ctx.createDelay(1.0);
-        delayNode.delayTime.value = 0.34;
-        const fb = ctx.createGain();
-        fb.gain.value = 0.26;
-        const dlp = ctx.createBiquadFilter();
-        dlp.type = 'lowpass';
-        dlp.frequency.value = 2100;
+        // True stereo ping-pong dotted-eighth echo for wide studio synth leads & arps
+        delayL = ctx.createDelay(1.0);
+        delayR = ctx.createDelay(1.0);
+        delayL.delayTime.value = 0.34;
+        delayR.delayTime.value = 0.34;
+        const dlpL = ctx.createBiquadFilter();
+        dlpL.type = 'lowpass';
+        dlpL.frequency.value = 2400;
+        const dlpR = ctx.createBiquadFilter();
+        dlpR.type = 'lowpass';
+        dlpR.frequency.value = 2400;
+        const fbL = ctx.createGain();
+        fbL.gain.value = 0.28;
+        const fbR = ctx.createGain();
+        fbR.gain.value = 0.28;
         const dsend = ctx.createGain();
-        dsend.gain.value = load ? 0.08 : 0.22;
+        dsend.gain.value = load ? 0.08 : 0.21;
         dsendG = dsend;
         leadBus.connect(dsend);
-        dsend.connect(delayNode);
-        delayNode.connect(dlp);
-        dlp.connect(fb);
-        fb.connect(delayNode);
-        dlp.connect(musicMix);
+        dsend.connect(delayL);
+        delayL.connect(dlpL);
+        dlpL.connect(fbL);
+        fbL.connect(delayR);
+        delayR.connect(dlpR);
+        dlpR.connect(fbR);
+        fbR.connect(delayL);
+        if (ctx.createChannelMerger) {
+          const merger = ctx.createChannelMerger(2);
+          dlpL.connect(merger, 0, 0);
+          dlpR.connect(merger, 0, 1);
+          merger.connect(musicMix);
+        } else {
+          dlpL.connect(musicMix);
+          dlpR.connect(musicMix);
+        }
       } catch (e) {}
       noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
       const d = noiseBuf.getChannelData(0);
@@ -867,8 +946,8 @@ const sfx = (() => {
     }
   };
 
-  // ---------- music: clean rotating playlists with real in-key chord progressions & hooks ----------
-  // Beatdown / Lobby playlist (unchanged vibe, now routed through dry drums + high-passed reverb)
+  // ---------- music: studio-mixed multi-section soundtrack (32-bar song forms: Intro -> Verse A -> Build -> Chorus Drop -> Breakdown -> Climax) ----------
+  // Beatdown / Lobby playlist (unchanged vibe, now routed through dry drums + analog bass + stereo FX)
   const TRACKS = [
     { name: 'MOON SYNTHWAVE', bpm: 124, roots: [55, 43.65, 65.41, 49], chords: [[0, 3, 7, 10], [0, 4, 7, 11], [0, 4, 7, 9], [0, 4, 7, 10]], kick: [0, 4, 8, 12], snare: [4, 12], bass: [0, 3, 6, 8, 11, 14], bassWave: 'sawtooth', arpWave: 'square', arpEvery: 2, scale: [0, 3, 5, 7, 10] },
     { name: 'DEGEN BREAKBEAT', bpm: 140, roots: [49, 49, 58.27, 43.65], chords: [[0, 3, 7], [0, 3, 7], [0, 4, 7], [0, 4, 7]], kick: [0, 6, 10], snare: [4, 12, 15], bass: [0, 2, 6, 7, 10, 14], bassWave: 'square', arpWave: 'sawtooth', arpEvery: 1, scale: [0, 2, 3, 5, 7, 8, 10] },
@@ -877,33 +956,82 @@ const sfx = (() => {
   ];
   const RUSH = { name: 'FINAL RUSH', bpm: 152, roots: [55, 55, 43.65, 49], chords: [[0, 3, 7], [0, 3, 7], [0, 4, 7], [0, 4, 7]], kick: [0, 4, 8, 12], snare: [4, 12], openHat: true, bass: [0, 2, 4, 6, 8, 10, 12, 14], bassWave: 'sawtooth', arpWave: 'sawtooth', arpEvery: 1, scale: [0, 2, 3, 5, 7, 8, 10] };
 
-  // Shootout FFA / Siege soundtrack: crisp in-key dark action synthwave with real hooks
+  // Shootout FFA / Siege soundtrack: crisp in-key dark action synthwave with full 4-bar hooks
   const STRACKS = [
-    { name: 'FIREFIGHT', bpm: 128, tonic: 55, roots: [55, 43.65, 65.41, 49], chords: [[0, 3, 7], [0, 4, 7], [0, 4, 7], [0, 4, 7]], kick: [0, 4, 8, 10, 12], snare: [4, 12], bass: [0, 2, 4, 6, 8, 10, 12, 14], bassWave: 'sawtooth', arpWave: 'triangle', arpEvery: 2, scale: [0, 2, 3, 5, 7, 8, 10], openHat: true, hook: [12, null, 10, 7, 8, null, 7, 5] },
-    { name: 'KILL ZONE', bpm: 134, tonic: 49, roots: [49, 65.41, 43.65, 58.27], chords: [[0, 3, 7], [0, 3, 7], [0, 4, 7], [0, 4, 7]], kick: [0, 4, 8, 12], snare: [4, 12], bass: [0, 3, 6, 8, 11, 14], bassWave: 'sawtooth', arpWave: 'triangle', arpEvery: 2, scale: [0, 2, 3, 5, 7, 8, 10], deep: true, hook: [7, null, 10, 12, 10, null, 7, 3] },
-    { name: 'GUNSMOKE', bpm: 122, tonic: 55, roots: [55, 55, 49, 43.65], chords: [[0, 3, 7], [0, 3, 7], [0, 4, 7], [0, 4, 7]], kick: [0, 3, 8, 11], snare: [4, 12], bass: [0, 3, 8, 11, 14], bassWave: 'triangle', arpWave: 'triangle', arpEvery: 2, scale: [0, 2, 3, 5, 7, 8, 10], deep: true, hook: [0, 3, 7, null, 10, 7, 5, 3] },
-    { name: 'NEON SIEGE', bpm: 132, tonic: 73.42, roots: [73.42, 58.27, 65.41, 55], chords: [[0, 3, 7], [0, 4, 7], [0, 4, 7], [0, 3, 7]], kick: [0, 4, 8, 12], snare: [4, 12], openHat: true, bass: [0, 2, 4, 6, 8, 10, 12, 14], octaveJump: true, bassWave: 'sawtooth', arpWave: 'triangle', arpEvery: 2, scale: [0, 2, 3, 5, 7, 8, 10], hook: [0, 3, 7, 10, 8, 7, 5, 3] },
-    { name: 'LAST STAND', bpm: 120, tonic: 55, roots: [55, 43.65, 49, 41.2], chords: [[0, 3, 7], [0, 4, 7], [0, 4, 7], [0, 3, 7]], kick: [0, 6, 8, 14], snare: [4, 12], bass: [0, 3, 6, 8, 11, 14], bassWave: 'sawtooth', arpWave: 'triangle', arpEvery: 2, scale: [0, 2, 3, 5, 7, 8, 10], deep: true, openHat: true, hook: [12, 10, 7, null, 8, 7, 3, 0] }
+    { name: 'FIREFIGHT', bpm: 128, tonic: 55, roots: [55, 43.65, 65.41, 49], chords: [[0, 3, 7], [0, 4, 7], [0, 4, 7], [0, 4, 7]], kick: [0, 4, 8, 10, 12], snare: [4, 12], bass: [0, 2, 4, 6, 8, 10, 12, 14], bassWave: 'sawtooth', arpWave: 'triangle', arpEvery: 2, scale: [0, 2, 3, 5, 7, 8, 10], openHat: true, hook: [12, null, 15, 14, 12, null, 7, null, 8, null, 12, 10, 8, null, 7, 5, 15, null, 14, 12, 10, null, 7, 10, 10, null, 12, 14, 10, null, 7, null] },
+    { name: 'KILL ZONE', bpm: 134, tonic: 49, roots: [49, 65.41, 43.65, 58.27], chords: [[0, 3, 7], [0, 3, 7], [0, 4, 7], [0, 4, 7]], kick: [0, 4, 8, 12], snare: [4, 12], bass: [0, 3, 6, 8, 11, 14], bassWave: 'sawtooth', arpWave: 'triangle', arpEvery: 2, scale: [0, 2, 3, 5, 7, 8, 10], deep: true, hook: [7, null, 10, 12, null, 10, 7, 3, 5, null, 8, 12, null, 10, 8, 5, 10, null, 12, 14, null, 12, 10, 5, 15, null, 14, 12, 10, null, 7, null] },
+    { name: 'GUNSMOKE', bpm: 122, tonic: 55, roots: [55, 55, 49, 43.65], chords: [[0, 3, 7], [0, 3, 7], [0, 4, 7], [0, 4, 7]], kick: [0, 3, 8, 11], snare: [4, 12], bass: [0, 3, 8, 11, 14], bassWave: 'triangle', arpWave: 'triangle', arpEvery: 2, scale: [0, 2, 3, 5, 7, 8, 10], deep: true, hook: [0, 3, 7, null, 10, 7, 5, 3, 7, null, 10, 12, 10, null, 7, null, 10, null, 14, 12, 10, null, 7, 5, 8, null, 12, 10, 8, null, 7, null] },
+    { name: 'NEON SIEGE', bpm: 132, tonic: 73.42, roots: [73.42, 58.27, 65.41, 55], chords: [[0, 3, 7], [0, 4, 7], [0, 4, 7], [0, 3, 7]], kick: [0, 4, 8, 12], snare: [4, 12], openHat: true, bass: [0, 2, 4, 6, 8, 10, 12, 14], octaveJump: true, bassWave: 'sawtooth', arpWave: 'triangle', arpEvery: 2, scale: [0, 2, 3, 5, 7, 8, 10], hook: [7, null, 10, 7, 5, null, 3, 5, 8, null, 7, 5, 3, null, 0, null, 5, null, 7, 10, 12, null, 10, 7, 7, null, 5, 3, 2, null, 0, null] },
+    { name: 'LAST STAND', bpm: 126, tonic: 55, roots: [55, 43.65, 49, 41.2], chords: [[0, 3, 7], [0, 4, 7], [0, 4, 7], [0, 3, 7]], kick: [0, 6, 8, 14], snare: [4, 12], bass: [0, 3, 6, 8, 11, 14], bassWave: 'sawtooth', arpWave: 'triangle', arpEvery: 2, scale: [0, 2, 3, 5, 7, 8, 10], deep: true, openHat: true, hook: [12, null, 15, 12, 10, null, 7, null, 8, null, 12, 8, 7, null, 5, null, 10, null, 14, 12, 10, null, 7, 10, 7, null, 10, 7, 5, null, 3, null] }
   ];
-  const SRUSH = { name: 'SUDDEN DEATH', bpm: 142, tonic: 55, roots: [55, 43.65, 49, 41.2], chords: [[0, 3, 7], [0, 4, 7], [0, 4, 7], [0, 3, 7]], kick: [0, 4, 8, 12], snare: [4, 12], bass: [0, 2, 4, 6, 8, 10, 12, 14], bassWave: 'sawtooth', arpWave: 'triangle', arpEvery: 2, scale: [0, 2, 3, 5, 7, 8, 10], openHat: true, hook: [12, 12, 10, 7, 8, 7, 5, 3] };
+  const SRUSH = { name: 'SUDDEN DEATH', bpm: 140, tonic: 55, roots: [55, 43.65, 49, 41.2], chords: [[0, 3, 7], [0, 4, 7], [0, 4, 7], [0, 3, 7]], kick: [0, 4, 8, 12], snare: [4, 12], bass: [0, 2, 4, 6, 8, 10, 12, 14], bassWave: 'sawtooth', arpWave: 'triangle', arpEvery: 2, scale: [0, 2, 3, 5, 7, 8, 10], openHat: true, hook: [12, null, 15, 14, 12, null, 10, 7, 8, null, 12, 15, 12, null, 8, null, 14, null, 17, 15, 14, null, 10, 12, 19, null, 15, 14, 12, null, 7, null] };
 
-  // Zombie Shootout adaptive soundtrack: moody dark-action cinematic synthwave in true musical minor keys!
-  // Zero minor-second screeches, zero tritone mud, zero colliding heartbeats & kicks; hooks stay in-key via `tonic`.
+  // Zombie Shootout adaptive soundtrack: full 4-bar evolving melodies (A + B chorus), warm Rhodes/pluck/brass timbres, smooth intensity ramp
   const ZTRACKS = [
-    { name: 'DEAD CITY', bpm: 88, tonic: 55, roots: [55, 43.65, 65.41, 49], chords: [[0, 3, 7], [0, 4, 7], [0, 4, 7], [0, 4, 7]], scale: [0, 2, 3, 5, 7, 8, 10], beat: [0, 8], bell: true, motif: [12, null, 10, 7, 8, null, 7, 3] },
-    { name: 'OUTBREAK', bpm: 112, tonic: 73.42, roots: [73.42, 58.27, 65.41, 55], chords: [[0, 3, 7], [0, 4, 7], [0, 4, 7], [0, 3, 7]], scale: [0, 2, 3, 5, 7, 8, 10], beat: [0, 10], pulse: true, drive: true, motif: [0, 3, 7, null, 8, 7, 5, 3] },
-    { name: 'NO SIGNAL', bpm: 96, tonic: 49, roots: [49, 65.41, 43.65, 58.27], chords: [[0, 3, 7], [0, 3, 7], [0, 4, 7], [0, 4, 7]], scale: [0, 2, 3, 5, 7, 8, 10], beat: [0, 8], pulse: true, ticker: true, motif: [7, null, 10, 7, 5, null, 3, 0] },
-    { name: 'LAST LIGHT', bpm: 82, tonic: 55, roots: [55, 65.41, 43.65, 49], chords: [[0, 3, 7], [0, 4, 7], [0, 4, 7], [0, 4, 7]], scale: [0, 2, 3, 5, 7, 8, 10], beat: [0, 8], keys: true, motif: [0, 3, 7, 10, 8, 7, 5, 3] },
-    { name: 'NIGHT SHIFT', bpm: 108, tonic: 73.42, roots: [73.42, 73.42, 58.27, 65.41], chords: [[0, 3, 7], [0, 3, 7], [0, 4, 7], [0, 4, 7]], scale: [0, 2, 3, 5, 7, 8, 10], beat: [0, 8], arp: [0, 1, 2, 1, 0, 2, 1, 2], motif: [12, null, 10, 7, 8, null, 7, 5] },
-    { name: 'CHAPEL OF RUGS', bpm: 78, tonic: 55, roots: [55, 43.65, 49, 41.2], chords: [[0, 3, 7], [0, 4, 7], [0, 4, 7], [0, 3, 7]], scale: [0, 2, 3, 5, 7, 8, 10], beat: [0], choir: true, bell: true, motif: [7, null, 8, 7, 5, null, 3, 0] },
-    { name: 'OPERATION HODL', bpm: 118, tonic: 49, roots: [49, 43.65, 58.27, 65.41], chords: [[0, 3, 7], [0, 4, 7], [0, 4, 7], [0, 3, 7]], scale: [0, 2, 3, 5, 7, 8, 10], beat: [0, 8], march: true, drive: true, motif: [0, 3, 5, 7, 10, 7, 5, 3] },
-    { name: 'GHOST CHAIN', bpm: 94, tonic: 55, roots: [55, 49, 43.65, 49], chords: [[0, 3, 7], [0, 4, 7], [0, 4, 7], [0, 4, 7]], scale: [0, 2, 3, 5, 7, 8, 10], beat: [0, 6], piano: true, pulse: true, motif: [0, 7, 5, 3, 5, 7, 10, null] }
+    { name: 'DEAD CITY', bpm: 94, tonic: 55, roots: [55, 43.65, 65.41, 49], chords: [[0, 3, 7, 10], [0, 4, 7, 11], [0, 4, 7, 9], [0, 4, 7, 10]], beat: [0, 8], bell: true, keys: true,
+      melA: [12, null, 15, 14, 12, null, 7, null, 8, null, 12, 10, 8, null, 5, null, 15, null, 14, 12, 10, null, 7, null, 10, null, 12, 10, 7, null, null, null],
+      melB: [15, null, 17, 15, 14, null, 12, 7, 12, null, 15, 14, 12, null, 8, null, 19, null, 17, 15, 14, null, 12, 10, 14, null, 12, 10, 7, null, null, null] },
+    { name: 'OUTBREAK', bpm: 116, tonic: 73.42, roots: [73.42, 58.27, 65.41, 55], chords: [[0, 3, 7], [0, 4, 7], [0, 4, 7], [0, 3, 7]], beat: [0, 10], pulse: true, drive: true, arp: [0, 1, 2, 1, 0, 2, 1, 2],
+      melA: [7, null, 10, 7, 5, null, 3, 5, 8, null, 7, 5, 3, null, 0, null, 5, null, 7, 10, 12, null, 10, 7, 7, null, 5, 3, 2, null, 0, null],
+      melB: [12, null, 15, 14, 12, null, 10, 7, 10, null, 12, 14, 12, null, 8, null, 15, null, 14, 12, 10, null, 12, 15, 14, null, 12, 10, 7, null, null, null] },
+    { name: 'NO SIGNAL', bpm: 102, tonic: 49, roots: [49, 65.41, 43.65, 58.27], chords: [[0, 3, 7, 10], [0, 3, 7, 10], [0, 4, 7], [0, 4, 7]], beat: [0, 8], pulse: true, ticker: true, keys: true,
+      melA: [7, null, 10, 12, 10, null, 7, null, 5, null, 8, 12, 10, null, 8, null, 10, null, 12, 14, 10, null, 5, null, 15, null, 14, 12, 10, null, 7, null],
+      melB: [15, null, 14, 12, 10, null, 12, 15, 17, null, 15, 12, 8, null, 12, null, 14, null, 12, 10, 14, null, 17, 14, 15, null, 14, 12, 10, null, null, null] },
+    { name: 'NIGHT SHIFT', bpm: 112, tonic: 73.42, roots: [73.42, 73.42, 58.27, 65.41], chords: [[0, 3, 7, 10], [0, 3, 7, 9], [0, 4, 7, 11], [0, 4, 7, 9]], beat: [0, 8], arp: [0, 2, 1, 2, 0, 1, 2, 1], drive: true,
+      melA: [12, null, 10, 7, 10, null, 7, 3, 12, null, 14, 12, 10, null, 7, null, 8, null, 10, 12, 15, null, 12, 8, 10, null, 12, 14, 10, null, 7, null],
+      melB: [15, null, 14, 12, 15, null, 17, 15, 14, null, 12, 10, 12, null, 7, null, 15, null, 17, 15, 14, null, 12, 8, 14, null, 12, 10, 7, null, null, null] },
+    { name: 'OPERATION HODL', bpm: 120, tonic: 49, roots: [49, 77.78, 87.31, 73.42], chords: [[0, 3, 7], [0, 4, 7], [0, 4, 7], [0, 3, 7]], beat: [0, 8], march: true, drive: true,
+      melA: [7, null, 10, 12, null, 10, 7, 3, 8, null, 10, 12, null, 15, 12, 8, 10, null, 12, 14, null, 12, 10, 5, 7, null, 10, 7, 5, null, 2, null],
+      melB: [15, null, 14, 12, 10, null, 12, 15, 15, null, 12, 10, 8, null, 12, null, 14, null, 17, 14, 12, null, 10, 14, 12, null, 10, 7, 7, null, null, null] },
+    { name: 'GHOST CHAIN', bpm: 98, tonic: 55, roots: [55, 49, 43.65, 49], chords: [[0, 3, 7, 10], [0, 4, 7], [0, 4, 7, 11], [0, 4, 7]], beat: [0, 6], piano: true, choir: true, pulse: true,
+      melA: [12, null, 7, 10, 12, null, 15, null, 14, null, 10, 12, 14, null, 10, null, 12, null, 8, 10, 12, null, 15, 12, 14, null, 12, 10, 7, null, null, null],
+      melB: [19, null, 15, 14, 12, null, 15, null, 17, null, 14, 12, 10, null, 14, null, 15, null, 12, 10, 8, null, 12, 15, 14, null, 12, 10, 7, null, null, null] }
   ];
-  // 3 driving, melodic horde combat tracks (dark action synthwave — energetic, clean, zero screech!)
+
+  // 6 DISTINCT, HIGH-ENERGY 32-BAR MULTI-SECTION HORDE ANTHEMS (Intro -> Verse -> Build -> Chorus Drop -> Breakdown -> Climax!)
   const ZRUSH_LIST = [
-    { name: 'FINAL STAND', bpm: 132, tonic: 55, roots: [55, 43.65, 49, 41.2], chords: [[0, 3, 7], [0, 4, 7], [0, 4, 7], [0, 3, 7]], scale: [0, 2, 3, 5, 7, 8, 10], hard: true, motif: [12, null, 10, 12, 7, null, 5, 7, 8, null, 7, 5, 7, null, 3, null] },
-    { name: 'NO EXIT LIQUIDITY', bpm: 138, tonic: 49, roots: [49, 65.41, 43.65, 58.27], chords: [[0, 3, 7], [0, 3, 7], [0, 4, 7], [0, 4, 7]], scale: [0, 2, 3, 5, 7, 8, 10], hard: true, arp: [0, 1, 2, 1, 0, 2, 1, 2], motif: [7, 7, 10, 12, null, 10, 7, 5, 3, null, 5, 7, 10, null, 7, null] },
-    { name: 'CITADEL OVERDRIVE', bpm: 136, tonic: 73.42, roots: [73.42, 58.27, 65.41, 55], chords: [[0, 3, 7], [0, 4, 7], [0, 4, 7], [0, 3, 7]], scale: [0, 2, 3, 5, 7, 8, 10], hard: true, arp: [0, 2, 1, 2, 0, 1, 2, 1], motif: [0, null, 3, 7, 10, null, 8, 7, 5, null, 7, 3, 2, null, 0, null] }
+    { name: 'CITADEL OVERDRIVE', style: 'synthwave', bpm: 132, tonic: 73.42,
+      roots: [73.42, 58.27, 65.41, 55.0], chords: [[0, 3, 7, 10], [0, 4, 7, 11], [0, 4, 7, 9], [0, 3, 7, 10]],
+      cRoots: [58.27, 65.41, 73.42, 87.31], cChords: [[0, 4, 7], [0, 4, 7], [0, 3, 7], [0, 4, 7]],
+      kick: [0, 4, 8, 10, 12], snare: [4, 12], ghost: [7, 15], bassPat: [0, 2, 4, 6, 8, 10, 12, 14], arp: [0, 1, 2, 1, 0, 2, 1, 2], hard: true,
+      melA: [7, null, 10, 7, 5, null, 3, 5, 8, null, 7, 5, 3, null, 0, null, 5, null, 7, 10, 12, null, 10, 7, 7, null, 5, 3, 2, null, 0, null],
+      melB: [12, null, 15, 14, 12, null, 10, 8, 10, null, 12, 14, 12, null, 10, 7, 15, null, 14, 12, 10, null, 12, 15, 19, null, 17, 15, 14, null, 12, null],
+      melC: [12, null, null, 10, 8, null, 7, null, 5, null, 3, null, 5, null, 7, null, 10, null, null, 12, 14, null, 12, null, 10, null, 7, null, 5, null, 7, null] },
+    { name: 'IRON FORTRESS', style: 'rock', bpm: 138, tonic: 82.41,
+      roots: [82.41, 65.41, 73.42, 61.74], chords: [[0, 7, 12], [0, 7, 12], [0, 7, 12], [0, 7, 12]],
+      cRoots: [82.41, 98.0, 73.42, 65.41], cChords: [[0, 3, 7], [0, 4, 7], [0, 4, 7], [0, 4, 7]],
+      kick: [0, 2, 6, 8, 10, 14], snare: [4, 12], ghost: [15], bassPat: [0, 1, 2, 4, 6, 8, 9, 10, 12, 14], arp: [0, 1, 2, 1], hard: true,
+      melA: [0, 0, 3, null, 7, 5, 3, null, 8, 8, 7, null, 5, 3, 0, null, 10, null, 7, 5, 7, null, 10, 12, 7, null, 5, 3, 2, null, 0, null],
+      melB: [12, null, 15, 14, 12, null, 7, null, 15, null, 14, 12, 10, null, 7, 10, 14, null, 12, 10, 7, null, 10, 12, 8, 10, 12, null, 10, 7, 5, null],
+      melC: [12, null, 7, null, 8, null, 7, null, 10, null, 7, null, 5, null, 3, null, 0, null, 3, null, 7, null, 10, null, 12, null, 10, null, 7, null, null, null] },
+    { name: 'NEON REQUIEM', style: 'epic', bpm: 128, tonic: 55.0,
+      roots: [55.0, 43.65, 65.41, 49.0], chords: [[0, 3, 7], [0, 4, 7], [0, 4, 7], [0, 4, 7]],
+      cRoots: [43.65, 49.0, 55.0, 41.2], cChords: [[0, 4, 7, 11], [0, 4, 7], [0, 3, 7, 10], [0, 3, 7]],
+      kick: [0, 3, 6, 8, 11, 14], snare: [4, 12], ghost: [9, 15], bassPat: [0, 2, 3, 6, 8, 10, 11, 14], arp: [0, 2, 1, 2, 0, 1, 2, 0], hard: true,
+      melA: [12, null, 15, 14, 12, null, 7, null, 8, null, 12, 10, 8, null, 7, 5, 15, null, 14, 12, 10, null, 7, 10, 10, null, 12, 14, 10, null, 7, null],
+      melB: [12, null, 15, 17, 15, null, 12, 8, 14, null, 17, 19, 17, null, 14, 10, 19, null, 17, 15, 14, null, 12, 15, 14, null, 12, 10, 7, null, null, null],
+      melC: [12, null, 7, null, 8, null, 12, null, 15, null, 12, null, 14, null, 10, null, 12, null, 15, null, 17, null, 15, null, 14, null, 12, null, 10, null, 7, null] },
+    { name: 'BLACKOUT PROTOCOL', style: 'dnb', bpm: 146, tonic: 49.0,
+      roots: [49.0, 77.78, 87.31, 73.42], chords: [[0, 3, 7, 10], [0, 4, 7, 11], [0, 4, 7], [0, 3, 7]],
+      cRoots: [77.78, 87.31, 49.0, 58.27], cChords: [[0, 4, 7], [0, 4, 7], [0, 3, 7, 10], [0, 4, 7]],
+      kick: [0, 10], snare: [4, 12], ghost: [7, 9, 15], bassPat: [0, 3, 6, 10, 14], arp: [0, 1, 2, 1, 2, 0, 1, 2], hard: true,
+      melA: [7, null, 10, 12, null, 10, 7, 3, 8, null, 10, 12, null, 15, 12, 8, 10, null, 12, 14, null, 12, 10, 5, 7, null, 10, 7, 5, null, 2, null],
+      melB: [15, null, 12, 10, 8, null, 10, 12, 14, null, 12, 10, 14, null, 17, 14, 15, null, 14, 12, 10, null, 12, 15, 19, null, 17, 15, 14, null, 12, null],
+      melC: [12, null, null, 15, 14, null, 12, null, 10, null, 8, null, 7, null, 10, null, 12, null, null, 14, 15, null, 17, null, 15, null, 14, null, 12, null, null, null] },
+    { name: 'MIDNIGHT RAID', style: 'electro', bpm: 124, tonic: 65.41,
+      roots: [65.41, 51.91, 43.65, 49.0], chords: [[0, 3, 7, 10], [0, 4, 7], [0, 3, 7], [0, 3, 7]],
+      cRoots: [51.91, 58.27, 65.41, 49.0], cChords: [[0, 4, 7], [0, 4, 7], [0, 3, 7, 10], [0, 3, 7]],
+      kick: [0, 4, 8, 12], snare: [4, 12], ghost: [7, 14], bassPat: [0, 3, 6, 8, 10, 13, 14], arp: [0, 2, 1, 2], hard: true,
+      melA: [0, 3, null, 7, 10, null, 7, 3, 8, null, 7, 3, 8, null, 10, 7, 5, null, 8, 12, 10, null, 8, 5, 7, null, 10, 7, 5, 3, 2, null],
+      melB: [12, null, 15, 12, 8, null, 10, 12, 14, null, 15, 14, 10, null, 12, 14, 15, null, 14, 12, 10, null, 12, 15, 19, null, 15, 14, 10, null, 7, null],
+      melC: [12, null, 10, null, 7, null, 3, null, 8, null, 7, null, 5, null, 3, null, 5, null, 8, null, 10, null, 12, null, 14, null, 10, null, 7, null, null, null] },
+    { name: 'LAST STAND ANTHEM', style: 'anthem', bpm: 136, tonic: 43.65,
+      roots: [43.65, 69.3, 77.78, 65.41], chords: [[0, 3, 7], [0, 4, 7], [0, 4, 7], [0, 3, 7]],
+      cRoots: [69.3, 77.78, 43.65, 51.91], cChords: [[0, 4, 7], [0, 4, 7], [0, 3, 7], [0, 4, 7]],
+      kick: [0, 4, 6, 8, 12, 14], snare: [4, 12], ghost: [15], bassPat: [0, 2, 4, 6, 8, 10, 12, 14], arp: [0, 1, 2, 1, 0, 2, 1, 2], hard: true,
+      melA: [12, null, 15, 12, 10, null, 7, 10, 8, null, 12, 15, 12, null, 8, 7, 10, null, 14, 15, 14, null, 10, 7, 7, null, 10, 12, 7, null, 3, null],
+      melB: [12, 15, 17, null, 15, 12, 8, null, 14, 17, 19, null, 17, 14, 10, null, 19, null, 17, 15, 12, null, 15, 17, 15, null, 14, 12, 10, null, 7, null],
+      melC: [12, null, 7, null, 8, null, 12, null, 10, null, 7, null, 10, null, 14, null, 15, null, 12, null, 14, null, 10, null, 12, null, 15, null, 19, null, 15, null] }
   ];
   let rushIdx = 0;
   const BARS_PER_SONG = 32;
@@ -911,75 +1039,112 @@ const sfx = (() => {
   const list = () => (theme === 'zombie' ? ZTRACKS : theme === 'shootout' ? STRACKS : TRACKS);
   const cur = () => (theme === 'zombie' ? (rush ? ZRUSH_LIST[rushIdx % ZRUSH_LIST.length] : ZTRACKS[trackIdx % ZTRACKS.length]) : theme === 'shootout' ? (rush ? SRUSH : STRACKS[trackIdx % STRACKS.length]) : rush ? RUSH : TRACKS[trackIdx % TRACKS.length]);
 
-  const pad = (type, f, dur, vol, at, filterHz, detune = 0) => {
+  const setOscWave = (os, wave) => {
+    if (wave && typeof wave !== 'string') { try { os.setPeriodicWave(wave); return; } catch (e) {} }
+    os.type = typeof wave === 'string' ? wave : 'sawtooth';
+  };
+
+  const pad = (type, f, dur, vol, at, filterHz, detune = 0, bus = null) => {
     if (load > 0.5 && detune !== 0) return;
     const o = ctx.createOscillator();
-    o.type = type;
+    setOscWave(o, type);
     o.frequency.setValueAtTime(f, at);
     o.detune.value = detune;
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, at);
-    g.gain.linearRampToValueAtTime(vol, at + Math.min(0.45, dur * 0.35));
+    g.gain.linearRampToValueAtTime(vol, at + Math.min(0.42, dur * 0.3));
     g.gain.linearRampToValueAtTime(0.0001, at + dur);
     const fl = ctx.createBiquadFilter();
     fl.type = 'lowpass';
     fl.frequency.value = filterHz;
     o.connect(fl);
     fl.connect(g);
-    g.connect(harmBus);
+    g.connect(bus || harmBus);
     o.start(at);
     o.stop(at + dur + 0.05);
   };
   const semis = (f, n) => f * Math.pow(2, n / 12);
-  // smooth musical sidechain pump (never traps harmBus near zero; called once per kick)
-  const duck = (t, depth = 0.68, rel = 0.16) => {
-    if (!harmBus) return;
+  // Click-free musical sidechain pump (monotonic guard + smooth ramp so rapid kicks NEVER click or trap gain)
+  const duck = (t, depth = 0.72, rel = 0.14) => {
+    if (!harmBus || t < lastDuckT) return;
+    lastDuckT = t + 0.04;
     const g = harmBus.gain;
     g.cancelScheduledValues(t);
-    g.setValueAtTime(1, t);
-    g.linearRampToValueAtTime(Math.max(0.55, depth), t + 0.012);
-    g.linearRampToValueAtTime(1, t + rel);
+    g.setTargetAtTime(Math.max(0.58, depth), t, 0.008);
+    g.setTargetAtTime(1, t + 0.028, rel * 0.45);
   };
-  // Tight dry drum kit: punchy, crisp, never muddy
-  const kick = (t, vol, deep) => {
-    tone('sine', deep ? 128 : 158, 44, deep ? 0.24 : 0.19, 0.78 * vol, musicBus, t);
-    tone('triangle', 760, 120, 0.018, 0.14 * vol, musicBus, t);
-    duck(t, 0.68, 0.15);
+  // Studio dry drum kit: punchy 909/modern kick, layered snare + clap, stereo hats, war toms & shimmer crashes
+  const kick = (t, vol, deep, style) => {
+    const isDnb = style === 'dnb', isRock = style === 'rock';
+    tone('sine', isDnb ? 172 : isRock ? 155 : deep ? 132 : 158, isDnb ? 50 : 42, isDnb ? 0.15 : deep ? 0.24 : 0.19, 0.84 * vol, musicBus, t);
+    tone('triangle', isRock ? 1050 : 820, 125, 0.017, (isRock ? 0.22 : 0.16) * vol, musicBus, t);
+    duck(t, isDnb ? 0.76 : 0.68, isDnb ? 0.1 : 0.14);
   };
-  const snare = (t, vol, big) => {
-    hiss(big ? 0.18 : 0.13, 0.3 * vol, 'bandpass', 2200, 1100, musicBus, t);
-    tone('triangle', 225, 130, 0.085, 0.22 * vol, musicBus, t);
-    if (big) hiss(0.04, 0.14 * vol, 'highpass', 4200, null, musicBus, t + 0.008);
+  const snare = (t, vol, big, ghost = false) => {
+    hiss(ghost ? 0.055 : big ? 0.18 : 0.125, (ghost ? 0.16 : 0.34) * vol, 'bandpass', ghost ? 2600 : 2300, 1150, musicBus, t);
+    tone('triangle', ghost ? 240 : 212, 124, ghost ? 0.045 : 0.088, (ghost ? 0.12 : 0.26) * vol, musicBus, t);
+    if (big) {
+      hiss(0.055, 0.17 * vol, 'highpass', 3800, null, panL || musicBus, t + 0.007);
+      hiss(0.055, 0.15 * vol, 'highpass', 4100, null, panR || musicBus, t + 0.013);
+    }
   };
-  const hat = (t, open, vol) => hiss(open ? 0.11 : 0.028, vol * 0.85, 'highpass', open ? 6800 : 8800, null, musicBus, t);
-  const tom = (t, f, vol) => {
-    tone('sine', f, f * 0.55, 0.24, vol * 0.62, musicBus, t);
-    hiss(0.035, vol * 0.18, 'bandpass', f * 5, f * 2, musicBus, t);
+  const hat = (t, open, vol, side = 0) => {
+    const dest = side < 0 ? (panL || musicBus) : side > 0 ? (panR || musicBus) : musicBus;
+    hiss(open ? 0.125 : 0.028, vol * 0.9, 'highpass', open ? 6600 : 8600, null, dest, t);
   };
-  // Warm detuned synth voice with smooth low-pass contour
+  const crash = (t, vol) => {
+    hiss(0.85, 0.18 * vol, 'highpass', 5200, 2900, panL || leadBus, t);
+    hiss(0.95, 0.16 * vol, 'highpass', 5800, 3100, panR || leadBus, t + 0.012);
+  };
+  const tom = (t, f, vol, side = 0) => {
+    const dest = side < 0 ? (panWideL || musicBus) : side > 0 ? (panWideR || musicBus) : musicBus;
+    tone('sine', f, f * 0.52, 0.25, vol * 0.66, dest, t);
+    hiss(0.038, vol * 0.2, 'bandpass', f * 4.5, f * 1.8, dest, t);
+  };
+  // Warm synth voice supporting custom PeriodicWaves, stereo buses, snappy envelopes & zero harshness
   const voice = (type, f, dur, vol, at, cutHz, o = {}) => {
     const bus = o.bus || harmBus, det = o.det == null ? 6 : o.det, top = Math.max(220, cutHz);
     const fl = ctx.createBiquadFilter();
     fl.type = 'lowpass';
-    fl.Q.value = Math.min(2.2, o.q || 0.9);
-    fl.frequency.setValueAtTime(top * 0.38, at);
-    fl.frequency.exponentialRampToValueAtTime(top, at + Math.min(0.08, dur * 0.35));
-    fl.frequency.exponentialRampToValueAtTime(Math.max(150, top * 0.4), at + dur);
+    fl.Q.value = Math.min(2.6, o.q || 0.95);
+    const startCut = o.pluck ? top * 1.35 : top * 0.42;
+    fl.frequency.setValueAtTime(Math.min(12000, startCut), at);
+    if (!o.pluck) fl.frequency.exponentialRampToValueAtTime(top, at + Math.min(0.075, dur * 0.3));
+    fl.frequency.exponentialRampToValueAtTime(Math.max(150, top * (o.pluck ? 0.24 : 0.42)), at + dur);
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, at);
-    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol * 0.58), at + (o.atk || 0.008));
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol * 0.62), at + (o.atk || 0.007));
     g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
     fl.connect(g);
     g.connect(bus);
-    (load > 0.5 ? [0] : [-det, det]).forEach(d => {
+    const dets = (load > 0.5 || det === 0) ? [0] : [-det, det];
+    for (let i = 0; i < dets.length; i++) {
       const os = ctx.createOscillator();
-      os.type = type;
+      setOscWave(os, type);
       os.frequency.setValueAtTime(f, at);
-      os.detune.value = d;
+      if (o.slideFrom) {
+        os.frequency.setValueAtTime(o.slideFrom, at);
+        os.frequency.exponentialRampToValueAtTime(f, at + Math.min(0.065, dur * 0.35));
+      }
+      os.detune.value = dets[i];
       os.connect(fl);
       os.start(at);
       os.stop(at + dur + 0.04);
-    });
+    }
+  };
+  // Fat saturated bass (clean mono sub + analog-overdriven mid harmonics audible on laptop speakers!)
+  const bassNote = (f, dur, vol, t, cut, style) => {
+    const wave = style === 'rock' ? (pwGuitar || 'sawtooth') : style === 'dnb' ? (pwBrass || 'sawtooth') : 'sawtooth';
+    voice(wave, f, dur, vol, t, cut, { bus: driveBus || harmBus, det: style === 'dnb' ? 9 : 4.5, q: style === 'electro' ? 2.1 : 1.45, atk: 0.005 });
+    tone('sine', f > 95 ? f * 0.5 : f, 0, dur * 0.92, vol * 0.85, harmBus, t);
+  };
+  // Wide stereo chord bed (roots centered, 3rd/5th/7th spread left & right!)
+  const stereoChord = (root, ch, dur, vol, t, cut, wave) => {
+    const w = wave || pwKeys || 'triangle';
+    for (let i = 0; i < ch.length; i++) {
+      const b = i === 0 ? harmBus : i % 2 === 1 ? (panWideL || harmBus) : (panWideR || harmBus);
+      pad(w, semis(root * 4, ch[i]), dur, vol, t + i * 0.008, cut, (i - 1) * 4, b);
+    }
   };
   const riser = (t, dur, vol) => {
     const n = ctx.createBufferSource();
@@ -987,9 +1152,9 @@ const sfx = (() => {
     n.loop = true;
     const f = ctx.createBiquadFilter();
     f.type = 'bandpass';
-    f.Q.value = 1.2;
-    f.frequency.setValueAtTime(320, t);
-    f.frequency.exponentialRampToValueAtTime(3600, t + dur);
+    f.Q.value = 1.4;
+    f.frequency.setValueAtTime(300, t);
+    f.frequency.exponentialRampToValueAtTime(3800, t + dur);
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(vol * 0.65, t + dur * 0.92);
@@ -1004,128 +1169,206 @@ const sfx = (() => {
     if (!ctx || !musicMix) return;
     const t = ctx.currentTime;
     musicMix.gain.cancelScheduledValues(t);
-    musicMix.gain.setValueAtTime(musicMix.gain.value || 1, t);
-    musicMix.gain.linearRampToValueAtTime(0.25, t + 0.04);
-    musicMix.gain.linearRampToValueAtTime(1, t + 0.22);
+    musicMix.gain.setTargetAtTime(0.28, t, 0.025);
+    musicMix.gain.setTargetAtTime(1, t + 0.07, 0.06);
   };
 
   const scheduleHorror = (tr, st, t) => {
     const STEP = 60 / tr.bpm / 4;
-    const s16 = st % 16, bar = Math.floor(st / 16) % 4;
-    const root = tr.roots[bar], tonic = tr.tonic || tr.roots[0];
-    const ch = (tr.chords && tr.chords[bar]) || [0, 3, 7];
-    const section = songBar < 2 ? 0 : songBar < 6 ? 1 : 2;
+    const s16 = st % 16, bar = songBar % 4;
+    const tonic = tr.tonic || tr.roots[0];
 
     if (tr.hard) {
-      // HORDE COMBAT SCORE: driving dark-action synthwave (clean punchy drums, rolling in-key bass, heroic lead hook, warm chords)
-      const isFill = songBar % 8 === 7 && s16 >= 12;
-      if (s16 === 0 || s16 === 4 || s16 === 8 || s16 === 10 || s16 === 12) kick(t, s16 === 10 ? 0.65 : 0.88, true);
-      if (isFill) {
-        snare(t, 0.35 + (s16 - 12) * 0.12, false);
-        tom(t, 165 - (s16 - 12) * 18, 0.42);
-      } else if (s16 === 4 || s16 === 12) {
-        snare(t, 0.78, true);
-      }
-      if (s16 % 2 === 1) hat(t, s16 === 15, 0.075);
-      else if (s16 % 4 === 2) hat(t, true, 0.065);
-      // Driving rolling 8th-note bass with clean sub
-      if (s16 % 2 === 0) {
-        const oct = s16 % 8 === 6 ? 2 : 1;
-        voice('sawtooth', root * oct, STEP * 1.45, 0.26, t, 680 + intensity * 420, { det: 5, q: 1.4 });
-        tone('sine', root, 0, STEP * 1.35, 0.22, harmBus, t);
-      }
-      // Warm minor/major chord pad on each bar downbeat (100% consonant!)
-      if (s16 === 0) {
-        ch.forEach((n, i) => pad('triangle', semis(root * 4, n), STEP * 15, 0.032, t, 1450, (i - 1) * 4));
-      }
-      // Subtle sparkling chord arpeggio (never piercing)
-      if (tr.arp && load <= 0.5 && s16 % 2 === 0) {
-        const ci = tr.arp[(s16 / 2) % tr.arp.length] % ch.length;
-        voice('triangle', semis(root * 4, ch[ci] + (s16 % 8 === 4 ? 12 : 0)), STEP * 1.3, 0.045, t, 2200, { bus: leadBus, det: 3, atk: 0.005 });
-      }
-      // Memorable in-key action lead melody (16-step phrase, warm 290–750 Hz range)
-      if (tr.motif && s16 % 2 === 0) {
-        const idx = ((bar % 2) * 8 + (s16 / 2)) % tr.motif.length;
-        const m = tr.motif[idx];
-        if (m !== null && m !== undefined) {
-          const leadF = semis(tonic * 4, m);
-          voice('sawtooth', leadF, STEP * 2.2, 0.068, t, 2100, { bus: leadBus, det: 6, atk: 0.008 });
-          voice('triangle', leadF * 2, STEP * 1.8, 0.036, t, 2600, { bus: leadBus, det: 3, atk: 0.006 });
+      // 32-bar multi-section arrangement:
+      // 0..3 Intro | 4..11 Verse A | 12..15 Build | 16..23 Chorus Drop | 24..27 Breakdown | 28..31 Final Climax!
+      const isIntro = songBar < 4;
+      const isVerse = songBar >= 4 && songBar < 12;
+      const isBuild = songBar >= 12 && songBar < 16;
+      const isChorus = (songBar >= 16 && songBar < 24) || songBar >= 28;
+      const isBreak = songBar >= 24 && songBar < 28;
+      const isClimax = songBar >= 28;
+
+      const useC = isChorus && tr.cRoots;
+      const root = (useC ? tr.cRoots : tr.roots)[bar];
+      const ch = (useC ? tr.cChords : tr.chords)[bar] || [0, 3, 7];
+      const stName = tr.style || 'synthwave';
+
+      // Section transition crashes & risers
+      if (s16 === 0 && (songBar === 4 || songBar === 16 || songBar === 28)) crash(t, isChorus ? 0.95 : 0.65);
+      if (s16 === 0 && (songBar === 15 || songBar === 27)) riser(t, STEP * 16, 0.085);
+
+      // Drums: genre-specific pocket groove, half-time breather on breakdown, sweeping stereo tom fills before drops!
+      const isFill = (songBar === 3 || songBar === 11 || songBar === 15 || songBar === 23 || songBar === 27 || songBar === 31) && s16 >= 12;
+      const isBuildRoll = songBar === 15 && s16 >= 8;
+      if (isBreak) {
+        // Half-time dramatic breather (huge dynamic contrast so the Climax drop hits hard!)
+        if (s16 === 0 || (songBar >= 26 && s16 === 10)) kick(t, 0.72, true, stName);
+        if (s16 === 8) snare(t, 0.64, true);
+        if (s16 % 4 === 2) hat(t, true, 0.055, s16 === 2 ? -1 : 1);
+      } else {
+        if (tr.kick.includes(s16) || (isClimax && stName !== 'dnb' && s16 === 14)) {
+          kick(t, s16 === 0 || s16 === 8 ? 0.94 : 0.76, true, stName);
+        }
+        if (isBuildRoll) {
+          snare(t, 0.34 + (s16 - 8) * 0.075, s16 >= 14);
+          if (s16 >= 12) tom(t, 185 - (s16 - 12) * 22, 0.45, s16 < 14 ? -1 : 1);
+        } else if (isFill) {
+          snare(t, 0.4 + (s16 - 12) * 0.12, s16 === 15);
+          tom(t, 178 - (s16 - 12) * 20, 0.48, s16 < 14 ? -1 : 1);
+        } else if (!isIntro || songBar >= 2) {
+          if (tr.snare.includes(s16)) snare(t, isChorus ? 0.88 : 0.76, isChorus);
+          else if (tr.ghost && tr.ghost.includes(s16) && !isIntro) snare(t, 0.42, false, true);
+        }
+        // Stereo groove hi-hats (alternating L/R subtlety + double-time sparkle in chorus/climax)
+        const side = (s16 & 2) ? 1 : -1;
+        if (stName === 'dnb') {
+          if (s16 % 2 === 0) hat(t, s16 % 4 === 2, 0.085, side);
+          else hat(t, false, 0.055, -side);
+        } else {
+          if (s16 % 4 === 2) hat(t, true, isChorus ? 0.085 : 0.065, side);
+          else if (s16 % 2 === 1 && (!isIntro || songBar >= 2)) hat(t, s16 === 15 && isChorus, isClimax ? 0.08 : 0.06, -side);
+          else if (isChorus && s16 % 4 === 0) hat(t, false, 0.045, side);
         }
       }
-      // Subtle bar-8 transition breath
-      if (s16 === 0 && songBar % 8 === 7) riser(t, STEP * 16, 0.06);
+
+      // Driving saturated bassline with octave bounce + bar-4 turnaround passing note!
+      if (isBreak) {
+        if (s16 === 0) bassNote(root, STEP * 14, 0.26, t, 540, 'synthwave');
+      } else if (tr.bassPat.includes(s16)) {
+        const oct = (s16 === 6 || s16 === 14 || (stName === 'electro' && s16 === 10)) ? 2 : 1;
+        const turn = bar === 3 && s16 === 14 ? semis(root, 3) : root * oct;
+        const cut = (isIntro ? 540 + songBar * 110 : isChorus ? 1120 : isBuild ? 780 + (songBar - 12) * 160 : 820) + intensity * 260;
+        bassNote(turn, STEP * (stName === 'rock' && s16 % 2 === 1 ? 0.9 : 1.5), isChorus ? 0.31 : 0.26, t, cut, stName);
+      }
+
+      // Wide stereo chord bed & rhythmic stabs (guitar power-chords on rock, brass stabs on epic/anthem, lush pads on synthwave/dnb)
+      if (s16 === 0) {
+        const padWave = stName === 'rock' ? (pwGuitar || 'sawtooth') : (isBreak || stName === 'dnb') ? (pwKeys || 'triangle') : (pwBrass || 'triangle');
+        stereoChord(root, ch, STEP * 15.2, isBreak ? 0.045 : isChorus ? 0.042 : 0.03, t, isBreak ? 1400 : isChorus ? 1950 : 1350, padWave);
+      }
+      if ((stName === 'rock' || stName === 'electro' || isBuild || isChorus) && !isBreak && !isIntro) {
+        const stabSteps = stName === 'rock' ? [0, 3, 6, 8, 12] : stName === 'electro' ? [0, 6, 12] : [0, 6, 10];
+        if (stabSteps.includes(s16) && load <= 0.5) {
+          const wv = stName === 'rock' ? (pwGuitar || 'sawtooth') : (pwBrass || 'sawtooth');
+          const bDest = stName === 'rock' ? (driveBus || harmBus) : (s16 % 4 === 0 ? (panWideL || harmBus) : (panWideR || harmBus));
+          ch.slice(0, 3).forEach(n => voice(wv, semis(root * (stName === 'rock' ? 2 : 4), n), STEP * (stName === 'rock' ? 1.15 : 1.6), stName === 'rock' ? 0.068 : 0.038, t, stName === 'rock' ? 1650 : 2100, { bus: bDest, det: 3, atk: 0.005, pluck: true }));
+        }
+      }
+
+      // Sparkling stereo-alternating arpeggio (widens the mix without cluttering center!)
+      if (tr.arp && !isBreak && (isVerse || isChorus || isBuild) && load <= 0.5 && s16 % 2 === 0) {
+        const stepIdx = s16 / 2;
+        const ci = tr.arp[stepIdx % tr.arp.length] % ch.length;
+        const arpBus = (stepIdx & 1) ? (panR || leadBus) : (panL || leadBus);
+        const octBoost = (isChorus && stepIdx % 4 === 2) ? 12 : 0;
+        voice(pwPluck || 'triangle', semis(root * 4, ch[ci] + octBoost), STEP * 1.35, isChorus ? 0.052 : 0.04, t, 2600, { bus: arpBus, det: 2.5, atk: 0.004, pluck: true });
+      }
+
+      // Expressive 32-step (4-bar) melodic hooks: melA in Verse, soaring melB + harmony in Chorus/Climax, emotive melC in Breakdown!
+      const activeMel = isBreak ? tr.melC : isChorus ? tr.melB : (isVerse || isBuild) ? tr.melA : null;
+      if (activeMel && s16 % 2 === 0) {
+        const idx = (bar * 8 + (s16 / 2)) % activeMel.length;
+        const m = activeMel[idx];
+        if (m !== null && m !== undefined) {
+          const leadOct = tonic < 52 ? 8 : 4; // keep every key's melody in the warm singing 290–780 Hz register!
+          const leadF = semis(tonic * leadOct, m);
+          const nextNull = activeMel[(idx + 1) % activeMel.length] == null;
+          const dur = STEP * (nextNull ? 3.5 : 1.85);
+          if (isBreak) {
+            voice(pwKeys || 'triangle', leadF, dur * 1.25, 0.082, t, 2500, { bus: panL || leadBus, det: 3, atk: 0.004, pluck: true });
+            voice(pwPluck || 'triangle', leadF * 2, dur * 0.9, 0.032, t, 3000, { bus: panR || leadBus, det: 2, atk: 0.003, pluck: true });
+          } else {
+            const leadWave = stName === 'rock' ? (pwGuitar || 'sawtooth') : (stName === 'epic' || stName === 'anthem') ? (pwBrass || 'sawtooth') : stName === 'dnb' ? (pwPluck || 'triangle') : (pwBrass || 'sawtooth');
+            voice(leadWave, leadF, dur, isChorus ? 0.088 : 0.072, t, isChorus ? 2900 : 2250, { bus: leadBus, det: isChorus ? 7 : 5, atk: 0.008 });
+            // Chorus & Climax: octave shimmer / harmonic 3rd counter-voice in stereo!
+            if (isChorus) {
+              voice(pwPluck || 'triangle', leadF * 2, dur * 0.85, isClimax ? 0.044 : 0.034, t, 3200, { bus: (idx & 1) ? (panR || leadBus) : (panL || leadBus), det: 3, atk: 0.005, pluck: true });
+            }
+          }
+        }
+      }
       return;
     }
 
-    // ---- Adaptive Zombie Exploration -> Tension -> Combat Score ----
-    const combat = intensity >= 0.55 ? 1 : tr.drive && section > 0 ? 0.65 : 0;
+    // ---- Adaptive Zombie Exploration -> Tension -> Combat Score (full 4-bar melodies A & B, warm Rhodes/brass/strings) ----
+    const root = tr.roots[bar];
+    const ch = (tr.chords && tr.chords[bar]) || [0, 3, 7];
+    const isChorus = songBar >= 16 && songBar < 24;
+    const section = songBar < 2 ? 0 : isChorus ? 2 : 1;
+    const combat = intensity >= 0.5 ? 1 : tr.drive && section > 0 ? 0.72 : 0;
 
-    // Warm, consonant dark chord bed every bar (no tritone mud!)
+    if (s16 === 0 && (songBar === 16 || songBar === 24) && combat) crash(t, 0.65);
+
+    // Warm wide stereo chord bed every bar
     if (s16 === 0) {
       const L = STEP * 16;
-      pad('triangle', root, L * 1.02, 0.11, t, 260);
-      ch.forEach((n, i) => pad('sawtooth', semis(root * 2, n), L * 1.02, 0.024 + intensity * 0.008, t, 780 + intensity * 380, (i - 1) * 5));
+      pad('triangle', root, L * 1.02, 0.11, t, 280);
+      stereoChord(root, ch, L * 1.02, 0.026 + intensity * 0.01, t, 960 + intensity * 520, tr.keys ? (pwKeys || 'triangle') : (pwBrass || 'sawtooth'));
     }
 
-    // Drums: clean combat groove when fighting, OR soft atmospheric heartbeat when calm (NEVER both colliding!)
+    // Drums: driving combat groove when fighting, OR atmospheric pulse when calm
     if (combat) {
-      if (s16 === 0 || s16 === 8 || (combat === 1 && (s16 === 4 || s16 === 12))) kick(t, 0.76 * combat, true);
-      if (s16 === 4 || s16 === 12) snare(t, 0.62 * combat, combat === 1 && section === 2);
+      if (s16 === 0 || s16 === 8 || (combat === 1 && (s16 === 4 || s16 === 12))) kick(t, 0.8 * combat, true, 'synthwave');
+      if (s16 === 4 || s16 === 12) snare(t, 0.66 * combat, combat === 1 && section === 2);
       if (s16 % 2 === 0) {
         const oct = s16 % 8 === 6 ? 2 : 1;
-        voice('sawtooth', root * oct, STEP * 1.45, 0.2 * combat, t, 560 + intensity * 540, { det: 4, q: 1.5 });
+        bassNote(root * oct, STEP * 1.45, 0.22 * combat, t, 640 + intensity * 540, 'synthwave');
       }
-      if (s16 % 2 === 1) hat(t, false, 0.045 * combat);
-      if (s16 % 4 === 2) hat(t, true, 0.05 * combat);
+      if (s16 % 2 === 1) hat(t, false, 0.05 * combat, (s16 & 2) ? 1 : -1);
+      if (s16 % 4 === 2) hat(t, true, 0.058 * combat, (s16 & 2) ? -1 : 1);
     } else {
       if (tr.beat.includes(s16)) {
-        tone('sine', 74, 42, 0.18, 0.42, musicBus, t);
-        duck(t, 0.78, 0.16);
+        tone('sine', 78, 42, 0.2, 0.44, musicBus, t);
+        duck(t, 0.8, 0.16);
       }
       if (tr.pulse && s16 % 2 === 0) {
-        voice('triangle', root * 2, STEP * 1.1, 0.08 + intensity * 0.04, t, 540 + intensity * 600, { det: 3 });
+        voice(pwKeys || 'triangle', root * 2, STEP * 1.15, 0.09 + intensity * 0.04, t, 620 + intensity * 600, { det: 3 });
       }
     }
 
-    // Song-specific signature layers (all consonant & warm)
+    // Song-specific stereo layers
     if (tr.arp && section > 0 && load <= 0.7 && s16 % 2 === 0) {
-      const ci = tr.arp[(s16 / 2) % tr.arp.length] % ch.length;
-      voice('triangle', semis(root * 4, ch[ci]), STEP * 1.1, 0.048, t, 1600 + intensity * 900, { bus: leadBus, det: 3, atk: 0.005 });
+      const si = s16 / 2;
+      const ci = tr.arp[si % tr.arp.length] % ch.length;
+      voice(pwPluck || 'triangle', semis(root * 4, ch[ci]), STEP * 1.25, 0.048, t, 1900 + intensity * 900, { bus: (si & 1) ? (panR || leadBus) : (panL || leadBus), det: 3, atk: 0.004, pluck: true });
     }
     if (tr.choir && s16 === 0 && bar % 2 === 0 && load <= 0.5) {
-      ch.forEach((n, i) => voice('triangle', semis(root * 4, n), STEP * 28, 0.032, t + i * 0.04, 1150, { bus: leadBus, det: 6, atk: 0.75 }));
+      ch.forEach((n, i) => voice(pwKeys || 'triangle', semis(root * 4, n), STEP * 28, 0.032, t + i * 0.04, 1250, { bus: i % 2 ? (panR || leadBus) : (panL || leadBus), det: 5, atk: 0.65 }));
     }
     if (tr.march && section > 0 && !combat) {
-      if ([0, 4, 8, 12, 14].includes(s16)) snare(t, s16 % 4 === 0 ? 0.24 : 0.12, false);
+      if ([0, 4, 8, 12, 14].includes(s16)) snare(t, s16 % 4 === 0 ? 0.26 : 0.14, false, s16 === 14);
     }
     if (tr.piano && (s16 % 4 === 0 || s16 === 6)) {
       const n = ch[(Math.floor(s16 / 4) + bar) % ch.length];
-      voice('triangle', semis(root * 4, n), STEP * 3.0, 0.068, t, 2400, { bus: leadBus, det: 4, atk: 0.003 });
+      voice(pwKeys || 'triangle', semis(root * 4, n), STEP * 3.2, 0.072, t, 2400, { bus: s16 === 6 ? (panR || leadBus) : (panL || leadBus), det: 3, atk: 0.003, pluck: true });
     }
     if (tr.keys && (s16 === 0 || s16 === 8) && section > 0) {
-      ch.forEach((n, i) => voice('triangle', semis(root * 4, n), STEP * 6.5, 0.044, t + i * 0.025, 1700, { bus: leadBus, det: 3, atk: 0.015 }));
+      ch.forEach((n, i) => voice(pwKeys || 'triangle', semis(root * 4, n), STEP * 6.5, 0.046, t + i * 0.02, 1850, { bus: i % 2 ? (panR || leadBus) : (panL || leadBus), det: 3, atk: 0.012, pluck: true }));
     }
-    if (tr.ticker && s16 % 4 === 0) hat(t, false, 0.045);
+    if (tr.ticker && s16 % 4 === 0) hat(t, false, 0.048, (s16 & 4) ? 1 : -1);
 
-    // Tension strings (smooth octave fifths, never harsh)
+    // Tension strings
     if (intensity >= 0.3 && load <= 0.5 && s16 % 4 === 0) {
-      voice('sawtooth', semis(root * 2, ch[s16 === 8 ? 2 : 0]), STEP * 3.2, 0.036 + intensity * 0.02, t, 880 + intensity * 520, { det: 6, atk: 0.04 });
+      voice(pwBrass || 'sawtooth', semis(root * 2, ch[s16 === 8 ? 2 : 0]), STEP * 3.2, 0.038 + intensity * 0.02, t, 960 + intensity * 520, { det: 5, atk: 0.04 });
     }
 
-    // In-key memorable motif hook (warm bell/synth range using track tonic)
-    if (tr.motif && s16 % 2 === 0 && (section > 0 || tr.bell)) {
-      const m = tr.motif[((bar % 2) * 8 + (s16 / 2)) % tr.motif.length];
+    // Full 4-bar evolving melodic phrase (melA -> melB chorus lift!)
+    const zMel = isChorus && tr.melB ? tr.melB : (tr.melA || tr.motif);
+    if (zMel && s16 % 2 === 0 && (section > 0 || tr.bell)) {
+      const idx = (bar * 8 + (s16 / 2)) % zMel.length;
+      const m = zMel[idx];
       if (m !== null && m !== undefined) {
-        const mf = semis(tonic * 4, m);
-        voice('triangle', mf * (tr.bell ? 2 : 1), STEP * 3.4, 0.058, t, 2600, { bus: leadBus, det: 3, atk: 0.005 });
-        if (combat && section >= 1) voice('sawtooth', mf, STEP * 2.4, 0.048, t, 1900, { bus: leadBus, det: 5, atk: 0.008 });
+        const leadOct = tonic < 52 ? 8 : 4;
+        const mf = semis(tonic * leadOct, m);
+        const nextNull = zMel[(idx + 1) % zMel.length] == null;
+        const dur = STEP * (nextNull ? 3.8 : 2.1);
+        voice(tr.bell ? (pwPluck || 'triangle') : (pwKeys || 'triangle'), mf * (tr.bell ? 2 : 1), dur, 0.068, t, 2800, { bus: leadBus, det: 3, atk: 0.005, pluck: true });
+        if (combat && section >= 1) voice(pwBrass || 'sawtooth', mf, dur * 0.85, 0.056, t, 2200, { bus: (idx & 1) ? (panR || leadBus) : (panL || leadBus), det: 5, atk: 0.008 });
       }
     }
   };
 
   const newMelody = tr => {
-    // Musical stepwise 8-note phrase (never wild random jumps)
     if (tr.hook) { melody = tr.hook.slice(); return; }
     const sc = tr.scale || [0, 2, 3, 5, 7, 8, 10];
     let idx = Math.floor(Math.random() * Math.min(4, sc.length));
@@ -1137,39 +1380,44 @@ const sfx = (() => {
   };
   newMelody(TRACKS[0]);
 
-  // Beatdown / Shootout FFA & Siege tracks: clean dry drums, warm sub+bass, consonant pads & hooks
+  // Beatdown / Shootout FFA & Siege tracks: clean dry drums, analog bass, stereo pads & full hooks
   const scheduleBeat = (tr, st, t) => {
     const STEP = 60 / tr.bpm / 4;
-    const s16 = st % 16, bar = Math.floor(st / 16) % 4, root = tr.roots[bar], tonic = tr.tonic || root;
+    const s16 = st % 16, bar = songBar % 4, root = tr.roots[bar], tonic = tr.tonic || root;
     const heavy = theme === 'shootout';
     const section = songBar < 2 ? 0 : songBar < 8 ? 1 : 2;
     const tt = t + (tr.swing && s16 % 2 === 1 ? tr.swing * STEP : 0);
     const lastBar = songBar % 8 === 7;
     const fill = lastBar && s16 >= 12;
-    if (tr.kick.includes(s16) || (rush && s16 % 4 === 0)) kick(tt, 0.9, tr.deep);
+    if (tr.kick.includes(s16) || (rush && s16 % 4 === 0)) kick(tt, 0.9, tr.deep, heavy ? 'synthwave' : 'main');
     if (fill) {
       snare(tt, 0.42 + (s16 - 12) * 0.12, false);
-      if (heavy) tom(tt, 175 - (s16 - 12) * 20, 0.45);
+      if (heavy) tom(tt, 175 - (s16 - 12) * 20, 0.46, s16 < 14 ? -1 : 1);
     } else if (section > 0 && tr.snare.includes(s16)) snare(tt, 0.85, section === 2);
-    if (section > 0 && s16 % 2 === 0 && s16 % 4 !== 2) hat(tt, false, 0.055 + intensity * 0.035);
-    if (s16 % 4 === 2) hat(tt, !!tr.openHat, 0.09 + intensity * 0.06);
-    if ((intensity > 0.4 || rush) && s16 % 2 === 1) hat(tt, false, 0.045);
+    const side = (s16 & 2) ? 1 : -1;
+    if (section > 0 && s16 % 2 === 0 && s16 % 4 !== 2) hat(tt, false, 0.055 + intensity * 0.035, side);
+    if (s16 % 4 === 2) hat(tt, !!tr.openHat, 0.09 + intensity * 0.06, -side);
+    if ((intensity > 0.4 || rush) && s16 % 2 === 1) hat(tt, false, 0.045, side);
     if (tr.bass.includes(s16)) {
       const oct = tr.octaveJump ? (s16 % 4 === 2 ? 2 : 1) : s16 === 6 || s16 === 14 ? 2 : 1;
-      voice(tr.bassWave, root * oct, STEP * 1.6, tr.bassWave === 'square' ? 0.24 : 0.34, tt, 620 + intensity * 650, { det: 4, q: 1.6 });
-      tone('sine', root * oct, 0, STEP * 1.5, 0.24, harmBus, tt);
+      bassNote(root * oct, STEP * 1.6, tr.bassWave === 'square' ? 0.24 : 0.3, tt, 700 + intensity * 650, heavy ? 'synthwave' : 'main');
     }
-    if (section > 0 && s16 === 0) tr.chords[bar].forEach((n, i) => pad('triangle', semis(root * 4, n), STEP * 15.2, 0.026, t, 1450 + intensity * 500, (i - 1.5) * 4));
+    if (section > 0 && s16 === 0) stereoChord(root, tr.chords[bar], STEP * 15.2, 0.03, t, 1550 + intensity * 500, pwKeys || 'triangle');
     if (section > 0 && s16 % tr.arpEvery === 0) {
       const ch = tr.chords[bar];
-      voice(tr.arpWave, semis(root * 4, ch[(s16 / tr.arpEvery) % ch.length] + 12), STEP * 1.3, 0.045 + intensity * 0.025, tt, 2000 + intensity * 1000, { bus: leadBus, det: 4, atk: 0.006 });
+      const stepN = s16 / tr.arpEvery;
+      voice(heavy ? (pwPluck || 'triangle') : tr.arpWave, semis(root * 4, ch[stepN % ch.length] + 12), STEP * 1.3, 0.046 + intensity * 0.024, tt, 2200 + intensity * 900, { bus: (stepN & 1) ? (panR || leadBus) : (panL || leadBus), det: 3, atk: 0.005, pluck: heavy });
     }
     if (section === 2 && s16 % 2 === 0) {
-      const m = melody[(s16 / 2) % 8];
-      if (m !== null && m !== undefined) voice(heavy ? 'sawtooth' : 'triangle', semis((heavy ? tonic : root) * (heavy ? 4 : 8), m), STEP * 2.2, heavy ? 0.065 : 0.095, tt, heavy ? 2200 : 3200, { bus: leadBus, det: 5 });
+      const idx = melody.length > 8 ? (bar * 8 + (s16 / 2)) % melody.length : (s16 / 2) % melody.length;
+      const m = melody[idx];
+      if (m !== null && m !== undefined) {
+        const leadOct = heavy ? (tonic < 52 ? 8 : 4) : 8;
+        voice(heavy ? (pwBrass || 'sawtooth') : 'triangle', semis((heavy ? tonic : root) * leadOct, m), STEP * 2.4, heavy ? 0.075 : 0.095, tt, heavy ? 2500 : 3200, { bus: leadBus, det: 5 });
+      }
     }
-    if (s16 === 0 && section > 0 && lastBar) riser(t, STEP * 16, 0.065);
-    if (s16 === 0 && section > 0 && songBar % 8 === 0) hiss(0.75, 0.14, 'highpass', 5800, 3200, leadBus, t);
+    if (s16 === 0 && section > 0 && lastBar) riser(t, STEP * 16, 0.068);
+    if (s16 === 0 && section > 0 && songBar % 8 === 0) crash(t, 0.78);
   };
 
   const scheduleStep = (st, t) => {
@@ -1185,14 +1433,15 @@ const sfx = (() => {
         songBar = 0;
         rushIdx = (rushIdx + 1) % ZRUSH_LIST.length;
         if (onTrackChange) onTrackChange(cur().name);
-      } else if (songBar % 8 === 0 && !cur().hook && !cur().motif) {
+      } else if (songBar % 8 === 0 && !cur().hook && !cur().melA && !cur().motif) {
         newMelody(cur());
       }
     }
     const tr = cur();
     const STEP = 60 / tr.bpm / 4;
-    if (s16 === 0 && delayNode) {
-      delayNode.delayTime.setTargetAtTime(STEP * 3, t, 0.05);
+    if (s16 === 0 && delayL && delayR) {
+      delayL.delayTime.setTargetAtTime(STEP * 3, t, 0.05);
+      delayR.delayTime.setTargetAtTime(STEP * 3, t, 0.05);
     }
     if (theme === 'zombie') scheduleHorror(tr, st, t);
     else scheduleBeat(tr, st, t);
@@ -1327,10 +1576,11 @@ const sfx = (() => {
       } else {
         trackIdx = (trackIdx + (dir >= 0 ? 1 : -1) + arr.length) % arr.length;
       }
-      songBar = 2;
+      step = 0;
+      songBar = cur().hard ? 4 : 2;
       newMelody(cur());
       smoothSwap();
-      if (ctx) nextStepTime = ctx.currentTime + 0.05;
+      if (ctx) nextStepTime = ctx.currentTime + 0.06;
       if (musicOff) { musicOff = false; try { localStorage.setItem('ngmi_music_off', '0'); } catch (e) {} applyGains(0.06); }
       if (!musicTimer && wantTheme) musicTimer = setInterval(tick, 25);
       if (onTrackChange) onTrackChange(cur().name);
@@ -1357,16 +1607,18 @@ const sfx = (() => {
       if (!ctx) return;
       const t = ctx.currentTime;
       applyGains(0.35);
-      if (revInG) revInG.gain.setTargetAtTime(l ? 0.14 : 0.28, t, 0.4);
-      if (dsendG) dsendG.gain.setTargetAtTime(l ? 0.08 : 0.22, t, 0.4);
+      if (revInG) revInG.gain.setTargetAtTime(l ? 0.14 : 0.25, t, 0.4);
+      if (dsendG) dsendG.gain.setTargetAtTime(l ? 0.08 : 0.21, t, 0.4);
     },
     setRush(on) {
       if (rush === on) return;
       rush = on;
       if (on && theme === 'zombie') rushIdx = (rushIdx + 1) % ZRUSH_LIST.length;
-      songBar = 2;
+      step = 0;
+      songBar = on ? 4 : 2;
       newMelody(cur());
       smoothSwap();
+      if (ctx) nextStepTime = ctx.currentTime + 0.06;
       if (onTrackChange) onTrackChange(cur().name);
     },
     onTrack(fn) { onTrackChange = fn; },
@@ -1385,6 +1637,7 @@ const sfx = (() => {
       step = 0;
       intensity = 0;
       trackIdx = Math.floor(Math.random() * list().length);
+      rushIdx = Math.floor(Math.random() * ZRUSH_LIST.length);
       newMelody(list()[trackIdx]);
       nextStepTime = ctx.currentTime + 0.08;
       if (!musicTimer) musicTimer = setInterval(tick, 25);
@@ -1708,6 +1961,7 @@ function addInk(root, t, vm = false) {
       h.castShadow = h.receiveShadow = false;
       h.raycast = noRay;
       o.parent.add(h);
+      if (root.userData) root.userData.ink = h;
       return;
     }
     const g = o.geometry;
@@ -2500,7 +2754,7 @@ const CLIP_SECS = 30, CLIP_KEEP = 40;
 // 2026-12-11 FPS: desktop starts at crisp 720p30 HD (78% less GPU readback/encoder load than 1080p60 -> much smoother gameplay!)
 const VENC_TRY = IS_TOUCH
   ? [[1280, 30, 'avc1.4D401F', 5000000], [960, 30, 'avc1.42E01F', 3500000]]
-  : [[1280, 30, 'avc1.64001F', 5500000], [1280, 30, 'avc1.42E01F', 4500000], [960, 24, 'avc1.42E01F', 3000000]];
+  : [[960, 24, 'avc1.4D401F', 3200000], [960, 20, 'avc1.42E01F', 2600000], [720, 18, 'avc1.42E01F', 1800000]];
 let muxerP = null;
 const loadMuxer = () => muxerP || (muxerP = new Promise(res => {
   if (window.Mp4Muxer) { res(window.Mp4Muxer); return; }
@@ -2712,12 +2966,13 @@ function createCodecClipper(opts) {
     }
     state = 'run';
   })();
-  const frame = (slow = false) => {
+  const frame = (slow = false, busyFrame = false) => {
     if (!alive) return;
     if (state === 'legacy') { if (legacy) legacy.frame(slow); return; }
     if (state !== 'run' || !venc || !src.width || !src.height) return;
+    if (busyFrame && !IS_TOUCH) return; // never pile a WebGL readback onto a frame that already ran long
     const now = performance.now();
-    const fps = slow ? Math.min(24, conf.fps) : conf.fps;
+    const fps = slow ? Math.min(15, conf.fps) : conf.fps;
     if (now - lastFrame < 1000 / fps - 3) return;
     if (Math.abs(src.width / src.height - conf.ar) > 0.03) {
       if (now - aspectT > 700) { aspectT = now; restart(false); }
@@ -2726,21 +2981,19 @@ function createCodecClipper(opts) {
     if (venc.state !== 'configured') return;
     if (now - winT > 3000) {
       const n = sent + skip;
-      const behind = n > 30 && skip / n > 0.3;
+      const behind = n > 24 && skip / n > 0.3;
       skip = 0;
       sent = 0;
       winT = now;
       if (behind && tries < VENC_TRY.length - 1) { restart(true); return; }
     }
-    if (venc.encodeQueueSize > 1) { skip++; lastFrame = now; return; }
+    if (venc.encodeQueueSize > (IS_TOUCH ? 1 : 0)) { skip++; lastFrame = now; return; }
     lastFrame = now;
-    g.fillStyle = '#000';
-    g.fillRect(0, 0, cv.width, cv.height);
     try { g.drawImage(src, 0, 0, cv.width, cv.height); } catch (e) { return; }
     paintClipOverlay(g, cv.width, cv.height, now, crosshair, stat, callout);
     let vf = null;
     try { vf = new VideoFrame(cv, { timestamp: Math.round(now * 1000), duration: Math.round(1e6 / fps) }); } catch (e) { return; }
-    const key = now - lastKeyT >= 1000;
+    const key = now - lastKeyT >= 1500;
     if (key) lastKeyT = now;
     try { venc.encode(vf, { keyFrame: key }); sent++; } catch (e) {}
     vf.close();
@@ -4886,39 +5139,39 @@ function buildPandaZombie(kind) {
     const furMat = c => { const m = new THREE.MeshStandardMaterial({ color: c, roughness: 0.95 }); m.userData.shared = true; m.userData.fur = true; return m; };
     const hexCrystal = new THREE.CylinderGeometry(0.06, 0.066, 0.26, 6);
     pz2 = {
-      skull: pzShag(new THREE.SphereGeometry(0.25, 16, 12), 0.012, 30),
-      cheek: pzShag(new THREE.SphereGeometry(0.12, 10, 8), 0.02, 42),
-      ear: pzShag(new THREE.SphereGeometry(0.085, 8, 6), 0.008, 55),
-      patch: sh(new THREE.SphereGeometry(0.075, 10, 8)),
-      snout: sh(new THREE.SphereGeometry(0.11, 10, 8)),
-      nose: sh(new THREE.SphereGeometry(0.045, 8, 6)),
+      skull: pzShag(new THREE.SphereGeometry(0.25, 11, 8), 0.012, 30),
+      cheek: pzShag(new THREE.SphereGeometry(0.12, 7, 5), 0.02, 42),
+      ear: pzShag(new THREE.SphereGeometry(0.085, 7, 5), 0.008, 55),
+      patch: sh(new THREE.SphereGeometry(0.075, 7, 5)),
+      snout: sh(new THREE.SphereGeometry(0.11, 8, 6)),
+      nose: sh(new THREE.SphereGeometry(0.045, 6, 5)),
       brow: sh(new THREE.BoxGeometry(0.11, 0.028, 0.045)),
-      fang: sh(new THREE.ConeGeometry(0.02, 0.085, 5)),
+      fang: sh(new THREE.ConeGeometry(0.02, 0.085, 4)),
       tooth: sh(new THREE.ConeGeometry(0.011, 0.04, 4)),
-      jaw: sh(new THREE.SphereGeometry(0.2, 10, 8)),
-      hood: sh(new THREE.SphereGeometry(0.31, 12, 9)),
-      torso: sh(new THREE.CapsuleGeometry(0.2, 0.24, 3, 10)),
-      torsoFur: pzShag(new THREE.CapsuleGeometry(0.2, 0.24, 4, 12), 0.012, 34),
-      pelvis: sh(new THREE.SphereGeometry(0.19, 12, 10)),
-      belly: pzShag(new THREE.SphereGeometry(0.5, 16, 12), 0.016, 20),
-      bellyPlain: sh(new THREE.SphereGeometry(0.5, 12, 10)),
-      neck: sh(new THREE.CylinderGeometry(0.085, 0.11, 0.18, 8)),
-      upper: sh(new THREE.CapsuleGeometry(0.072, 0.22, 2, 8)),
-      upperFur: pzShag(new THREE.CapsuleGeometry(0.072, 0.22, 3, 9), 0.01, 60),
-      fore: sh(new THREE.CapsuleGeometry(0.062, 0.2, 2, 8)),
-      foreFur: pzShag(new THREE.CapsuleGeometry(0.062, 0.2, 3, 9), 0.01, 64),
-      paw: pzShag(new THREE.SphereGeometry(0.075, 8, 6), 0.006, 70),
+      jaw: sh(new THREE.SphereGeometry(0.2, 8, 6)),
+      hood: sh(new THREE.SphereGeometry(0.31, 9, 7)),
+      torso: sh(new THREE.CapsuleGeometry(0.2, 0.24, 2, 8)),
+      torsoFur: pzShag(new THREE.CapsuleGeometry(0.2, 0.24, 2, 9), 0.012, 34),
+      pelvis: sh(new THREE.SphereGeometry(0.19, 8, 6)),
+      belly: pzShag(new THREE.SphereGeometry(0.5, 11, 8), 0.016, 20),
+      bellyPlain: sh(new THREE.SphereGeometry(0.5, 9, 7)),
+      neck: sh(new THREE.CylinderGeometry(0.085, 0.11, 0.18, 6)),
+      upper: sh(new THREE.CapsuleGeometry(0.072, 0.22, 2, 6)),
+      upperFur: pzShag(new THREE.CapsuleGeometry(0.072, 0.22, 2, 7), 0.01, 60),
+      fore: sh(new THREE.CapsuleGeometry(0.062, 0.2, 2, 6)),
+      foreFur: pzShag(new THREE.CapsuleGeometry(0.062, 0.2, 2, 7), 0.01, 64),
+      paw: pzShag(new THREE.SphereGeometry(0.075, 6, 5), 0.006, 70),
       claw: sh(new THREE.ConeGeometry(0.014, 0.1, 4)),
-      thigh: sh(new THREE.CapsuleGeometry(0.1, 0.18, 2, 8)),
-      thighFur: pzShag(new THREE.CapsuleGeometry(0.1, 0.18, 3, 9), 0.011, 52),
-      shin: sh(new THREE.CapsuleGeometry(0.08, 0.2, 2, 8)),
-      shinFur: pzShag(new THREE.CapsuleGeometry(0.08, 0.2, 3, 9), 0.011, 56),
+      thigh: sh(new THREE.CapsuleGeometry(0.1, 0.18, 2, 6)),
+      thighFur: pzShag(new THREE.CapsuleGeometry(0.1, 0.18, 2, 7), 0.011, 52),
+      shin: sh(new THREE.CapsuleGeometry(0.08, 0.2, 2, 6)),
+      shinFur: pzShag(new THREE.CapsuleGeometry(0.08, 0.2, 2, 7), 0.011, 56),
       shoe: sh(new THREE.BoxGeometry(0.15, 0.09, 0.27)),
-      boot: sh(new THREE.CylinderGeometry(0.1, 0.11, 0.26, 10)),
+      boot: sh(new THREE.CylinderGeometry(0.1, 0.11, 0.26, 7)),
       box: sh(new THREE.BoxGeometry(1, 1, 1)),
-      cyl: sh(new THREE.CylinderGeometry(0.5, 0.5, 1, 10)),
+      cyl: sh(new THREE.CylinderGeometry(0.5, 0.5, 1, 7)),
       rag: sh(new THREE.BoxGeometry(0.06, 0.14, 0.015)),
-      rim: sh(new THREE.TorusGeometry(0.052, 0.009, 4, 14)),
+      rim: sh(new THREE.TorusGeometry(0.052, 0.009, 3, 9)),
       crystal: sh(hexCrystal),
       tip: sh(new THREE.CylinderGeometry(0, 0.06, 0.12, 6)),
       white: furMat(0xdedbd1),
@@ -5316,7 +5569,7 @@ function skinZombie(src) {
     for (let q = o; q; q = q.parent) if (!q.visible) return true;
     return false;
   };
-  const pos = [], nor = [], col = [], si = [], sw = [], rigid = [];
+  const pos = [], nor = [], col = [], si = [], sw = [], idx = [], rigid = [];
   src.traverse(o => {
     if (!o.isMesh || isHidden(o)) return;
     const m = o.material;
@@ -5325,9 +5578,10 @@ function skinZombie(src) {
       rigid.push(o);
       return;
     }
-    const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+    const g = o.geometry.clone();
     g.applyMatrix4(o.matrixWorld);
     const bi = boneOf(o), P = g.attributes.position, N = g.attributes.normal;
+    const vOff = pos.length / 3;
     for (let i = 0; i < P.count; i++) {
       pos.push(P.getX(i), P.getY(i), P.getZ(i));
       nor.push(N.getX(i), N.getY(i), N.getZ(i));
@@ -5351,6 +5605,12 @@ function skinZombie(src) {
       si.push(bi, 0, 0, 0);
       sw.push(1, 0, 0, 0);
     }
+    if (g.index) {
+      const ia = g.index.array;
+      for (let i = 0; i < ia.length; i++) idx.push(ia[i] + vOff);
+    } else {
+      for (let i = 0; i < P.count; i++) idx.push(i + vOff);
+    }
     g.dispose();
   });
   const geo = new THREE.BufferGeometry();
@@ -5359,6 +5619,7 @@ function skinZombie(src) {
   geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
   geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
+  geo.setIndex(idx);
   geo.computeBoundingSphere();
   geo.boundingSphere.radius += 0.6; // limbs swing a little outside the bind pose
   const out = new THREE.Group();
@@ -6683,7 +6944,8 @@ function buildShootoutMap(scene, cinematic, zmap = false, venue = 'town', owPost
       scene.add(e);
     }
     if (!o.noCollide) {
-      colliders.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2, bottom: y0, top: y0 + h, ...(o.stair ? { stair: true } : {}) });
+      m.userData.isBoxSolid = true;
+      colliders.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2, bottom: y0, top: y0 + h, mesh: m, ...(o.stair ? { stair: true } : {}) });
       solids.push(m);
     } else if (!o.noDeco && w < 24 && d < 24 && h > 0.2 && y0 < 30) {
       // decoration you can walk through (roof AC units, vents, parapet coping, awnings): kept as boxes so things
@@ -6872,6 +7134,7 @@ function buildShootoutMap(scene, cinematic, zmap = false, venue = 'town', owPost
   const ground = new THREE.Mesh(scaleUV(new THREE.PlaneGeometry(500, 500), 500 / SURF_TILE.pavement, 500 / SURF_TILE.pavement), groundMat);
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
+  ground.userData.isGround = true;
   scene.add(ground);
   solids.push(ground);
   const roadMat = new THREE.MeshStandardMaterial({ color: FLIP_ART ? (zmap ? 0xa9a4b6 : 0xe9e0d0) : zmap ? 0x9a9a9a : 0xc9c6c0, map: surfTex('asphalt'), roughness: 0.9 });
@@ -9087,12 +9350,13 @@ function buildShootoutMap(scene, cinematic, zmap = false, venue = 'town', owPost
       [11.4, rY, 11.4, Math.PI * 0.25]
     ];
 
-    // Smart Squad Window Firing Posts per floor (so all 3 bots hold clean panoramic shooting windows facing incoming hordes!)
+    // Smart Squad Window Firing Posts per floor: centered inside real 5.0m open window gaps (Floors 1-2: ±3.9, ±11.2)
+    // and right against the Floor 3/Roof battlements (±13.65 along -7.5, 0, +7.5) so bots see steeply down into the kill-zone!
     vd.windowPosts = [
-      { y: 0, pts: [[-8.4, -12.0], [8.4, -12.0], [-8.4, 12.0], [8.4, 12.0], [12.0, -8.4], [-12.0, 8.4]] },
-      { y: H_F, pts: [[-3.8, -12.2], [3.8, -12.2], [-3.8, 12.2], [3.8, 12.2], [12.2, 7.6], [-12.2, -9.0], [7.8, -12.2], [-7.8, 12.2]] },
-      { y: H_F * 2, pts: [[-9.2, -12.2], [9.2, -12.2], [-9.2, 12.2], [9.2, 12.2], [12.2, -8.2], [-12.2, 8.2], [12.2, 8.2], [-12.2, -8.2]] },
-      { y: rY, pts: [[0, -11.5], [0, 11.5], [11.5, 0], [-11.5, 0], [-9.5, -4.5], [9.5, 4.5]] }
+      { y: 0, pts: [[-8.6, -13.5], [8.6, -13.5], [-8.6, 13.5], [8.6, 13.5], [-13.5, -8.6], [-13.5, 8.6], [13.5, -8.6], [13.5, 8.6]] },
+      { y: H_F, pts: [[-11.2, -13.62], [-3.9, -13.62], [3.9, -13.62], [11.2, -13.62], [-11.2, 13.62], [-3.9, 13.62], [3.9, 13.62], [11.2, 13.62], [-13.62, -11.2], [-13.62, -3.9], [-13.62, 3.9], [-13.62, 11.2], [13.62, -11.2], [13.62, -3.9], [13.62, 3.9], [13.62, 11.2]] },
+      { y: H_F * 2, pts: [[-11.2, -13.62], [-3.9, -13.62], [3.9, -13.62], [11.2, -13.62], [-11.2, 13.62], [-3.9, 13.62], [3.9, 13.62], [11.2, 13.62], [-13.62, -11.2], [-13.62, -3.9], [-13.62, 3.9], [-13.62, 11.2], [13.62, -11.2], [13.62, -3.9], [13.62, 3.9], [13.62, 11.2]] },
+      { y: rY, pts: [[-7.5, -13.65], [0, -13.65], [7.5, -13.65], [-7.5, 13.65], [0, 13.65], [7.5, 13.65], [-13.65, -7.5], [-13.65, 0], [-13.65, 7.5], [13.65, -7.5], [13.65, 0], [13.65, 7.5]] }
     ];
 
     // 2026-12-17 owner: OVERWATCH — "stand far away from the Final Citadel, all the zombies attack the building, my 3 squad
@@ -9554,7 +9818,8 @@ function buildSiegeMap(scene, cinematic) {
       scene.add(e);
     }
     if (!o.noCollide) {
-      colliders.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2, bottom: y0, top: y0 + h });
+      m.userData.isBoxSolid = true;
+      colliders.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2, bottom: y0, top: y0 + h, mesh: m });
       solids.push(m);
     } else if (w < 24 && d < 24 && h > 0.2 && y0 < 30) {
       // decoration you can walk through (roof AC units, vents, parapet coping, awnings): kept as boxes so things
@@ -9928,10 +10193,11 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     GFX_CINEMATIC = cinematic;
     const W = () => el.clientWidth || window.innerWidth;
     const H = () => el.clientHeight || window.innerHeight;
-    const renderer = styleRenderer(new THREE.WebGLRenderer({ antialias: !cinematic, powerPreference: 'high-performance' }));
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, IS_TOUCH ? 1.7 : 1.5)); // desktop 1.5x cap cuts Retina fill-rate 44% while staying sharp; adaptive perf handles the rest
+    const usePost = cinematic && !FLIP_ART; // FLIPSIDE has bloomStrength 0 & flat print colors: direct MSAA backbuffer avoids 4x HalfFloat FBO resolve + fullscreen quad pass!
+    const renderer = styleRenderer(new THREE.WebGLRenderer({ antialias: !usePost && !IS_TOUCH, powerPreference: 'high-performance' }));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, IS_TOUCH ? 1.7 : 1.25)); // crisp native MSAA at 1.25x cuts Retina fill-rate 61% vs 2x; adaptive perf scales if needed
     renderer.setSize(W(), H());
-    renderer.shadowMap.enabled = cinematic && !FLIP_ART;
+    renderer.shadowMap.enabled = usePost;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     if (FLIP_ART) {
       // FLIPSIDE look: flat print colours (no filmic curve), cel-shaded lighting, baked flat shadows
@@ -10281,8 +10547,16 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       return nearBuf;
     };
     // fast 2D-DDA raycast over the collider grid for LOS, blast occlusion, and roof-drop height
-    // is (x, z) solid standing room at height y? (a roof, deck or bridge top within ~0.6 m, 0.45 m in from its edge)
-    const standAt = (x, z, y) => nearColliders(x - 0.5, x + 0.5, z - 0.5, z + 0.5).some(c => !c.off && Math.abs(c.top - y) < 0.65 && x > c.minX + 0.45 && x < c.maxX - 0.45 && z > c.minZ + 0.45 && z < c.maxZ - 0.45);
+    // is (x, z) solid standing room at height y? (a roof, deck, stair tread or bridge top)
+    const standAt = (x, z, y) => {
+      const citDeck = map.venue === 'citadel' && !IS_TOUCH;
+      return nearColliders(x - 0.5, x + 0.5, z - 0.5, z + 0.5).some(c => {
+        if (c.off) return false;
+        const mg = c.stair ? 0.08 : (citDeck ? 0.36 : 0.45);
+        const yt = c.stair ? 0.85 : 0.65;
+        return Math.abs(c.top - y) < yt && x > c.minX + mg && x < c.maxX - mg && z > c.minZ + mg && z < c.maxZ - mg;
+      });
+    };
     const rayGridHit = (o, d, far) => {
       ensureGrid();
       rayStamp += 1;
@@ -10430,11 +10704,116 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       const t = -b - sq;
       return t > 0 ? t : (-b + sq > 0 ? 0.01 : -1);
     };
+    // O(1) 2D-DDA spatial-grid wallHit: tests only grid cells along the ray (plus analytical y=0 ground & tiny non-box extras like barrels/bridges) instead of 300+ Three.js meshes!
+    let extraSolids = [], extraSolidsLen = -1, extraLastRef = null, groundSolid = null;
+    const syncExtraSolids = () => {
+      const last = solids.length ? solids[solids.length - 1] : null;
+      if (solids.length === extraSolidsLen && last === extraLastRef) return;
+      extraSolidsLen = solids.length;
+      extraLastRef = last;
+      extraSolids = [];
+      groundSolid = null;
+      for (let i = 0; i < solids.length; i++) {
+        const s = solids[i];
+        if (s.userData && s.userData.isGround) { groundSolid = s; continue; }
+        if (s.userData && s.userData.isBoxSolid) continue;
+        extraSolids.push(s);
+      }
+    };
+    const GROUND_FACE_N = new THREE.Vector3(0, 0, 1);
+    const BOX_NORMALS = [
+      new THREE.Vector3(-1, 0, 0), new THREE.Vector3(1, 0, 0),
+      new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 1, 0),
+      new THREE.Vector3(0, 0, -1), new THREE.Vector3(0, 0, 1)
+    ];
     const wallHit = (o, d, far) => {
-      raycaster.set(o, d);
-      raycaster.far = far;
-      const hit = raycaster.intersectObjects(solids, false)[0];
-      return hit || null;
+      ensureGrid();
+      syncExtraSolids();
+      rayStamp += 1;
+      const ox = o.x, oy = o.y, oz = o.z, dx = d.x, dy = d.y, dz = d.z;
+      let best = far, bestC = null, bestSide = 3;
+      // 1) analytical ground plane y = 0 (within 250m bounds)
+      let hitGround = false;
+      if (dy < -1e-6 && oy >= 0) {
+        const tg = -oy / dy;
+        if (tg >= 0 && tg < best) {
+          const gx0 = ox + dx * tg, gz0 = oz + dz * tg;
+          if (Math.abs(gx0) <= 250 && Math.abs(gz0) <= 250) { best = tg; hitGround = true; }
+        }
+      }
+      // 2) O(1) 2D-DDA walk through AABB colliders
+      let gx = Math.floor(ox / GRID), gz = Math.floor(oz / GRID);
+      const endGx = Math.floor((ox + dx * best) / GRID), endGz = Math.floor((oz + dz * best) / GRID);
+      const stepX = dx > 1e-8 ? 1 : dx < -1e-8 ? -1 : 0;
+      const stepZ = dz > 1e-8 ? 1 : dz < -1e-8 ? -1 : 0;
+      const tDeltaX = stepX ? Math.abs(GRID / dx) : 1e9;
+      const tDeltaZ = stepZ ? Math.abs(GRID / dz) : 1e9;
+      let tMaxX = stepX > 0 ? ((gx + 1) * GRID - ox) / dx : stepX < 0 ? (gx * GRID - ox) / dx : 1e9;
+      let tMaxZ = stepZ > 0 ? ((gz + 1) * GRID - oz) / dz : stepZ < 0 ? (gz * GRID - oz) / dz : 1e9;
+      for (let iter = 0; iter < 64; iter++) {
+        const cell = grid.get(gx * 4096 + gz);
+        if (cell) {
+          for (let i = 0; i < cell.length; i++) {
+            const c = cell[i];
+            if (c.off || !c.mesh || c._rs === rayStamp) continue;
+            c._rs = rayStamp;
+            let tmin = -1e9, tmax = best, side = 3;
+            if (Math.abs(dx) < 1e-8) {
+              if (ox < c.minX || ox > c.maxX) continue;
+            } else {
+              const inv = 1 / dx;
+              let t1 = (c.minX - ox) * inv, t2 = (c.maxX - ox) * inv, s1 = 0;
+              if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; s1 = 1; }
+              if (t1 > tmin) { tmin = t1; side = s1; }
+              if (t2 < tmax) tmax = t2;
+              if (tmin > tmax || tmax < 0) continue;
+            }
+            if (Math.abs(dy) < 1e-8) {
+              if (oy < c.bottom || oy > c.top) continue;
+            } else {
+              const inv = 1 / dy;
+              let t1 = (c.bottom - oy) * inv, t2 = (c.top - oy) * inv, s1 = 2;
+              if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; s1 = 3; }
+              if (t1 > tmin) { tmin = t1; side = s1; }
+              if (t2 < tmax) tmax = t2;
+              if (tmin > tmax || tmax < 0) continue;
+            }
+            if (Math.abs(dz) < 1e-8) {
+              if (oz < c.minZ || oz > c.maxZ) continue;
+            } else {
+              const inv = 1 / dz;
+              let t1 = (c.minZ - oz) * inv, t2 = (c.maxZ - oz) * inv, s1 = 4;
+              if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; s1 = 5; }
+              if (t1 > tmin) { tmin = t1; side = s1; }
+              if (t2 < tmax) tmax = t2;
+              if (tmin > tmax || tmax < 0) continue;
+            }
+            if (tmin > 1e-4 && tmin < best) { best = tmin; bestC = c; bestSide = side; hitGround = false; }
+          }
+        }
+        if (gx === endGx && gz === endGz) break;
+        if (tMaxX < tMaxZ) {
+          if (tMaxX >= best) break;
+          tMaxX += tDeltaX;
+          gx += stepX;
+        } else {
+          if (tMaxZ >= best) break;
+          tMaxZ += tDeltaZ;
+          gz += stepZ;
+        }
+      }
+      // 3) tiny non-box extras (barrels, angled bridge decks, water-tower legs)
+      let extraHit = null;
+      if (extraSolids.length) {
+        raycaster.set(o, d);
+        raycaster.far = best;
+        const eh = raycaster.intersectObjects(extraSolids, false)[0];
+        if (eh && eh.distance < best) extraHit = eh;
+      }
+      if (extraHit) return extraHit;
+      if (bestC) return { distance: best, point: new THREE.Vector3(ox + dx * best, oy + dy * best, oz + dz * best), face: { normal: BOX_NORMALS[bestSide] }, object: bestC.mesh };
+      if (hitGround && groundSolid) return { distance: best, point: new THREE.Vector3(ox + dx * best, 0, oz + dz * best), face: { normal: GROUND_FACE_N }, object: groundSolid };
+      return null;
     };
     const losDir = new THREE.Vector3();
     const assistEye = new THREE.Vector3(), assistTgt = new THREE.Vector3();
@@ -10482,27 +10861,52 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       return { graze, point, fighter: hitF, zombie: hitZ, head, normal: solid && wh && wh.face ? wh.face.normal.clone().transformDirection(wh.object.matrixWorld) : null, wall: solid && !!wh, obj: solid && wh ? wh.object : null };
     };
 
-    // ---------- FX pools ----------
+    // ---------- FX pools (all instanced: 56 tracers -> 1 draw call, 220 parts -> 1 draw call, 420 FX -> 3 draw calls!) ----------
+    const TRACER_MAX = 56;
     const tracerGeo = new THREE.BoxGeometry(0.035, 0.035, 1);
-    const tracers = Array.from({ length: 56 }, () => {
-      const mat = new THREE.MeshBasicMaterial({ color: 0xfff1a8, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
-      const m = new THREE.Mesh(tracerGeo, mat);
-      m.visible = false;
-      scene.add(m);
-      return { m, mat, life: 0 };
-    });
+    const tracerInstMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.88, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
+    const tracerInst = new THREE.InstancedMesh(tracerGeo, tracerInstMat, TRACER_MAX);
+    tracerInst.count = 0;
+    tracerInst.frustumCulled = false;
+    tracerInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    tracerInst.setColorAt(0, new THREE.Color(0xfff1a8));
+    scene.add(tracerInst);
+    const tracerDummy = new THREE.Object3D();
+    const tracers = Array.from({ length: TRACER_MAX }, () => ({ pos: new THREE.Vector3(), quat: new THREE.Quaternion(), len: 1, col: new THREE.Color(0xfff1a8), life: 0 }));
     let tracerIdx = 0;
     const spawnTracer = (a, b, color = 0xfff1a8) => {
-      const t = tracers[tracerIdx++ % tracers.length];
-      t.mat.color.setHex(color);
       const len = a.distanceTo(b);
       if (len < 0.5) return;
-      t.m.position.copy(a).lerp(b, 0.5);
-      t.m.lookAt(b);
-      t.m.scale.set(1, 1, len);
-      t.mat.opacity = 0.85;
+      const t = tracers[tracerIdx++ % TRACER_MAX];
+      t.col.setHex(color);
+      t.pos.copy(a).lerp(b, 0.5);
+      tracerDummy.position.copy(t.pos);
+      tracerDummy.lookAt(b);
+      t.quat.copy(tracerDummy.quaternion);
+      t.len = len;
       t.life = 0.07;
-      t.m.visible = true;
+    };
+    const tickTracers = dt => {
+      let n = 0;
+      for (let i = 0; i < TRACER_MAX; i++) {
+        const t = tracers[i];
+        if (t.life <= 0) continue;
+        t.life -= dt;
+        if (t.life <= 0) continue;
+        const k = Math.max(0.15, t.life / 0.07);
+        tracerDummy.position.copy(t.pos);
+        tracerDummy.quaternion.copy(t.quat);
+        tracerDummy.scale.set(k, k, t.len);
+        tracerDummy.updateMatrix();
+        tracerInst.setMatrixAt(n, tracerDummy.matrix);
+        tracerInst.setColorAt(n, t.col);
+        n++;
+      }
+      tracerInst.count = n;
+      if (n > 0) {
+        tracerInst.instanceMatrix.needsUpdate = true;
+        if (tracerInst.instanceColor) tracerInst.instanceColor.needsUpdate = true;
+      }
     };
     const inkTex = makeInkTexture();
     const inkMat = new THREE.MeshBasicMaterial({ map: inkTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 });
@@ -10603,25 +11007,27 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     };
     const partGeo = new THREE.BoxGeometry(0.14, 0.14, 0.14);
     const parts = [];
-    // debris cubes come from a pool: no new meshes or materials while fighting
+    // All debris cubes & gibs render in ONE InstancedMesh draw call (was up to 220 separate Mesh draw calls!)
     const PART_MAX = IS_TOUCH ? 140 : 220;
+    const partInstMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const partInst = new THREE.InstancedMesh(partGeo, partInstMat, PART_MAX);
+    partInst.count = 0;
+    partInst.frustumCulled = false;
+    partInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    partInst.setColorAt(0, new THREE.Color(0xffffff));
+    scene.add(partInst);
     const partFree = [];
-    let partMade = 0;
+    const partDummy = new THREE.Object3D();
     let fxSlow = false; // mirrors perf.slow (set in the loop), read by the FX budgets below
     const takePart = (color, geo = partGeo) => {
       if (parts.length >= (fxSlow ? (IS_TOUCH ? 50 : 110) : PART_MAX)) return null;
       let it = partFree.pop();
       if (!it) {
-        if (partMade >= PART_MAX) return null;
-        partMade += 1;
-        const mat = new THREE.MeshBasicMaterial({ color, transparent: true });
-        it = { m: new THREE.Mesh(partGeo, mat), mat };
-        it.m.frustumCulled = false;
-        scene.add(it.m);
+        it = { m: { position: new THREE.Vector3(), scale: new THREE.Vector3(1, 1, 1), visible: true }, mat: { color: new THREE.Color(), opacity: 1 }, baseS: 1 };
       }
       it.mat.color.set(color);
       it.mat.opacity = 1;
-      it.m.geometry = geo;
+      it.baseS = geo !== partGeo ? (0.3 / 0.14) : 1;
       it.m.scale.setScalar(1);
       it.m.visible = true;
       return it;
@@ -10634,37 +11040,150 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         parts.push({ m: it.m, mat: it.mat, it, vx: (Math.random() - 0.5) * sp, vy: Math.random() * sp, vz: (Math.random() - 0.5) * sp, life: 0.5 + Math.random() * 0.3 });
       }
     };
+    const tickParts = dt => {
+      let n = 0;
+      for (let i = parts.length - 1; i >= 0; i--) {
+        const p = parts[i];
+        p.vy -= 18 * dt;
+        p.m.position.x += p.vx * dt;
+        p.m.position.y += p.vy * dt;
+        p.m.position.z += p.vz * dt;
+        p.life -= dt;
+        if (p.life <= 0 || p.m.position.y < 0) {
+          partFree.push(p.it);
+          parts[i] = parts[parts.length - 1];
+          parts.pop();
+          continue;
+        }
+        const fade = Math.min(1, p.life * 3.2) * (p.it.baseS || 1);
+        partDummy.position.copy(p.m.position);
+        partDummy.scale.set(p.m.scale.x * fade, p.m.scale.y * fade, p.m.scale.z * fade);
+        partDummy.updateMatrix();
+        partInst.setMatrixAt(n, partDummy.matrix);
+        partInst.setColorAt(n, p.mat.color);
+        n++;
+      }
+      partInst.count = n;
+      if (n > 0) {
+        partInst.instanceMatrix.needsUpdate = true;
+        if (partInst.instanceColor) partInst.instanceColor.needsUpdate = true;
+      }
+    };
 
-    // ---------- sprite FX system ----------
+    // ---------- GPU-billboarded instanced sprite FX system (420 sprites -> 3 draw calls!) ----------
     const smokeTex = makeSmokeTexture();
     const softTex = makeGlowTexture('rgba(255,255,255,1)', 'rgba(255,255,255,0)');
-    // sprite FX are pooled: a sprite + material is built once and recycled, never per particle
     const FX_MAX = IS_TOUCH ? 260 : 420;
+    const fxBasePlane = new THREE.PlaneGeometry(1, 1);
+    const fxVert = `
+      attribute vec4 aPosScale;
+      attribute vec4 aColAlpha;
+      attribute float aRot;
+      varying vec2 vUv;
+      varying vec4 vCol;
+      void main() {
+        vUv = uv;
+        vCol = aColAlpha;
+        float c = cos(aRot), s = sin(aRot);
+        vec2 rp = vec2(position.x * c - position.y * s, position.x * s + position.y * c) * aPosScale.w;
+        vec4 mv = modelViewMatrix * vec4(aPosScale.xyz, 1.0);
+        mv.xy += rp;
+        gl_Position = projectionMatrix * mv;
+      }`;
+    const fxFrag = `
+      uniform sampler2D map;
+      varying vec2 vUv;
+      varying vec4 vCol;
+      void main() {
+        vec4 tex = texture2D(map, vUv);
+        float a = tex.a * vCol.a;
+        if (a < 0.01) discard;
+        gl_FragColor = vec4(tex.rgb * vCol.rgb, a);
+        #include <encodings_fragment>
+      }`;
+    const makeFxBatch = (tex, add) => {
+      const geo = new THREE.InstancedBufferGeometry();
+      geo.index = fxBasePlane.index;
+      geo.attributes.position = fxBasePlane.attributes.position;
+      geo.attributes.uv = fxBasePlane.attributes.uv;
+      const ps = new Float32Array(FX_MAX * 4), ca = new Float32Array(FX_MAX * 4), rt = new Float32Array(FX_MAX);
+      const aPS = new THREE.InstancedBufferAttribute(ps, 4); aPS.setUsage(THREE.DynamicDrawUsage);
+      const aCA = new THREE.InstancedBufferAttribute(ca, 4); aCA.setUsage(THREE.DynamicDrawUsage);
+      const aRT = new THREE.InstancedBufferAttribute(rt, 1); aRT.setUsage(THREE.DynamicDrawUsage);
+      geo.setAttribute('aPosScale', aPS);
+      geo.setAttribute('aColAlpha', aCA);
+      geo.setAttribute('aRot', aRT);
+      geo.instanceCount = 0;
+      const mat = new THREE.ShaderMaterial({
+        uniforms: { map: { value: tex } },
+        vertexShader: fxVert,
+        fragmentShader: fxFrag,
+        transparent: true,
+        depthWrite: false,
+        blending: add ? THREE.AdditiveBlending : THREE.NormalBlending
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.frustumCulled = false;
+      mesh.raycast = noRay;
+      scene.add(mesh);
+      return { geo, mat, mesh, ps, ca, rt, aPS, aCA, aRT, n: 0 };
+    };
+    const fxBatches = [makeFxBatch(softTex, false), makeFxBatch(softTex, true), makeFxBatch(smokeTex, false)];
+    const fxTmpCol = new THREE.Color();
     const fxs = [];
     const fxFree = [];
-    let fxMade = 0;
     const spawnFx = o => {
-      // adaptive budget (2026-12-01): every sprite is a draw call + overdraw, so a busy or slow fight sheds smoke first
-      const cap = fxSlow ? (IS_TOUCH ? 90 : 180) : (IS_TOUCH ? 170 : FX_MAX);
-      if (fxs.length >= cap || (o.smoke && fxs.length >= cap * 0.6)) return;
-      let it = fxFree.pop();
-      if (!it) {
-        if (fxMade >= FX_MAX) return;
-        fxMade += 1;
-        const mat = new THREE.SpriteMaterial({ map: softTex, transparent: true, depthWrite: false });
-        it = { sp: new THREE.Sprite(mat), mat };
-        scene.add(it.sp);
+      const cap = fxSlow ? (IS_TOUCH ? 90 : 200) : (IS_TOUCH ? 170 : FX_MAX);
+      if (fxs.length >= cap || (o.smoke && fxs.length >= cap * 0.65)) return;
+      const f = fxFree.pop() || {};
+      fxTmpCol.set(o.color);
+      f.b = o.add ? 1 : o.smoke ? 2 : 0;
+      f.x = o.pos.x; f.y = o.pos.y; f.z = o.pos.z;
+      f.vx = o.vx || 0; f.vy = o.vy || 0; f.vz = o.vz || 0;
+      f.r = fxTmpCol.r; f.g0 = fxTmpCol.g; f.b0 = fxTmpCol.b;
+      f.life = o.life; f.max = Math.max(0.01, o.life);
+      f.size = o.size; f.grow = o.grow || 0;
+      f.g = o.g || 0; f.drag = o.drag || 0;
+      f.op = o.opacity == null ? 1 : o.opacity;
+      f.rot = Math.random() * 6.28;
+      f.spin = o.spin || (Math.random() - 0.5) * 1.5;
+      fxs.push(f);
+    };
+    const tickFxs = dt => {
+      fxBatches[0].n = 0; fxBatches[1].n = 0; fxBatches[2].n = 0;
+      for (let i = fxs.length - 1; i >= 0; i--) {
+        const f = fxs[i];
+        f.life -= dt;
+        if (f.life <= 0) {
+          fxFree.push(f);
+          fxs[i] = fxs[fxs.length - 1];
+          fxs.pop();
+          continue;
+        }
+        const k = 1 - f.life / f.max;
+        f.vy -= f.g * dt;
+        if (f.drag > 0) {
+          const dr = Math.exp(-f.drag * dt);
+          f.vx *= dr; f.vy *= dr; f.vz *= dr;
+        }
+        f.x += f.vx * dt; f.y += f.vy * dt; f.z += f.vz * dt;
+        f.rot += f.spin * dt;
+        const bt = fxBatches[f.b];
+        const j = bt.n++;
+        const j4 = j * 4;
+        bt.ps[j4] = f.x; bt.ps[j4 + 1] = f.y; bt.ps[j4 + 2] = f.z; bt.ps[j4 + 3] = f.size + f.grow * Math.sqrt(Math.max(0, k));
+        bt.ca[j4] = f.r; bt.ca[j4 + 1] = f.g0; bt.ca[j4 + 2] = f.b0; bt.ca[j4 + 3] = f.op * Math.pow(1 - Math.min(1, k), 1.3);
+        bt.rt[j] = f.rot;
       }
-      const mat = it.mat;
-      mat.map = o.smoke ? smokeTex : softTex;
-      mat.color.set(o.color);
-      mat.opacity = o.opacity == null ? 1 : o.opacity;
-      mat.blending = o.add ? THREE.AdditiveBlending : THREE.NormalBlending;
-      mat.rotation = Math.random() * 6.28;
-      it.sp.position.copy(o.pos);
-      it.sp.scale.setScalar(o.size);
-      it.sp.visible = true;
-      fxs.push({ it, sp: it.sp, mat, vx: o.vx || 0, vy: o.vy || 0, vz: o.vz || 0, life: o.life, max: o.life, size: o.size, grow: o.grow || 0, g: o.g || 0, drag: o.drag || 0, op: o.opacity == null ? 1 : o.opacity, spin: o.spin || (Math.random() - 0.5) * 1.5 });
+      for (let b = 0; b < 3; b++) {
+        const bt = fxBatches[b];
+        bt.geo.instanceCount = bt.n;
+        if (bt.n > 0) {
+          bt.aPS.needsUpdate = true;
+          bt.aCA.needsUpdate = true;
+          bt.aRT.needsUpdate = true;
+        }
+      }
     };
     const rnd = () => Math.random() - 0.5;
     // bullet impacts take the colour of what they hit: brick chips fly off brick, dust off concrete
@@ -10850,6 +11369,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         f.mesh = mesh;
         f.tag = makeTag(nm, color);
         mesh.add(f.tag.sprite);
+        if (FLIP_ART) addInk(mesh, 0.03);
         scene.add(mesh);
       }
       fighters.push(f);
@@ -12039,13 +12559,26 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       if (botTurT > 0 || !net.isHost || zd.phase !== 'wave') return;
       botTurT = 1.5;
       const LD = fighters.find(f => !f.isBot && !f.dead && !f.downed);
-      const maxD = CITADEL ? 88 : 40;
-      const crew = fighters.filter(f => f.isBot && !f.dead && !f.downed && !turretOf(f) && (f.turCd || 0) <= 0 && f.nearD > 6 && f.nearD < maxD && (CITADEL || !(DESK && LD && LD.pos.y > 1.5 && (Math.abs(f.pos.y - LD.pos.y) > 1 || Math.hypot(f.pos.x - LD.pos.x, f.pos.z - LD.pos.z) > 7))));
+      const maxD = CITADEL ? 105 : 40;
+      const crew = fighters.filter(f => {
+        if (!f.isBot || f.dead || f.downed || turretOf(f) || (f.turCd || 0) > 0) return false;
+        if (DESK) {
+          if (f.onCitStair) return false;
+          const anyD = f.anyNearD == null ? f.nearD : f.anyNearD;
+          if (f.nearD <= 4.5 || anyD >= maxD) return false;
+        } else if (!(f.nearD > 6 && f.nearD < maxD)) return false;
+        if (!CITADEL && DESK && LD && LD.pos.y > 1.5 && (Math.abs(f.pos.y - LD.pos.y) > 1 || Math.hypot(f.pos.x - LD.pos.x, f.pos.z - LD.pos.z) > 7)) return false;
+        return true;
+      });
       const maxBotNests = CITADEL ? 3 : (DESK ? 2 : 1);
       if (!crew.length || turrets.filter(t => !t.permanent && t.sim && t.owner.isBot).length >= maxBotNests) return;
       const b = crew[0];
-      const z = b.nearZ;
-      const yaw = z ? Math.atan2(z.pos.x - b.pos.x, z.pos.z - b.pos.z) : b.face || 0;
+      const aimZ = (DESK && b.target && !b.target.dead && b.target.hp > 0) ? b.target : (DESK ? (b.anyNearZ || b.nearZ) : b.nearZ);
+      let yaw = aimZ ? Math.atan2(aimZ.pos.x - b.pos.x, aimZ.pos.z - b.pos.z) : (b.face || 0);
+      // On Citadel perimeter, face outward if target is near/below tower core so nest shoots out over the sill/battlement
+      if (CITADEL && Math.max(Math.abs(b.pos.x), Math.abs(b.pos.z)) > 11 && (!aimZ || (Math.abs(aimZ.pos.x) < 15 && Math.abs(aimZ.pos.z) < 15 && Math.abs(aimZ.pos.y - b.pos.y) > 2.5))) {
+        yaw = Math.abs(b.pos.x) > Math.abs(b.pos.z) ? Math.atan2(Math.sign(b.pos.x), 0) : Math.atan2(0, Math.sign(b.pos.z));
+      }
       const sp = turretSpot(b, yaw);
       if (!sp) return;
       placeTurret(b, sp[0], sp[1], sp[2], sp[3], true);
@@ -12244,12 +12777,14 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       const hb = t.isZombie ? (t.def.hb || ZHB) : null;
       const sf = t.isZombie ? Math.sin(t.face) : 0, cf = t.isZombie ? Math.cos(t.face) : 0;
       // laptop squad: go for the head on anything that isn't sprinting at us point-blank, and lead moving targets
-      const goHead = sharp && !t.def.boss && (d0 > 6 || !movingT) && Math.random() < 0.42;
+      const forceHead = !!(sharp && b.aimHead && t === b.target);
+      const goHead = forceHead || (sharp && !t.def.boss && (d0 > 6 || !movingT) && Math.random() < 0.42);
       const lead = sharp ? Math.min(0.12, d0 / 400) : 0;
       const aimX = (t.isZombie ? t.pos.x + sf * hb[5] * t.s : t.pos.x) + t.vel.x * lead;
       const aimY = t.isZombie ? t.s * (goHead ? hb[0] : hb[2]) : 1.3;
       const aimZ = (t.isZombie ? t.pos.z + cf * hb[5] * t.s : t.pos.z) + t.vel.z * lead;
-      const aim = new THREE.Vector3(aimX + (Math.random() - 0.5) * err * 2, t.pos.y + aimY + (Math.random() - 0.5) * err * 2, aimZ + (Math.random() - 0.5) * err * 2);
+      const vScat = (sharp && b.pos.y > 2.5) ? (forceHead ? 0.35 : 0.6) : 2;
+      const aim = new THREE.Vector3(aimX + (Math.random() - 0.5) * err * 2, t.pos.y + aimY + (Math.random() - 0.5) * err * vScat, aimZ + (Math.random() - 0.5) * err * 2);
       // 2026-12-17: from a tower window / roof edge the side-held muzzle clipped the window frame — measured 73 % of
       // elevated squad bullets hitting the Citadel's own walls. Elevated laptop bots trace from their eye (the same point
       // their line-of-sight check used); the tracer still starts at the gun.
@@ -12528,6 +13063,8 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     const takeZMesh = kind => {
       const pl = zPool[kind] || (zPool[kind] = []);
       const m = pl.pop() || buildZombieMesh(kind);
+      if (FLIP_ART && !m.userData.inked) addInk(m, 0.034);
+      if (m.userData.ink) m.userData.ink.visible = true;
       zXray(m, false); // a recycled body never comes back tinted
       m.visible = true;
       m.rotation.set(0, 0, 0);
@@ -12790,25 +13327,31 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     const citadelStairWp = (pos, targetY) => {
       if (Math.abs(pos.x) > 14.3 || Math.abs(pos.z) > 14.3) return null;
       const dy = targetY - pos.y;
-      if (Math.abs(dy) < 2.0) return null;
+      if (Math.abs(dy) < 0.35) return null;
+      const sx = pos.x < 0 ? -5.0 : 5.0;
+      const sz = pos.z < 0 ? -7.2 : 7.2;
+      const onEW = Math.abs(pos.x - sx) < 1.75 && pos.z > -4.75 && pos.z < 4.55;
+      const onNS = Math.abs(pos.z - sz) < 1.75 && pos.x > -4.75 && pos.x < 4.55;
+      const offFloor = Math.abs(pos.y - Math.round(pos.y / 4.6) * 4.6) > 0.3;
+      if (Math.abs(dy) < 1.9 && !(offFloor && (onEW || onNS))) return null;
       if (dy > 0) {
-        // Climbing UP floor-by-floor (Floor 0->1: x=±5.0 z:-5.0->+5.2; Floor 1->2: z=±7.2 x:-5.0->+5.2; Floor 2->3: x=±5.0 z:-5.0->+5.2)
-        if (pos.y < 4.2 || pos.y >= 8.8) {
-          const sx = pos.x < 0 ? -5.0 : 5.0;
-          return (Math.abs(pos.x - sx) < 1.8 && pos.z > -5.8 && pos.z < 4.8) ? [sx, 5.4] : [sx, -5.0];
-        } else {
-          const sz = pos.z < 0 ? -7.2 : 7.2;
-          return (Math.abs(pos.z - sz) < 1.8 && pos.x > -5.8 && pos.x < 4.8) ? [5.4, sz] : [-5.0, sz];
+        // Climbing UP floor-by-floor (Floor 0->1: x=±5.0 z:-5.0->+5.4; Floor 1->2: z=±7.2 x:-5.0->+5.4; Floor 2->3: x=±5.0 z:-5.0->+5.4)
+        if (pos.y < 4.45 || (pos.y < 4.85 && onEW)) {
+          return (Math.abs(pos.x - sx) < 1.25 && pos.z > -5.8 && pos.z < 4.9) ? [sx, 5.4] : [sx, -5.0];
         }
+        if (pos.y < 9.05 || (pos.y < 9.45 && onNS)) {
+          return (Math.abs(pos.z - sz) < 1.25 && pos.x > -5.8 && pos.x < 4.9) ? [5.4, sz] : [-5.0, sz];
+        }
+        return (Math.abs(pos.x - sx) < 1.25 && pos.z > -5.8 && pos.z < 4.9) ? [sx, 5.4] : [sx, -5.0];
       } else {
         // Walking DOWN
-        if (pos.y >= 13.0 || (pos.y >= 4.0 && pos.y < 8.4)) {
-          const sx = pos.x < 0 ? -5.0 : 5.0;
-          return (Math.abs(pos.x - sx) < 1.8 && pos.z < 5.8 && pos.z > -4.6) ? [sx, -5.0] : [sx, 5.4];
-        } else {
-          const sz = pos.z < 0 ? -7.2 : 7.2;
-          return (Math.abs(pos.z - sz) < 1.8 && pos.x < 5.8 && pos.x > -4.6) ? [-5.0, sz] : [5.4, sz];
+        if (pos.y > 9.35) {
+          return (Math.abs(pos.x - sx) < 1.25 && pos.z < 5.8 && pos.z > -4.8) ? [sx, -5.0] : [sx, 5.4];
         }
+        if (pos.y > 4.75) {
+          return (Math.abs(pos.z - sz) < 1.25 && pos.x < 5.8 && pos.x > -4.8) ? [-5.0, sz] : [5.4, sz];
+        }
+        return (Math.abs(pos.x - sx) < 1.25 && pos.z < 5.8 && pos.z > -4.8) ? [sx, -5.0] : [sx, 5.4];
       }
     };
     // where to walk next: a point a few cells downhill, or null = walk straight at the target
@@ -12930,6 +13473,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       zz.mesh = null;
       if (!m) return;
       zXray(m, false); // 2026-12-17 fix: corpses used to keep the X-ray shell (and pass it on when the body was recycled)
+      if (m.userData.ink) m.userData.ink.visible = false;
       xrayZ.delete(m);
       if (gib) {
         gibFx(zz);
@@ -13994,8 +14538,17 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       } else {
         from = new THREE.Vector3(f.pos.x, f.pos.y + 2, f.pos.z);
         const dx = at.x - from.x, dy = at.y + 0.4 - from.y, dz = at.z - from.z;
-        const T = Math.max(0.35, Math.hypot(dx, dz) / (kind === 'nade' ? 18 : 14));
-        vel = new THREE.Vector3(dx / T, dy / T + 0.5 * 22 * T, dz / T);
+        const hd = Math.hypot(dx, dz) || 1;
+        if (DESK && !f.isMe && kind === 'nade' && f.pos.y > 2.5 && dy < -2) {
+          from.x += (dx / hd) * 0.65;
+          from.z += (dz / hd) * 0.65;
+          const T = Math.max(0.45, hd / 20);
+          const vy = Math.max(dy / T + 0.5 * 22 * T, 4.2);
+          vel = new THREE.Vector3(dx / T, vy, dz / T);
+        } else {
+          const T = Math.max(0.35, hd / (kind === 'nade' ? 18 : 14));
+          vel = new THREE.Vector3(dx / T, dy / T + 0.5 * 22 * T, dz / T);
+        }
       }
       const id = `${myId}_${thSeq++}`;
       spawnThrow(kind, from, vel, f, true, id, fuse);
@@ -14400,13 +14953,16 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       }
       const isGuard = botRole(b) === 'guard';
       if (b.nearD < (isGuard ? 10 : 6.5) && zd.phase === 'wave') return;
-      const wantKit = (b.medkits || 0) < 2;
-      const wantFood = b.hp < 80;
+      const citWave = CITADEL && zd.phase === 'wave';
+      const L = b.leader;
+      const wantKit = citWave
+        ? ((b.medkits || 0) === 0 && (b.hp < 75 || (L && !L.dead && L.hp < 75)))
+        : (b.medkits || 0) < 2;
+      const wantFood = b.hp < (citWave ? 60 : 80);
       if (!wantKit && !wantFood) {
         if (b.kitGoal) { if (b.kitGoal.claim === b) b.kitGoal.claim = null; b.kitGoal = null; }
         return;
       }
-      const L = b.leader;
       const maxD = isGuard ? 10 : 80, maxLD = isGuard ? 10 : 75;
       const humans = fighters.filter(f => !f.isBot && !f.dead);
       let pick = null, best = -1e9;
@@ -14554,6 +15110,9 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       b.followT = (b.followT || 0) - dt;
       if (b.reloadT > 0) b.reloadT -= dt;
       const eye = eyeOf(b);
+      if (b.target && !b.target.dead && b.target.hp > 0) b.noTgtT = 0;
+      else if (zombies.length > 0 && zd.phase === 'wave') b.noTgtT = (b.noTgtT || 0) + dt;
+      else b.noTgtT = 0;
       b.thinkT -= dt;
       if (b.thinkT <= 0) {
         b.thinkT = DESK ? 0.12 + Math.random() * 0.08 : 0.2 + Math.random() * 0.2; // laptop squad re-reads the fight ~6×/s
@@ -14596,29 +15155,61 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         fighters.forEach(o => { if (o !== b && o.isBot && o.target && !o.target.dead && o.target.hp > 0) focus.set(o.target, (focus.get(o.target) || 0) + 1); });
         const cand = [];
         let nearest = 1e9, nearZ = null;
+        let anyNearest = 1e9, anyNearZ = null;
+        const maxSight = CITADEL ? 110 : DESK ? 80 : 55;
         for (const zz of zombies) {
           if (zz.dead || zz.hp <= 0 || zz.rise > 0) continue;
           const d = Math.hypot(zz.pos.x - b.pos.x, zz.pos.z - b.pos.z);
-          if (d < nearest) { nearest = d; nearZ = zz; }
-          if (d < (CITADEL ? 95 : DESK ? 80 : 55)) cand.push([d, zz]);
+          const dyZ = Math.abs(zz.pos.y - b.pos.y);
+          const d3 = Math.hypot(d, dyZ);
+          if (d3 < anyNearest) { anyNearest = d3; anyNearZ = zz; }
+          // Desktop vertical awareness: a zombie 3 floors below cannot melee/kite a bot on Floor 3 or Roof!
+          if (!DESK || dyZ < 3.4) {
+            if (d < nearest) { nearest = d; nearZ = zz; }
+          }
+          if (d < maxSight) cand.push([d, zz]);
         }
         b.nearZ = nearZ;
         b.nearD = nearest;
+        b.anyNearZ = anyNearZ;
+        b.anyNearD = anyNearest;
         cand.sort((x, y) => x[0] - y[0]);
-        // 2026-12-01 smarter squad: also weigh the zombies closest to the HUMAN leader, not just the ones closest to me
-        // 2026-12-17 owner: "my squad can't perform at all on the higher floors". The pool used to be the N zombies nearest
-        // on the FLAT map — from a tower floor or roof those are the ones at the base / inside the floors below, which a
-        // bot can't see, so it ended up with no target while dozens of visible zombies walked in. Elevated bots now fill
-        // the pool with zombies they can actually SEE (nearest first, capped LOS checks per think).
+        // Elevated desktop target pool: prioritize same-floor/climbing breachers first, skip physically under-slab Floor-0
+        // zombies inside the Citadel footprint, and test BOTH chest & head LOS so upper-floor bots spot zombies over parapets!
         let pool;
-        if (DESK && b.pos.y > 2.5) {
+        const elevated = DESK && b.pos.y > 2.5;
+        if (elevated) {
           pool = [];
+          const breachCand = [], extCand = [];
+          for (let ci = 0; ci < cand.length; ci++) {
+            const c0 = cand[ci], zz = c0[1];
+            const dyZ = Math.abs(zz.pos.y - b.pos.y);
+            if (dyZ < 3.6) { breachCand.push(c0); continue; }
+            if (CITADEL && zz.pos.y < b.pos.y - 2.6 && Math.abs(zz.pos.x) < 15.2 && Math.abs(zz.pos.z) < 15.2) continue;
+            extCand.push(c0);
+          }
+          // Exterior zombies in the clean parapet sightline band (18-75m) & bosses/specials get checked first
+          extCand.sort((u, v) => {
+            const su = u[0] + (u[0] < 17 ? 24 : 0) - (u[1].def.boss || u[1].def.bomb || u[1].def.scream || u[1].def.spit ? 18 : 0);
+            const sv = v[0] + (v[0] < 17 ? 24 : 0) - (v[1].def.boss || v[1].def.bomb || v[1].def.scream || v[1].def.spit ? 18 : 0);
+            return su - sv;
+          });
+          const ordered = breachCand.concat(extCand);
           let checks = 0;
-          for (let ci = 0; ci < cand.length && pool.length < (CITADEL ? 14 : 9) && checks < 40; ci++) {
-            const zz = cand[ci][1];
+          const maxPool = CITADEL ? 16 : 10;
+          const aimPt = new THREE.Vector3();
+          for (let ci = 0; ci < ordered.length && pool.length < maxPool && checks < 56; ci++) {
+            const [d0, zz] = ordered[ci];
             const hb0 = zz.def.hb || ZHB;
+            const sf0 = Math.sin(zz.face || 0), cf0 = Math.cos(zz.face || 0);
             checks++;
-            if (hasLOS(eye, new THREE.Vector3(zz.pos.x, zz.pos.y + zz.s * hb0[2], zz.pos.z))) pool.push(cand[ci]);
+            aimPt.set(zz.pos.x + sf0 * hb0[5] * zz.s, zz.pos.y + zz.s * hb0[2], zz.pos.z + cf0 * hb0[5] * zz.s);
+            if (hasLOS(eye, aimPt)) { pool.push([d0, zz, false]); continue; }
+            if (checks < 56) {
+              checks++;
+              aimPt.set(zz.pos.x, zz.pos.y + zz.s * hb0[0], zz.pos.z);
+              if (hasLOS(eye, aimPt)) pool.push([d0, zz, true]);
+            }
           }
         } else pool = cand.slice(0, CITADEL ? 14 : DESK ? 9 : 6);
         const HL = !OW && b.leader && !b.leader.isBot && !b.leader.dead ? b.leader : null; // OVERWATCH: you're 60 m away on the post, the squad fights its own fight
@@ -14640,31 +15231,33 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         if (pingZ && !pool.some(c => c[1] === pingZ)) pool.push([Math.hypot(pingZ.pos.x - b.pos.x, pingZ.pos.z - b.pos.z), pingZ]);
         b.myMark = myMark;
         if (HL) {
-          cand.map(c => [Math.hypot(c[1].pos.x - HL.pos.x, c[1].pos.z - HL.pos.z), c]).sort((x, y) => x[0] - y[0]).slice(0, 4).forEach(([, c]) => { if (!pool.includes(c)) pool.push(c); });
+          cand.map(c => [Math.hypot(c[1].pos.x - HL.pos.x, (c[1].pos.y - HL.pos.y) * 2, c[1].pos.z - HL.pos.z), c]).sort((x, y) => x[0] - y[0]).slice(0, 4).forEach(([, c]) => { if (!pool.some(p => p[1] === c[1])) pool.push(c); });
         }
-        let best = null, bs = -1e9;
+        let best = null, bs = -1e9, bestHeadOnly = false;
+        const losPt = new THREE.Vector3();
         for (let ci = 0; ci < pool.length; ci++) {
-          const [d, zz] = pool[ci];
+          const entry = pool[ci];
+          const d = entry[0], zz = entry[1];
           let sc = -d;
           if (zz.def.pop) sc += d > 7 ? 14 : -25;
           if (zz.def.bomb) sc += d > 7 ? 22 : -10; // pop bombers before they reach the squad
           if (zz.def.spit) sc += 10;
           if (zz.def.scream) sc += 16; // silence the screamer before it calls more
           if (zz.def.boss) sc += CITADEL ? 20 : 5;
-          if (CITADEL && Math.abs(zz.pos.y - b.pos.y) < 2.2 && Math.abs(zz.pos.x) < 16 && Math.abs(zz.pos.z) < 16) sc += 32; // melt any climber breaching our floor!
+          if (CITADEL && Math.abs(zz.pos.y - b.pos.y) < 3.2 && Math.abs(zz.pos.x) < 16 && Math.abs(zz.pos.z) < 16) sc += 42; // melt any climber breaching our floor!
           if (zz.isHvt) sc += 24; // hunt the active Alpha Bounty HVT!
           if (zz === pingZ) sc += 45; // player pinged this exact target: melt it!
           const tg = zz.target;
-          if (tg && tg !== b && Math.hypot(zz.pos.x - tg.pos.x, zz.pos.z - tg.pos.z) < 5) sc += 8; // protect whoever it's chasing
+          if (tg && tg !== b && Math.hypot(zz.pos.x - tg.pos.x, zz.pos.z - tg.pos.z) < 5 && (!DESK || Math.abs(zz.pos.y - tg.pos.y) < 3)) sc += 8; // protect whoever it's chasing
           // team play: finish what a teammate started, cover a revive, screen the medic
           sc += Math.min(8, (focus.get(zz) || 0) * 4);
           if (b.cover && Math.hypot(zz.pos.x - b.cover.pos.x, zz.pos.z - b.cover.pos.z) < 9) sc += 16;
           if (zz.kind === 'runner' && d < 18) sc += 10; // the fast ones are the ones that kill you
-          if (tg && tg !== b && tg.hp < 45 && Math.hypot(zz.pos.x - tg.pos.x, zz.pos.z - tg.pos.z) < 9) sc += 12; // someone weak is being hunted
+          if (tg && tg !== b && tg.hp < 45 && Math.hypot(zz.pos.x - tg.pos.x, zz.pos.z - tg.pos.z) < 9 && (!DESK || Math.abs(zz.pos.y - tg.pos.y) < 3)) sc += 12; // someone weak is being hunted
           if (medic && medic !== b && Math.hypot(zz.pos.x - medic.pos.x, zz.pos.z - medic.pos.z) < 8) sc += b.medRole === 'escort' ? 18 : 8;
           if (HL) {
             // keep the human safe: the closer it is to you (and the lower your HP), the higher it goes on our list
-            const dh = Math.hypot(zz.pos.x - HL.pos.x, zz.pos.z - HL.pos.z);
+            const dh = DESK ? Math.hypot(zz.pos.x - HL.pos.x, (zz.pos.y - HL.pos.y) * 1.5, zz.pos.z - HL.pos.z) : Math.hypot(zz.pos.x - HL.pos.x, zz.pos.z - HL.pos.z);
             if (dh < 10) sc += (10 - dh) * 2.2 * (HL.hp < 50 || HL.downed ? 1.6 : 1);
             if (isGuard && dh < 12) sc += (12 - dh) * 2.2; // bodyguard prioritises threats closing on you!
           }
@@ -14675,12 +15268,28 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           if (DESK && botGunKey(b) === 'sniper' && d > 16 && (zz.def.boss || zz.kind === 'brute' || zz.def.spit || zz.def.scream || zz.def.bomb || zz.def.charge || zz.def.armored)) sc += 18;
           if (zz.def.charge && zz.chargeWind > 0) sc += 14;
           if (sc <= bs) continue;
-          const hb = zz.def.hb || ZHB;
-          if (hasLOS(eye, new THREE.Vector3(zz.pos.x + Math.sin(zz.face) * hb[5] * zz.s, zz.pos.y + zz.s * hb[2], zz.pos.z + Math.cos(zz.face) * hb[5] * zz.s))) {
+          if (entry[2] !== undefined) {
             bs = sc;
             best = zz;
+            bestHeadOnly = !!entry[2];
+          } else {
+            const hb = zz.def.hb || ZHB;
+            losPt.set(zz.pos.x + Math.sin(zz.face) * hb[5] * zz.s, zz.pos.y + zz.s * hb[2], zz.pos.z + Math.cos(zz.face) * hb[5] * zz.s);
+            if (hasLOS(eye, losPt)) {
+              bs = sc;
+              best = zz;
+              bestHeadOnly = false;
+            } else if (elevated) {
+              losPt.set(zz.pos.x, zz.pos.y + zz.s * hb[0], zz.pos.z);
+              if (hasLOS(eye, losPt)) {
+                bs = sc;
+                best = zz;
+                bestHeadOnly = true;
+              }
+            }
           }
         }
+        b.aimHead = bestHeadOnly;
         if (best !== b.target) {
           b.target = best;
           b.react = DESK ? 0.04 + Math.random() * 0.08 : Math.max(0.08, 0.2 + BOT.react * 0.5 + Math.random() * 0.2);
@@ -14689,14 +15298,16 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
             callout(b, best.def.boss ? 'boss' : best.def.pop ? 'bloater' : best.def.bomb ? 'bomber' : best.def.spit ? 'spitter' : best.def.scream ? 'screamer' : 'brute');
           }
         }
-        // frag a packed group that isn't on top of the squad
+        // frag a packed group that isn't on top of the squad (elevated bots check visible pool first & use 3D safety)
         if (!frozen && !b.downed && (b.nades || 0) > 0 && b.nadeCd <= 0 && cand.length >= 3) {
-          for (let ci = 0; ci < Math.min(14, cand.length); ci++) {
-            const [d, zz] = cand[ci];
-            if (d < 7.5 || d > 30) continue;
-            const pack = cand.filter(([, o]) => Math.hypot(o.pos.x - zz.pos.x, o.pos.z - zz.pos.z) < 5.5).length;
-            const safe = fighters.every(f => f.dead || Math.hypot(f.pos.x - zz.pos.x, f.pos.z - zz.pos.z) > 6.5);
-            if ((pack >= 3 || zz.kind === 'brute' || zz.def.boss) && safe && hasLOS(eye, chestOf(zz))) {
+          const nadeSrc = elevated && pool.length ? pool : cand;
+          const nadeMaxD = CITADEL && elevated ? 38 : 30;
+          for (let ci = 0; ci < Math.min(14, nadeSrc.length); ci++) {
+            const [d, zz] = nadeSrc[ci];
+            if (d < 7.5 || d > nadeMaxD) continue;
+            const pack = cand.filter(([, o]) => (!DESK || Math.abs(o.pos.y - zz.pos.y) < 3.5) && Math.hypot(o.pos.x - zz.pos.x, o.pos.z - zz.pos.z) < 5.5).length;
+            const safe = fighters.every(f => f.dead || (DESK ? Math.hypot(f.pos.x - zz.pos.x, f.pos.y - zz.pos.y, f.pos.z - zz.pos.z) : Math.hypot(f.pos.x - zz.pos.x, f.pos.z - zz.pos.z)) > 6.5);
+            if ((pack >= 3 || zz.kind === 'brute' || zz.def.boss) && safe && (nadeSrc === pool || hasLOS(eye, chestOf(zz)))) {
               doThrow(b, 'nade', new THREE.Vector3(zz.pos.x + zz.vel.x * 0.8, zz.pos.y, zz.pos.z + zz.vel.z * 0.8));
               b.nades -= 1;
               b.nadeCd = DESK ? 3 : 6;
@@ -14727,8 +15338,8 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
             if (br.dead) continue;
             const db = Math.hypot(br.x - b.pos.x, br.z - b.pos.z);
             if (db < 9 || db > 34) continue;
-            const near = cand.filter(([, o]) => Math.hypot(o.pos.x - br.x, o.pos.z - br.z) < 5).length;
-            const safe = fighters.every(f => f.dead || Math.hypot(f.pos.x - br.x, f.pos.z - br.z) > 7);
+            const near = cand.filter(([, o]) => (!DESK || Math.abs(o.pos.y - 0.8) < 3.5) && Math.hypot(o.pos.x - br.x, o.pos.z - br.z) < 5).length;
+            const safe = fighters.every(f => f.dead || (DESK ? Math.hypot(f.pos.x - br.x, f.pos.y - 0.8, f.pos.z - br.z) : Math.hypot(f.pos.x - br.x, f.pos.z - br.z)) > 7);
             if (near >= 2 && safe && hasLOS(eye, new THREE.Vector3(br.x, 0.8, br.z))) {
               b.barrelT = br;
               callout(b, 'barrel');
@@ -14742,7 +15353,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         if (DESK) {
           if (!frozen) {
             // scouts holding 0 medkits prioritise stocking a medkit when you're hurt or they already carry a solid gun; else better gun first, then medkits
-            const kitFirst = !isGuard && (b.medkits || 0) === 0 && ((HL && HL.hp < 85) || botDps(botGunKey(b)) >= botDps('ak') * 0.95);
+            const kitFirst = !isGuard && (b.medkits || 0) === 0 && ((HL && HL.hp < 85) || (!CITADEL && botDps(botGunKey(b)) >= botDps('ak') * 0.95));
             if (kitFirst) {
               if (b.gunGoal && b.gunGoal.claim === b) b.gunGoal.claim = null;
               b.gunGoal = null;
@@ -14789,7 +15400,8 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         }
         // armour run (2026-12-01): low armour -> grab nearest free vest (laptop scouts roam wider; guard stays within 10 m)
         if (b.vestGoal && (b.vestGoal.t > 0 || (b.vestGoal.claim && b.vestGoal.claim !== b))) b.vestGoal = null;
-        if (!b.vestGoal && !b.gunGoal && !b.kitGoal && zombie && !frozen && !b.downed && !b.mate && !b.medRole && (b.armor || 0) < (DESK && !isGuard ? 65 : 45) && b.nearD > (DESK && !isGuard ? 7 : 10) && !(DESK && isGuard && b.leader && b.leader.pos.y > 1.5)) {
+        const vestThresh = (CITADEL && zd.phase === 'wave') ? 35 : (DESK && !isGuard ? 65 : 45);
+        if (!b.vestGoal && !b.gunGoal && !b.kitGoal && zombie && !frozen && !b.downed && !b.mate && !b.medRole && (b.armor || 0) < vestThresh && b.nearD > (DESK && !isGuard ? 7 : 10) && !(DESK && isGuard && b.leader && b.leader.pos.y > 1.5)) {
           let vp = null, vd = DESK ? (isGuard ? 10 : 55) : 30;
           const vLeadMax = DESK ? (isGuard ? 10 : 65) : 38;
           for (const sp of pickups) {
@@ -14838,7 +15450,11 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         const retreat = !OW && b.hp < 38 && !b.mate && b.leader && b.leader !== b && !b.leader.downed && Math.hypot(b.leader.pos.x - b.pos.x, b.leader.pos.z - b.pos.z) > 4.5 && !(b.nearZ && b.nearZ.kind === 'runner' && b.nearD < 5);
         const pingHold = DESK && world.ping && world.ping.t > 0 && world.ping.kind === 'pos' && !retreat && !b.mate && !b.medRole && !b.gunGoal && !b.kitGoal && !b.vestGoal && !isGuard;
         b.urgent = !!(retreat || b.mate || b.medRole || b.gunGoal || b.kitGoal || b.vestGoal || pingHold || citStair);
-        if (retreat) b.goal = new THREE.Vector3(b.leader.pos.x + Math.sin(b.leader.face + 2.8) * 2.2, b.leader.pos.y, b.leader.pos.z + Math.cos(b.leader.face + 2.8) * 2.2);
+        b.onCitStair = false;
+        const floorBreachers = CITADEL && Math.abs(lFloorY - b.pos.y) < 2.2
+          ? zombies.filter(zz => !zz.dead && zz.hp > 0 && zz.rise <= 0 && Math.abs(zz.pos.x) < 15.6 && Math.abs(zz.pos.z) < 15.6 && zz.pos.y > lFloorY - 4.2 && zz.pos.y < lFloorY + 2.4)
+          : [];
+        if (retreat) b.goal = new THREE.Vector3(b.leader.pos.x + Math.sin(b.leader.face + 2.8) * 2.2, lFloorY, b.leader.pos.z + Math.cos(b.leader.face + 2.8) * 2.2);
         else if (b.mate) b.goal = new THREE.Vector3(b.mate.pos.x, b.mate.pos.y, b.mate.pos.z); // commit to the revive: keep shooting on the way, don't turn back
         else if (b.gunGoal) b.goal = new THREE.Vector3(b.gunGoal.x, b.gunGoal.y || 0, b.gunGoal.z);
         else if (b.kitGoal) b.goal = new THREE.Vector3(b.kitGoal.x, b.kitGoal.y || 0, b.kitGoal.z);
@@ -14866,49 +15482,110 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           const a = (Math.max(0, bots.indexOf(b)) / Math.max(1, bots.length)) * Math.PI * 2;
           b.goal = new THREE.Vector3(ext.lz[0] + Math.sin(a) * 3, 0, ext.lz[1] + Math.cos(a) * 3);
         } else if (citStair) {
-          b.goal = new THREE.Vector3(citStair[0], b.pos.y, citStair[1]);
+          b.goal = new THREE.Vector3(citStair[0], lFloorY, citStair[1]);
+          b.onCitStair = true;
+          b.fireSpot = false;
         } else if (ladderUp) {
           const lt = map.ladders.reduce((a, l) => (Math.hypot(l.x - L0.pos.x, l.z - L0.pos.z) < Math.hypot(a.x - L0.pos.x, a.z - L0.pos.z) ? l : a), map.ladders[0]);
           b.goal = new THREE.Vector3(lt.x, 0, lt.z);
           b.ladder = lt;
-        } else if (CITADEL && (OW || (!isGuard && L0 && Math.abs(L0.pos.x) < 15 && Math.abs(L0.pos.z) < 15)) && Math.abs(lFloorY - b.pos.y) < 1.8 && map.windowPosts && map.windowPosts.length) {
-          // Smart Final Citadel Window Defenders (Bots 1 & 2): split across active simultaneous horde fronts on your floor!
+        } else if (CITADEL && (OW || (L0 && Math.abs(L0.pos.x) < 15.6 && Math.abs(L0.pos.z) < 15.6)) && Math.abs(lFloorY - b.pos.y) < 1.8 && map.windowPosts && map.windowPosts.length && !(isGuard && !OW && floorBreachers.length > 0)) {
+          // Smart Final Citadel Window & Parapet Defenders (ALL 3 bots including Guard when no breachers are on our floor!):
+          // score each real open window / roof battlement by live sector threat + verified LOS + wall spread + dead-side rotation!
           const fl = map.windowPosts.find(fp => fp.y === lFloorY) || map.windowPosts[0];
-          const bots = fighters.filter(f => f.isBot && !f.dead);
-          const bIdx = Math.max(0, bots.indexOf(b));
-          const fronts = zd.activeHordes && zd.activeHordes.length ? zd.activeHordes : null;
-          const threatPt = fronts
-            ? fronts[(bIdx - 1 + fronts.length) % fronts.length].at
-            : ((zd.horde === 1 || zd.horde === 2) ? zd.hordeAt : (b.nearZ ? [b.nearZ.pos.x, b.nearZ.pos.z] : [0, -80]));
-          // 2026-12-17: posts sat 2.8–3.5 m back from the wall, so the sill/parapet hid every zombie within ~40 m of the
-          // tower (measured: bots on the roof had a target only ~25 % of the time). Laptop squads stand AT the edge (14 m
-          // from centre, falling back to 13.4 / 12.8 m if there's no standing room) like a player leaning over the sill.
-          const ranked = fl.pts.map(([wx0, wz0]) => {
+          const bots = fighters.filter(f => f.isBot && !f.dead && f !== b);
+          const fronts = zd.activeHordes && zd.activeHordes.length ? zd.activeHordes.map(h => h.at) : ((zd.horde === 1 || zd.horde === 2) && zd.hordeAt ? [zd.hordeAt] : []);
+          const extZ = zombies.filter(zz => !zz.dead && zz.hp > 0 && zz.rise <= 0 && (Math.abs(zz.pos.x) > 14.8 || Math.abs(zz.pos.z) > 14.8));
+          const pEye = new THREE.Vector3(), zPt = new THREE.Vector3();
+          const lfx = L0 && L0.isMe ? -Math.sin(me.yaw) : 0, lfz = L0 && L0.isMe ? -Math.cos(me.yaw) : 0;
+          const canStick = !!(b.target || (b.noTgtT || 0) < 1.4);
+          let pickPost = null, bestPostSc = -1e9;
+          for (let pi = 0; pi < fl.pts.length; pi++) {
+            const [wx0, wz0] = fl.pts[pi];
             let wx = wx0, wz = wz0;
-            if (DESK) {
+            if (!standAt(wx, wz, fl.y)) {
               const m = Math.max(Math.abs(wx0), Math.abs(wz0)) || 1;
-              for (const r of [14.0, 13.4, 12.8]) {
-                if (m >= r) break;
-                if (standAt(wx0 * r / m, wz0 * r / m, fl.y)) { wx = wx0 * r / m; wz = wz0 * r / m; break; }
+              if (standAt(wx0 * 13.2 / m, wz0 * 13.2 / m, fl.y)) { wx = wx0 * 13.2 / m; wz = wz0 * 13.2 / m; }
+              else continue;
+            }
+            const alongX = Math.abs(wx) > Math.abs(wz);
+            const nx = alongX ? Math.sign(wx) : 0, nz = alongX ? 0 : Math.sign(wz);
+            const sideId = alongX ? (nx > 0 ? 1 : 2) : (nz > 0 ? 3 : 4);
+            let sc = 0;
+            // Live exterior threats in this post's outward firing arc + pick 2 best to verify real LOS over sill/parapet
+            let zBest1 = null, zBest1S = -1e9, zBest2 = null, zBest2S = -1e9;
+            for (let zi = 0; zi < extZ.length; zi++) {
+              const zz = extZ[zi];
+              const vx = zz.pos.x - wx, vz = zz.pos.z - wz;
+              const fwdDot = vx * nx + vz * nz;
+              if (fwdDot < 2) continue;
+              const dd = Math.hypot(vx, vz);
+              if (dd > 105) continue;
+              const align = fwdDot / (dd || 1);
+              if (align < 0.32) continue;
+              const spBonus = (zz.def.boss || zz.def.bomb || zz.def.scream || zz.def.spit) ? 1.8 : 1;
+              const band = (dd > 12 && dd < 75) ? 1.35 : 0.75;
+              sc += Math.max(0.4, (100 - dd) * 0.14) * align * band * spBonus;
+              const zsc = align * 20 - Math.abs(dd - 32) * 0.45 + (spBonus > 1 ? 10 : 0);
+              if (zsc > zBest1S) { zBest2 = zBest1; zBest2S = zBest1S; zBest1 = zz; zBest1S = zsc; }
+              else if (zsc > zBest2S) { zBest2 = zz; zBest2S = zsc; }
+            }
+            pEye.set(wx, fl.y + 1.9, wz);
+            let losHits = 0;
+            if (zBest1) {
+              const hb1 = zBest1.def.hb || ZHB;
+              zPt.set(zBest1.pos.x, zBest1.pos.y + zBest1.s * hb1[0], zBest1.pos.z);
+              if (hasLOS(pEye, zPt)) losHits++;
+            }
+            if (zBest2) {
+              const hb2 = zBest2.def.hb || ZHB;
+              zPt.set(zBest2.pos.x, zBest2.pos.y + zBest2.s * hb2[0], zBest2.pos.z);
+              if (hasLOS(pEye, zPt)) losHits++;
+            }
+            if (losHits > 0) sc += 58 + (losHits > 1 ? 22 : 0);
+            // Pre-orient toward incoming horde sirens before zombies arrive
+            for (let fi = 0; fi < fronts.length; fi++) {
+              const fvx = fronts[fi][0] - wx, fvz = fronts[fi][1] - wz, flen = Math.hypot(fvx, fvz) || 1;
+              const fa = (fvx * nx + fvz * nz) / flen;
+              if (fa > 0.45) sc += 16 * fa;
+            }
+            // Spread across distinct posts & walls (check both teammates' live positions AND goals)
+            let crowded = false, sameSide = 0;
+            for (let bi = 0; bi < bots.length; bi++) {
+              const o = bots[bi];
+              const ox = o.goal ? o.goal.x : o.pos.x, oz = o.goal ? o.goal.z : o.pos.z;
+              if (Math.hypot(o.pos.x - wx, o.pos.z - wz) < 3.0 || Math.hypot(ox - wx, oz - wz) < 3.0) crowded = true;
+              const oAx = Math.abs(ox) > Math.abs(oz);
+              const oSide = oAx ? (ox > 0 ? 1 : 2) : (oz > 0 ? 3 : 4);
+              if (oSide === sideId && Math.abs((o.goal ? o.goal.y : o.pos.y) - fl.y) < 1.8) sameSide++;
+            }
+            if (!OW && L0 && Math.hypot(L0.pos.x - wx, L0.pos.z - wz) < 2.2) crowded = true;
+            if (crowded) sc -= 95;
+            if (sameSide > 0) sc -= 22 * sameSide;
+            // Guard stays on a fighting edge reasonably near the human leader & out of player's barrel
+            if (isGuard && !OW && L0) {
+              const dL = Math.hypot(wx - L0.pos.x, wz - L0.pos.z);
+              sc -= dL * 1.4 + (dL > 16 ? 30 : 0);
+              if (L0.isMe) {
+                const rx = wx - me.pos.x, rz = wz - me.pos.z, al = rx * lfx + rz * lfz;
+                if (al > 0.5 && al < 8 && Math.abs(rx * lfz - rz * lfx) < Math.max(1.8, al * 0.4)) sc -= 55;
               }
             }
-            const dThr = Math.hypot(wx - threatPt[0], wz - threatPt[1]);
-            const crowded = fighters.some(o => o !== b && !o.dead && Math.hypot(o.pos.x - wx, o.pos.z - wz) < 2.2) ? 28 : 0;
-            return { wx, wz, sc: dThr + crowded };
-          }).sort((u, v) => u.sc - v.sc);
-          const pickPost = ranked[0];
-          if (pickPost && (!b.goal || Math.hypot(pickPost.wx - b.goal.x, pickPost.wz - b.goal.z) > 2.4 || Math.abs(b.goal.y - fl.y) > 1)) {
+            // Travel penalty (prefer nearest active adjacent parapet when rotating) + sticky hold while actively shooting
+            sc -= Math.hypot(wx - b.pos.x, wz - b.pos.z) * 0.65;
+            if (canStick && b.goal && Math.abs(b.goal.y - fl.y) < 1 && Math.hypot(wx - b.goal.x, wz - b.goal.z) < 1.3) sc += 32;
+            if (sc > bestPostSc) { bestPostSc = sc; pickPost = { wx, wz }; }
+          }
+          if (pickPost && (!b.goal || Math.hypot(pickPost.wx - b.goal.x, pickPost.wz - b.goal.z) > 0.8 || Math.abs(b.goal.y - fl.y) > 1)) {
             b.goal = new THREE.Vector3(pickPost.wx, fl.y, pickPost.wz);
           }
           b.fireSpot = true;
           b.farLead = false;
-          // 2026-12-17 owner: squad useless on the upper Citadel floors. Test (you + bots on the top floor): 2 of 3 bots stood
-          // jammed against the central staircase rails for minutes, never reaching their window post, so they could see nothing.
-          // If a bot makes no progress toward its post for 1.5 s, it vaults the rail: put it on the post (same floor, standing room).
+          // If a bot makes no progress toward its window/parapet post for 1.5 s (caught on stairs/crates), vault onto it
           if (b.goal) {
             const nowS = performance.now();
             const dG = Math.hypot(b.goal.x - b.pos.x, b.goal.z - b.pos.z);
-            if (dG > 1.6 && Math.abs(b.pos.y - fl.y) < 1.2) {
+            if (dG > 1.2 && Math.abs(b.pos.y - fl.y) < 1.2) {
               if (!b.postAt || Math.hypot(b.pos.x - b.postAt[0], b.pos.z - b.postAt[1]) > 0.6) b.postAt = [b.pos.x, b.pos.z, nowS];
               else if (nowS - b.postAt[2] > 1500 && standAt(b.goal.x, b.goal.z, fl.y)) {
                 b.pos.set(b.goal.x, fl.y, b.goal.z);
@@ -15083,27 +15760,48 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
             // ROCKET MAN: fire into the middle of the pack, never near a teammate; AK sidearm up close
             let cx = 0, cz = 0, n = 0;
             for (const zz of zombies) {
-              if (zz.dead || zz.hp <= 0 || zz.rise > 0 || Math.hypot(zz.pos.x - t.pos.x, zz.pos.z - t.pos.z) > 5) continue;
+              if (zz.dead || zz.hp <= 0 || zz.rise > 0 || (DESK && Math.abs(zz.pos.y - t.pos.y) > 3.5) || Math.hypot(zz.pos.x - t.pos.x, zz.pos.z - t.pos.z) > 5) continue;
               cx += zz.pos.x; cz += zz.pos.z; n++;
             }
             if (n) { cx /= n; cz /= n; } else { cx = t.pos.x; cz = t.pos.z; }
-            const big = t.def.boss || t.kind === 'brute' || t.def.pop;
-            const safe = fighters.every(f => f.dead || Math.hypot(f.pos.x - cx, f.pos.z - cz) > 6.5);
+            const big = t.def.boss || t.kind === 'brute' || t.def.pop || t.def.bomb || t.def.scream;
+            const safe = fighters.every(f => f.dead || (DESK ? Math.hypot(f.pos.x - cx, f.pos.y - t.pos.y, f.pos.z - cz) : Math.hypot(f.pos.x - cx, f.pos.z - cz)) > 6.5);
             const rd = Math.hypot(cx - b.pos.x, cz - b.pos.z);
             if (b.rk == null) b.rk = RKN;
-            const squadGap = performance.now() - (world.botRkAt || 0) > (DESK ? 650 : 1400);
-            if (safe && squadGap && rd > 7.5 && b.rk > 0 && (isGL ? n >= 2 || big || rd > 16 : n >= 3 || big || (n >= 2 && rd > 14))) {
-              world.botRkAt = performance.now();
-              b.face = Math.atan2(cx - b.pos.x, cz - b.pos.z);
-              const fx0 = Math.sin(b.face), fz0 = Math.cos(b.face);
-              const mz = DESK && b.pos.y > 2.5 ? eyeOf(b).addScaledVector(new THREE.Vector3(fx0, 0, fz0), 0.6) : new THREE.Vector3(b.pos.x + fx0 * 1.2, b.pos.y + 1.7, b.pos.z + fz0 * 1.2); // elevated: launch clear of the window frame
-              const aim = new THREE.Vector3(cx, t.pos.y + 0.9, cz);
-              fireRocket(mz, aim.sub(mz).normalize(), b, isGL ? 0.8 : 1, isGL ? 40 : 48);
-              play3d('shot_rpg', b.pos, 0.26, 1.04, 52);
-              b.fireCd = isGL ? 0.55 + Math.random() * 0.25 : DESK ? 1.1 + Math.random() * 0.4 : 1.9 + Math.random() * 0.8;
-              if (n >= 4) callout(b, 'rocket');
-              if (--b.rk <= 0) { b.reloadT = world.frenzyT > 0 ? 0.8 : isGL ? 1.8 : DESK ? 0.9 : 1.6; b.rk = RKN; }
-            } else {
+            const squadGap = performance.now() - (world.botRkAt || 0) > (CITADEL ? 450 : DESK ? 650 : 1400);
+            const wantLaunch = isGL
+              ? (n >= 2 || big || rd > 16)
+              : (CITADEL && b.pos.y > 2.5 ? (n >= 2 || big || rd > 18) : (n >= 3 || big || (n >= 2 && rd > 14)));
+            let launched = false;
+            if (safe && squadGap && rd > 7.5 && b.rk > 0 && wantLaunch) {
+              let ax = cx, az = cz, ay = t.pos.y + 0.9;
+              let fx0 = Math.sin(Math.atan2(ax - b.pos.x, az - b.pos.z)), fz0 = Math.cos(Math.atan2(ax - b.pos.x, az - b.pos.z));
+              const elevRk = DESK && b.pos.y > 2.5;
+              let mz = elevRk
+                ? eyeOf(b).add(new THREE.Vector3(fx0 * 0.78, 0.14, fz0 * 0.78))
+                : new THREE.Vector3(b.pos.x + fx0 * 1.2, b.pos.y + 1.7, b.pos.z + fz0 * 1.2);
+              let aim = new THREE.Vector3(ax, ay, az);
+              // Elevated shots verify clear rocket path past window piers & sills (fallback to primary target t before sidearm)
+              let clearPath = !elevRk || hasLOS(mz, aim);
+              if (!clearPath) {
+                ax = t.pos.x; az = t.pos.z; ay = t.pos.y + t.s * (b.aimHead ? 1.35 : 0.95);
+                fx0 = Math.sin(Math.atan2(ax - b.pos.x, az - b.pos.z)); fz0 = Math.cos(Math.atan2(ax - b.pos.x, az - b.pos.z));
+                mz = eyeOf(b).add(new THREE.Vector3(fx0 * 0.78, 0.14, fz0 * 0.78));
+                aim.set(ax, ay, az);
+                clearPath = hasLOS(mz, aim);
+              }
+              if (clearPath) {
+                world.botRkAt = performance.now();
+                b.face = Math.atan2(ax - b.pos.x, az - b.pos.z);
+                fireRocket(mz, aim.sub(mz).normalize(), b, isGL ? 0.8 : 1, isGL ? 40 : 48);
+                play3d('shot_rpg', b.pos, 0.26, 1.04, 52);
+                b.fireCd = isGL ? 0.55 + Math.random() * 0.25 : DESK ? 1.05 + Math.random() * 0.35 : 1.9 + Math.random() * 0.8;
+                if (n >= 4) callout(b, 'rocket');
+                if (--b.rk <= 0) { b.reloadT = world.frenzyT > 0 ? 0.8 : isGL ? 1.8 : DESK ? 0.9 : 1.6; b.rk = RKN; }
+                launched = true;
+              }
+            }
+            if (!launched) {
               if (b.burst > 0) { b.burst -= 1; b.fireCd = 0.1; } else { b.burst = 4 + Math.floor(Math.random() * 3); b.fireCd = 0.12 + Math.random() * 0.15; }
               botShoot(b, t); // sidearm
             }
@@ -15154,7 +15852,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         let shZ = b.nearZ && b.nearD < 3.6 && !b.nearZ.dead ? b.nearZ : null;
         if (!shZ && DESK && b.sRole === 'guard' && b.leader && !b.leader.isBot && !b.leader.dead) {
           for (const zz of zombies) {
-            if (zz.dead || zz.hp <= 0 || zz.rise > 0) continue;
+            if (zz.dead || zz.hp <= 0 || zz.rise > 0 || Math.abs(zz.pos.y - b.leader.pos.y) > 2.8) continue;
             if (Math.hypot(zz.pos.x - b.leader.pos.x, zz.pos.z - b.leader.pos.z) < 3.6 && Math.hypot(zz.pos.x - b.pos.x, zz.pos.z - b.pos.z) < 4.4) { shZ = zz; break; }
           }
         }
@@ -15170,12 +15868,18 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       const goal = b.wp ? new THREE.Vector3(b.wp[0], 0, b.wp[1]) : b.goal;
       if (goal) {
         const gx = goal.x - b.pos.x, gz = goal.z - b.pos.z, d = Math.hypot(gx, gz);
-        if (d > (reviving ? 1.2 : b.wp ? 0.4 : 1.6)) {
+        const stopR = reviving ? 1.2 : b.wp ? 0.4 : (CITADEL && (b.fireSpot || b.onCitStair)) ? 0.45 : 1.6;
+        if (d > stopR) {
           dx = gx / d;
           dz = gz / d;
-          if (!b.wp && d < 4) { dx *= Math.max(0.3, d / 4); dz *= Math.max(0.3, d / 4); } // ease into the spot instead of overshooting
+          if (!b.wp && !b.onCitStair && d < 3.5) { dx *= Math.max(0.38, d / 3.5); dz *= Math.max(0.38, d / 3.5); } // ease cleanly right up to the parapet/sill
         }
-        if (!t) b.face = Math.atan2(gx, gz);
+        if (!t) {
+          if (CITADEL && b.fireSpot && d <= stopR + 0.4 && Math.max(Math.abs(b.pos.x), Math.abs(b.pos.z)) > 11.5) {
+            // Holding a window/parapet with no active target: face outward over the kill-zone instead of staring at the floor
+            b.face = Math.abs(b.pos.x) > Math.abs(b.pos.z) ? Math.atan2(Math.sign(b.pos.x), 0) : Math.atan2(0, Math.sign(b.pos.z));
+          } else b.face = Math.atan2(gx, gz);
+        }
       }
       // keep a safe distance (more from bloaters and the boss)
       if (b.nearZ && !reviving) {
@@ -15200,12 +15904,13 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           }
         }
       }
-      // never stand in the human leader's line of fire: step sideways out of the aim cone (25 m, ~22°)
+      // never stand in the human leader's line of fire: step sideways out of the aim cone (on Citadel only close range so bots hold opposite parapets!)
       if (!b.downed && !reviving && !me.dead && !me.downed && Math.abs(b.pos.y - me.pos.y) < 2.5) {
         const fx = -Math.sin(me.yaw), fz = -Math.cos(me.yaw);
         const rx = b.pos.x - me.pos.x, rz = b.pos.z - me.pos.z;
         const along = rx * fx + rz * fz, side = rx * fz - rz * fx;
-        if (along > 0.5 && along < 25 && Math.abs(side) < Math.max(1.6, along * 0.4)) {
+        const coneMax = CITADEL ? 8 : 25;
+        if (along > 0.5 && along < coneMax && Math.abs(side) < Math.max(1.6, along * 0.4)) {
           const sgn = side >= 0 ? 1 : -1;
           dx += fz * sgn * 2.2 - fx * 0.6;
           dz += -fx * sgn * 2.2 - fz * 0.6;
@@ -15213,10 +15918,10 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       }
       if (frozen || b.downed) { dx = 0; dz = 0; } // downed bots stay put so you can reach them
       if (dx || dz) {
-        const blocked = (ax, az) => nearColliders(ax - 0.7, ax + 0.7, az - 0.7, az + 0.7).some(c => !c.off && c.top > b.pos.y + 0.6 && c.bottom < b.pos.y + 2 && ax > c.minX - 0.6 && ax < c.maxX + 0.6 && az > c.minZ - 0.6 && az < c.maxZ + 0.6);
+        const blocked = (ax, az) => nearColliders(ax - 0.7, ax + 0.7, az - 0.7, az + 0.7).some(c => !c.off && !(CITADEL && c.stair) && c.top > b.pos.y + 0.6 && c.bottom < b.pos.y + 2 && ax > c.minX - 0.6 && ax < c.maxX + 0.6 && az > c.minZ - 0.6 && az < c.maxZ + 0.6);
         const ll = Math.hypot(dx, dz) || 1;
         const ux = dx / ll, uz = dz / ll;
-        const look = b.wp ? 1.2 : 2.4;
+        const look = b.wp || b.onCitStair ? 1.2 : 2.4;
         if (blocked(b.pos.x + ux * look, b.pos.z + uz * look)) {
           const side = b.avoid || (Math.random() < 0.5 ? 1 : -1);
           let found = false;
@@ -15235,8 +15940,9 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         } else b.avoid = 0;
       }
       // EDGE GUARD (2026-12-02): on a roof or bridge, never step off the edge unless the goal really is lower down
-      // (kiting, spacing and the aim-cone push used to walk bots straight off roofs, then they had to climb back)
-      if ((dx || dz) && b.onGround && b.pos.y > 1.5 && !b.downed && !(b.goal && b.goal.y < b.pos.y - 1.2)) {
+      // or the bot is actively navigating Citadel stairs (stair treads are 0.7m deep and auto-stepped smoothly!)
+      const onStairNow = CITADEL && (b.onCitStair || nearColliders(b.pos.x - 0.5, b.pos.x + 0.5, b.pos.z - 0.5, b.pos.z + 0.5).some(c => !c.off && c.stair && Math.abs(c.top - b.pos.y) < 1.1));
+      if ((dx || dz) && b.onGround && b.pos.y > 1.5 && !b.downed && !onStairNow && !(b.goal && b.goal.y < b.pos.y - 1.2)) {
         const ll0 = Math.hypot(dx, dz) || 1, ex = dx / ll0, ez = dz / ll0;
         const onTop = (x, z) => standAt(x, z, b.pos.y) || standAt(x, z, b.pos.y - 0.3);
         if (!onTop(b.pos.x + ex * 0.9, b.pos.z + ez * 0.9)) {
@@ -15283,19 +15989,20 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       // Hopping at a wall that's too tall: give up that way, try the other side and re-path.
       if (b.stuckT > 1.6 && !b.downed) { b.avoid = -(b.avoid || 1); b.goal = null; b.wp = null; b.stuckT = 0.4; b.hops = (b.hops || 0) + 1; }
       // Progress watchdog: a bot must keep closing in on whoever it should be with (the mate it's reviving, else the
-      // leader). No ground gained for 5 s (3 s if someone is down), or hopping in place → it regroups next to the
-      // leader, out of your line of sight (like L4D's teammates catching up). Host only (bots are the host's).
-      // LAPTOP (owner: "they should all come up to the roof and stay close to me"): you're on a roof and this bot is still
-      // below without an errand (gun run / medkit run / revive) → after 3 s it's up there with you
-      if (!OW && DESK && net.isHost && !frozen && !b.downed && b.leader && !b.leader.dead && !b.leader.downed && b.leader.pos.y > 1.5 && !b.gunGoal && !b.kitGoal && !b.vestGoal && b.medRole !== 'fetch' && !(b.mate && b.mate.downed) && b.pos.y < b.leader.pos.y - 1.5) {
+      // leader). On Final Citadel, compare against snapped Citadel floor height and never pull a bot off its active window/parapet post!
+      const snapCitFloor = pY => (CITADEL && map.windowPosts && map.windowPosts.length ? map.windowPosts.reduce((a, fp) => (Math.abs(fp.y - pY) < Math.abs(a - pY) ? fp.y : a), map.windowPosts[0].y) : pY);
+      const leadRoofY = b.leader ? snapCitFloor(b.leader.pos.y) : 0;
+      if (!OW && DESK && net.isHost && !frozen && !b.downed && b.leader && !b.leader.dead && !b.leader.downed && leadRoofY > 1.5 && !b.gunGoal && !b.kitGoal && !b.vestGoal && b.medRole !== 'fetch' && !(b.mate && b.mate.downed) && b.pos.y < leadRoofY - 1.5) {
         b.roofT = (b.roofT || 0) + dt;
         if (b.roofT > 3 && regroupBot(b, b.leader)) b.roofT = 0;
       } else b.roofT = 0;
       const anc = !frozen && !b.downed && net.isHost ? (b.mate && b.mate.downed ? b.mate : !OW && b.leader && !b.leader.dead ? b.leader : null) : null;
       if (anc) {
-        const dA = Math.hypot(anc.pos.x - b.pos.x, anc.pos.z - b.pos.z), dyA = Math.abs(anc.pos.y - b.pos.y);
+        const ancY = snapCitFloor(anc.pos.y);
+        const dA = Math.hypot(anc.pos.x - b.pos.x, anc.pos.z - b.pos.z), dyA = Math.abs(ancY - b.pos.y);
+        const holdingCitPost = CITADEL && b.fireSpot && dyA < 2.2 && Math.abs(b.pos.x) < 15.6 && Math.abs(b.pos.z) < 15.6;
         if (b.ancWho !== anc) { b.ancWho = anc; b.ancBest = dA; b.npT = 0; b.hops = 0; }
-        if ((dA < 9 && dyA < 2.5) || b.gunGoal || b.kitGoal || b.vestGoal || b.medRole === 'fetch') { b.ancBest = dA; b.npT = 0; b.hops = 0; }
+        if ((dA < 9 && dyA < 2.5) || holdingCitPost || b.gunGoal || b.kitGoal || b.vestGoal || b.medRole === 'fetch') { b.ancBest = dA; b.npT = 0; if (!holdingCitPost) b.hops = 0; }
         else if (dA < b.ancBest - 1.2) { b.ancBest = dA; b.npT = Math.max(0, b.npT - 1); }
         else b.npT = (b.npT || 0) + dt;
         const lim = anc.downed || (anc.isMe && me.hp < 40) ? 3 : 5;
@@ -15306,26 +16013,42 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         }
       }
     };
-    // put a lost/stuck bot back beside the leader: a real standing spot (roof-aware), with line of sight to the leader,
+    // put a lost/stuck bot back beside the leader: a real standing spot (roof & Citadel-floor aware), with line of sight to the leader,
     // preferably behind your camera so you don't see it pop in
     const regroupBot = (b, L) => {
       if (!L) return false;
+      const yBase = CITADEL && map.windowPosts && map.windowPosts.length && Math.abs(L.pos.x) < 15.8 && Math.abs(L.pos.z) < 15.8
+        ? map.windowPosts.reduce((a, fp) => (Math.abs(fp.y - L.pos.y) < Math.abs(a - L.pos.y) ? fp.y : a), map.windowPosts[0].y)
+        : L.pos.y;
       const fx = -Math.sin(me.yaw), fz = -Math.cos(me.yaw);
       let best = null, bestSc = -1e9;
       const base = Math.atan2(-fx, -fz); // behind the human's view
       for (let k = 0; k < 16; k++) {
         const a = base + (k % 2 ? 1 : -1) * Math.floor((k + 1) / 2) * 0.42;
         for (const rr of [3.2, 4.6, 2.2]) {
-          const x = L.pos.x + Math.sin(a) * rr, z = L.pos.z + Math.cos(a) * rr, y = L.pos.y;
+          const x = L.pos.x + Math.sin(a) * rr, z = L.pos.z + Math.cos(a) * rr, y = yBase;
           if (y > 1.5) { if (!standAt(x, z, y)) continue; }
           else if (nearColliders(x - 0.9, x + 0.9, z - 0.9, z + 0.9).some(c => !c.off && c.top > y + 0.3 && c.bottom < y + 2 && x > c.minX - 0.75 && x < c.maxX + 0.75 && z > c.minZ - 0.75 && z < c.maxZ + 0.75)) continue;
           if (!hasLOS(new THREE.Vector3(x, y + 1.5, z), eyeOf(L))) continue;
           const vx = x - me.pos.x, vz = z - me.pos.z, vl = Math.hypot(vx, vz) || 1;
           const inView = (vx * fx + vz * fz) / vl; // 1 = dead centre of your screen
-          const sc = -inView * 2 - Math.abs(rr - 3.2) * 0.3 - zombies.reduce((n, zq) => n + (Math.hypot(zq.pos.x - x, zq.pos.z - z) < 4 ? 1 : 0), 0);
+          const sc = -inView * 2 - Math.abs(rr - 3.2) * 0.3 - zombies.reduce((n, zq) => n + (Math.hypot(zq.pos.x - x, zq.pos.z - z) < 4 && Math.abs(zq.pos.y - y) < 3 ? 1 : 0), 0);
           if (sc > bestSc) { bestSc = sc; best = [x, y, z]; }
         }
         if (best && bestSc > 0.6) break;
+      }
+      if (!best && CITADEL && map.windowPosts && map.windowPosts.length) {
+        // Fallback on Citadel (e.g. leader standing on helipad or parapet rim): pick nearest free window/parapet post on yBase!
+        const flp = map.windowPosts.find(fp => fp.y === yBase);
+        if (flp) {
+          const taken = fighters.filter(f => f !== b && !f.dead && Math.abs(f.pos.y - yBase) < 1.8);
+          const free = flp.pts.filter(([px, pz]) => standAt(px, pz, yBase) && !taken.some(q => Math.hypot(q.pos.x - px, q.pos.z - pz) < 2.2));
+          const list = free.length ? free : flp.pts.filter(([px, pz]) => standAt(px, pz, yBase));
+          if (list.length) {
+            const pt = list.reduce((a, q) => (Math.hypot(q[0] - L.pos.x, q[1] - L.pos.z) < Math.hypot(a[0] - L.pos.x, a[1] - L.pos.z) ? q : a));
+            best = [pt[0], yBase, pt[1]];
+          }
+        }
       }
       if (!best) return false;
       b.pos.set(best[0], best[1] + 0.05, best[2]);
@@ -17487,6 +18210,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         const gait = Math.min(1, sp / 2);
         const ss = Math.sin(zz.walk);
         const dCamSq = (zz.pos.x - camera.position.x) ** 2 + (zz.pos.z - camera.position.z) ** 2;
+        if (DESK && ud.ink) ud.ink.visible = dCamSq < (fxSlow ? 530 : 900);
         if (dCamSq < 700 && (zz.stepS || 0) * ss < 0 && gait > 0.3 && dt > 0) zStep(zz);
         zz.stepS = ss;
         if (dt > 0 && !zz.def.boss && dCamSq < 42 && Math.random() < dt * 0.25) play3d('zbreath', zz.pos, 0.42, 0.8 + Math.random() * 0.4, 9);
@@ -18328,7 +19052,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     if (fillBots) spawnBots(zombie ? 3 : 7);
 
     // ---------- post ----------
-    const post = cinematic ? createPost(renderer, scene, camera) : null;
+    const post = usePost ? createPost(renderer, scene, camera) : null;
     if (post) {
       post.comp.uniforms.exposure.value = 1.05;
       post.comp.uniforms.bloomStrength.value = FLIP_ART ? 0 : 0.25;
@@ -18398,7 +19122,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     // ---------- main loop ----------
     let raf, prev = performance.now(), lastNet = 0, lastHud = 0, bob = 0;
     // adaptive resolution: if the device can't hold ~45 fps, render fewer pixels; raise them back when it can
-    const perf = { acc: 0, n: 0, t: 0, warm: 3, max: renderer.getPixelRatio(), pr: renderer.getPixelRatio(), min: IS_TOUCH ? 0.6 : 0.8 };
+    const perf = { acc: 0, n: 0, t: 0, warm: 3, max: renderer.getPixelRatio(), pr: renderer.getPixelRatio(), min: IS_TOUCH ? 0.6 : 0.75 };
     let musicBusy = false;
     let hudPausedPushed = false;
     const setPR = v => {
@@ -18422,14 +19146,21 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         const put = o => { o.position.copy(at); scene.add(o); tmp.push(o); return o; };
         const zm = [];
         if (zombie) ZKIND_IDS.forEach(k => { const m = takeZMesh(k); m.position.copy(at); zm.push([k, m]); });
+        if (zm.length) zXray(zm[0][1], true, false);
         if (zombie) put(buildTurret());
         const op = null;
         Object.keys(SHOOT_WEAPONS).forEach(k => put(makeGunModel(k, false)));
         const bm = takeBoom();
         bm.ring.position.copy(at);
         bm.glow.position.copy(at);
+        tracerInst.count = 1;
+        partInst.count = 1;
+        for (const bt of fxBatches) bt.geo.instanceCount = 1;
         renderer.compile(scene, camera);
         renderer.compile(vmScene, vmCam);
+        tracerInst.count = 0;
+        partInst.count = 0;
+        for (const bt of fxBatches) bt.geo.instanceCount = 0;
         zm.forEach(([k, m]) => poolZMesh(k, m));
         tmp.forEach(o => { scene.remove(o); disposeObj(o); });
         bm.ring.visible = false;
@@ -18944,9 +19675,10 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
             if (p.t <= 0) p.grp.visible = true;
             return;
           }
-          // far pickups are not drawn (the minimap and markers still show them): saves ~3 draw calls each
+          // far pickups (and pickups on other Citadel floors hidden behind concrete slabs) are not drawn: saves ~3-4 draw calls each
           const pd2 = Math.hypot(me.pos.x - p.x, me.pos.z - p.z);
-          const near = pd2 < (zombie ? 55 : 85);
+          const sameFloor = !CITADEL || OW || Math.abs(me.pos.y - p.y) < 3.6;
+          const near = sameFloor && pd2 < (zombie ? (fxSlow && DESK ? 40 : 55) : 85);
           if (near !== p.near) { p.near = near; p.grp.children.forEach(ch => { ch.visible = near; }); }
           if (!near) return;
           p.icon.position.y = 1.4 + Math.sin(now * 0.004 + p.ph) * 0.18;
@@ -19083,13 +19815,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       });
 
       // ----- fx -----
-      tracers.forEach(t => {
-        if (t.life > 0) {
-          t.life -= dt;
-          t.mat.opacity = Math.max(0, t.life / 0.07) * 0.85;
-          if (t.life <= 0) t.m.visible = false;
-        }
-      });
+      tickTracers(dt);
       for (let i = rockets.length - 1; i >= 0; i--) {
         const rk = rockets[i];
         const step = rk.speed * dt;
@@ -19155,28 +19881,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           booms.splice(i, 1);
         }
       }
-      for (let i = fxs.length - 1; i >= 0; i--) {
-        const f = fxs[i];
-        f.life -= dt;
-        const k = 1 - f.life / f.max;
-        f.vy -= f.g * dt;
-        const dr = Math.exp(-f.drag * dt);
-        f.vx *= dr;
-        f.vy *= dr;
-        f.vz *= dr;
-        f.sp.position.x += f.vx * dt;
-        f.sp.position.y += f.vy * dt;
-        f.sp.position.z += f.vz * dt;
-        f.sp.scale.setScalar(f.size + f.grow * Math.sqrt(k));
-        f.mat.opacity = f.op * Math.pow(1 - Math.min(1, k), 1.3);
-        f.mat.rotation += f.spin * dt;
-        if (f.life <= 0) {
-          f.sp.visible = false;
-          fxFree.push(f.it);
-          fxs[i] = fxs[fxs.length - 1];
-          fxs.pop();
-        }
-      }
+      tickFxs(dt);
       dmgPool.forEach(d => {
         if (d.life <= 0) return;
         d.life -= dt;
@@ -19233,21 +19938,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         v.disc.material.opacity = active ? 0.08 + (obj.prog / 100) * 0.22 : 0.05;
         v.label.visible = !done;
       });
-      for (let i = parts.length - 1; i >= 0; i--) {
-        const p = parts[i];
-        p.vy -= 18 * dt;
-        p.m.position.x += p.vx * dt;
-        p.m.position.y += p.vy * dt;
-        p.m.position.z += p.vz * dt;
-        p.life -= dt;
-        p.mat.opacity = Math.max(0, p.life * 2);
-        if (p.life <= 0 || p.m.position.y < 0) {
-          p.m.visible = false;
-          partFree.push(p.it);
-          parts[i] = parts[parts.length - 1];
-          parts.pop();
-        }
-      }
+      tickParts(dt);
       map.clouds.forEach((cl, i) => { cl.position.x += dt * (0.6 + (i % 3) * 0.3); if (cl.position.x > 170) cl.position.x = -170; });
       shells.forEach(sh => {
         if (sh.life <= 0) return;
@@ -19400,7 +20091,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         vmCam.updateProjectionMatrix();
       }
       const renderVm = () => { if (vm.visible) renderer.render(vmScene, vmCam); };
-      if (FLIP_ART && (inkTick++ % 15) === 0) inkPass();
+      if (FLIP_ART && (inkTick++ % 60) === 0) inkPass();
       if (post) post.render(now * 0.001, renderVm);
       else {
         renderer.render(scene, camera);
@@ -19412,7 +20103,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           renderer.autoClear = prevAuto;
         }
       }
-      if (clipRef.current && !paused) clipRef.current.frame(perf.slow);
+      if (clipRef.current && !paused) clipRef.current.frame(perf.slow, rawDt > 0.024);
 
       // ----- network -----
       if (now - lastNet > 66) {
@@ -19768,6 +20459,8 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       });
       medGlowMat.dispose();
       medGlowTex.dispose();
+      fxBasePlane.dispose();
+      gibGeo.dispose();
       disposeObj(vmScene);
       disposeObj(scene);
       if (gunEnvRT) { gunEnvRT.dispose(); gunEnvRT = null; }
