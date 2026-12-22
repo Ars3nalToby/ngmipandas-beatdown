@@ -342,12 +342,18 @@ const sfx = (() => {
   let sfxVol = readNum('ngmi_sfx_vol', 0.82);
   let musicOff = readBool('ngmi_music_off');
   let wantTheme = null;
+  // 2026-12-23 owner: "no frozen music". Music is written LOOK seconds ahead (it was 0.15 s), so a busy main thread no longer
+  // leaves a hole; `queued` remembers notes that haven't sounded yet so a manual track change can still cancel them at once.
+  const LOOK = 0.75;
+  let collect = false, stepAt = 0, queued = [];
+  const mkSrc = n => { if (collect) queued.push([n, stepAt]); return n; };
+  let wantRush = null, rushBars = 0, calmBar = 0, combatOn = false, calmFor = 0, clockT = -1, clockAt = 0;
   const applyGains = (ramp = 0.08) => {
     if (!ctx) return;
     const t = ctx.currentTime;
     if (master) master.gain.setTargetAtTime(muted ? 0 : 0.94, t, ramp);
     if (sfxOutG) sfxOutG.gain.setTargetAtTime(muted ? 0 : sfxVol, t, ramp);
-    if (musicOutG) musicOutG.gain.setTargetAtTime((muted || musicOff) ? 0 : musicVol * (load ? 0.68 : 0.78), t, ramp);
+    if (musicOutG) musicOutG.gain.setTargetAtTime((muted || musicOff) ? 0 : musicVol * 0.78, t, ramp);
   };
 
   const ensure = () => {
@@ -399,7 +405,7 @@ const sfx = (() => {
       // Independent Music bus with studio warmth, stereo width & clarity:
       // dry punchy drums (musicBus) + bass/pads (harmBus) + warm saturated bass/guitar (driveBus -> harmBus) + stereo leads/arps (leadBus).
       const musicOut = ctx.createGain();
-      musicOut.gain.value = (muted || musicOff) ? 0 : musicVol * (load ? 0.68 : 0.78);
+      musicOut.gain.value = (muted || musicOff) ? 0 : musicVol * 0.78;
       musicOutG = musicOut;
       musicOut.connect(masterIn);
       const musicComp = ctx.createDynamicsCompressor();
@@ -570,7 +576,7 @@ const sfx = (() => {
 
   const tone = (type, f0, f1, dur, vol, bus, at, filterHz) => {
     const t = at || ctx.currentTime;
-    const o = ctx.createOscillator();
+    const o = mkSrc(ctx.createOscillator());
     o.type = type;
     o.frequency.setValueAtTime(Math.max(20, f0), t);
     if (f1) o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
@@ -593,7 +599,7 @@ const sfx = (() => {
 
   const hiss = (dur, vol, type, f0, f1, bus, at) => {
     const t = at || ctx.currentTime;
-    const n = ctx.createBufferSource();
+    const n = mkSrc(ctx.createBufferSource());
     n.buffer = noiseBuf;
     n.loop = true;
     const f = ctx.createBiquadFilter();
@@ -1031,7 +1037,21 @@ const sfx = (() => {
       kick: [0, 4, 6, 8, 12, 14], snare: [4, 12], ghost: [15], bassPat: [0, 2, 4, 6, 8, 10, 12, 14], arp: [0, 1, 2, 1, 0, 2, 1, 2], hard: true,
       melA: [12, null, 15, 12, 10, null, 7, 10, 8, null, 12, 15, 12, null, 8, 7, 10, null, 14, 15, 14, null, 10, 7, 7, null, 10, 12, 7, null, 3, null],
       melB: [12, 15, 17, null, 15, 12, 8, null, 14, 17, 19, null, 17, 14, 10, null, 19, null, 17, 15, 12, null, 15, 17, 15, null, 14, 12, 10, null, 7, null],
-      melC: [12, null, 7, null, 8, null, 12, null, 10, null, 7, null, 10, null, 14, null, 15, null, 12, null, 14, null, 10, null, 12, null, 15, null, 19, null, 15, null] }
+      melC: [12, null, 7, null, 8, null, 12, null, 10, null, 7, null, 10, null, 14, null, 15, null, 12, null, 14, null, 10, null, 12, null, 15, null, 19, null, 15, null] },
+    { name: 'RUG LORD RISING', style: 'epic', bpm: 118, tonic: 73.42,
+      roots: [73.42, 58.27, 49.0, 55.0], chords: [[0, 3, 7], [0, 4, 7], [0, 3, 7], [0, 4, 7]],
+      cRoots: [73.42, 58.27, 49.0, 55.0], cChords: [[0, 3, 7, 10], [0, 4, 7], [0, 3, 7], [0, 4, 7]],
+      kick: [0, 3, 8, 11], snare: [4, 12], ghost: [7, 15], bassPat: [0, 3, 6, 8, 11, 14], arp: [0, 1, 2, 1, 2, 1, 0, 2], hard: true,
+      melA: [0, null, 7, null, 8, 7, 5, 3, 8, null, 3, null, 8, 10, 8, 7, 5, null, 8, null, 12, 10, 8, 5, 7, null, 11, null, 14, 11, 7, null],
+      melB: [12, null, 15, 14, 12, null, 19, null, 20, null, 19, 15, 12, null, 15, null, 17, null, 20, 19, 17, null, 12, null, 19, null, 17, 14, 11, null, 7, null],
+      melC: [12, null, null, 7, 8, null, 7, null, 8, null, null, 3, 8, null, 10, null, 12, null, null, 8, 5, null, 8, null, 11, null, null, 14, 11, null, 7, null] },
+    { name: 'SUNRISE OVER MAIWAR', style: 'synthwave', bpm: 134, tonic: 82.41,
+      roots: [82.41, 65.41, 49.0, 73.42], chords: [[0, 3, 7], [0, 4, 7], [0, 4, 7], [0, 4, 7]],
+      cRoots: [65.41, 73.42, 82.41, 49.0], cChords: [[0, 4, 7], [0, 4, 7], [0, 3, 7], [0, 4, 7]],
+      kick: [0, 4, 8, 12, 14], snare: [4, 12], ghost: [7], bassPat: [0, 2, 4, 6, 8, 10, 12, 14], arp: [0, 2, 1, 2, 0, 2, 1, 0], hard: true,
+      melA: [7, null, 12, null, 15, 14, 12, 7, 8, null, 12, null, 15, 12, 8, null, 10, null, 15, null, 19, 15, 10, null, 14, null, 17, null, 14, 10, 5, null],
+      melB: [15, null, 12, 15, 20, null, 19, null, 17, null, 14, 17, 22, null, 19, 17, 19, null, 15, 12, 19, null, 15, null, 15, null, 19, 15, 10, null, 7, null],
+      melC: [12, null, null, 15, 12, null, 7, null, 12, null, null, 15, 12, null, 8, null, 15, null, null, 19, 15, null, 10, null, 14, null, null, 17, 14, null, 10, null] }
   ];
   let rushIdx = 0;
   const BARS_PER_SONG = 32;
@@ -1046,7 +1066,7 @@ const sfx = (() => {
 
   const pad = (type, f, dur, vol, at, filterHz, detune = 0, bus = null) => {
     if (load > 0.5 && detune !== 0) return;
-    const o = ctx.createOscillator();
+    const o = mkSrc(ctx.createOscillator());
     setOscWave(o, type);
     o.frequency.setValueAtTime(f, at);
     o.detune.value = detune;
@@ -1119,7 +1139,7 @@ const sfx = (() => {
     g.connect(bus);
     const dets = (load > 0.5 || det === 0) ? [0] : [-det, det];
     for (let i = 0; i < dets.length; i++) {
-      const os = ctx.createOscillator();
+      const os = mkSrc(ctx.createOscillator());
       setOscWave(os, type);
       os.frequency.setValueAtTime(f, at);
       if (o.slideFrom) {
@@ -1147,7 +1167,7 @@ const sfx = (() => {
     }
   };
   const riser = (t, dur, vol) => {
-    const n = ctx.createBufferSource();
+    const n = mkSrc(ctx.createBufferSource());
     n.buffer = noiseBuf;
     n.loop = true;
     const f = ctx.createBiquadFilter();
@@ -1295,7 +1315,11 @@ const sfx = (() => {
     const ch = (tr.chords && tr.chords[bar]) || [0, 3, 7];
     const isChorus = songBar >= 16 && songBar < 24;
     const section = songBar < 2 ? 0 : isChorus ? 2 : 1;
-    const combat = intensity >= 0.5 ? 1 : tr.drive && section > 0 ? 0.72 : 0;
+    // the fight groove comes in on a bar line and stays at least 4 bars, instead of flickering with the nearest zombie
+    if (s16 === 0) {
+      if (intensity >= 0.5) { combatOn = true; calmFor = 0; } else if (combatOn && ++calmFor >= 4) combatOn = false;
+    }
+    const combat = combatOn ? 1 : tr.drive && section > 0 ? 0.72 : 0;
 
     if (s16 === 0 && (songBar === 16 || songBar === 24) && combat) crash(t, 0.65);
 
@@ -1420,23 +1444,42 @@ const sfx = (() => {
     if (s16 === 0 && section > 0 && songBar % 8 === 0) crash(t, 0.78);
   };
 
+  // bar bookkeeping. Calm <-> horde music now changes ON a bar line, holds for at least 16 bars, and the calm song carries on
+  // where it left off (it used to jump back to its first bars at every horde).
+  const newBar = (st, t) => {
+    if (wantRush !== null && wantRush !== rush && (!rush || rushBars >= 16)) {
+      if (rush) { rush = false; songBar = calmBar; }
+      else {
+        calmBar = Math.floor(songBar / 4) * 4 % BARS_PER_SONG;
+        rush = true;
+        rushBars = 0;
+        songBar = 4;
+        if (theme === 'zombie') rushIdx = (rushIdx + 1) % ZRUSH_LIST.length;
+      }
+      newMelody(cur());
+      if (t) crash(t, rush ? 0.9 : 0.5);
+      if (onTrackChange) onTrackChange(cur().name);
+      return;
+    }
+    if (st <= 0) return;
+    songBar++;
+    if (rush) rushBars++;
+    if (!rush && songBar >= BARS_PER_SONG) {
+      songBar = 0;
+      trackIdx = (trackIdx + 1) % list().length;
+      newMelody(cur());
+      if (onTrackChange) onTrackChange(cur().name);
+    } else if (rush && theme === 'zombie' && songBar >= BARS_PER_SONG) {
+      songBar = 0;
+      rushIdx = (rushIdx + 1) % ZRUSH_LIST.length;
+      if (onTrackChange) onTrackChange(cur().name);
+    } else if (songBar % 8 === 0 && !cur().hook && !cur().melA && !cur().motif) {
+      newMelody(cur());
+    }
+  };
   const scheduleStep = (st, t) => {
     const s16 = st % 16;
-    if (s16 === 0 && st > 0) {
-      songBar++;
-      if (!rush && songBar >= BARS_PER_SONG) {
-        songBar = 0;
-        trackIdx = (trackIdx + 1) % list().length;
-        newMelody(cur());
-        if (onTrackChange) onTrackChange(cur().name);
-      } else if (rush && theme === 'zombie' && songBar >= BARS_PER_SONG) {
-        songBar = 0;
-        rushIdx = (rushIdx + 1) % ZRUSH_LIST.length;
-        if (onTrackChange) onTrackChange(cur().name);
-      } else if (songBar % 8 === 0 && !cur().hook && !cur().melA && !cur().motif) {
-        newMelody(cur());
-      }
-    }
+    if (s16 === 0) newBar(st, t);
     const tr = cur();
     const STEP = 60 / tr.bpm / 4;
     if (s16 === 0 && delayL && delayR) {
@@ -1460,16 +1503,52 @@ const sfx = (() => {
       return;
     }
     // after the audio was suspended/interrupted, skip ahead instead of firing a burst of old notes
-    if (nextStepTime < ctx.currentTime - 0.3 || nextStepTime > ctx.currentTime + 1.2) nextStepTime = ctx.currentTime + 0.05;
-    while (nextStepTime < ctx.currentTime + 0.15) {
-      scheduleStep(step, nextStepTime);
+    // (silent steps keep the beat, so the song comes back in time)
+    if (nextStepTime < ctx.currentTime - 8) nextStepTime = ctx.currentTime + 0.05;
+    while (nextStepTime < ctx.currentTime + 0.01) {
+      if (step % 16 === 0) newBar(step, 0);
       nextStepTime += 60 / cur().bpm / 4;
       step++;
     }
+    // sound device hiccup (headphones unplugged, Bluetooth switch): "running" but the audio clock stands still -> restart it
+    const wall = performance.now();
+    if (ctx.currentTime !== clockT) { clockT = ctx.currentTime; clockAt = wall; }
+    else if (wall - clockAt > 1500) {
+      clockAt = wall;
+      try { ctx.suspend().then(() => ctx.resume()).catch(() => {}); } catch (e) {}
+    }
+    fill(LOOK);
+  };
+  // write the song up to `ahead` seconds from now
+  const fill = ahead => {
+    if (!ctx || muted || musicOff || musicVol <= 0.01) return;
+    const now = ctx.currentTime;
+    if (queued.length > 400) queued = queued.filter(q => q[1] > now);
+    collect = true;
+    try {
+      while (nextStepTime < now + ahead) {
+        stepAt = nextStepTime;
+        scheduleStep(step, nextStepTime);
+        nextStepTime += 60 / cur().bpm / 4;
+        step++;
+      }
+    } finally { collect = false; }
+  };
+  // forget everything that hasn't sounded yet (manual track change, other screen)
+  const dropQueued = () => {
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    queued.forEach(([n, at]) => { if (at > now + 0.02) { try { n.stop(now); n.disconnect(); } catch (e) {} } });
+    queued = [];
+    lastDuckT = -1;
+    if (harmBus) { harmBus.gain.cancelScheduledValues(now); harmBus.gain.setTargetAtTime(1, now, 0.02); }
+    nextStepTime = now + 0.05;
   };
 
   return {
     unlock() { ensure(); },
+    // a loading screen is about to block the page: write enough music to play through it
+    preroll(sec = 6) { if (ctx && ctx.state === 'running' && musicTimer) fill(sec); },
     suspend() {
       if (ctx && ctx.state === 'running') {
         try { const pr = ctx.suspend(); if (pr && pr.catch) pr.catch(() => {}); } catch (e) {}
@@ -1576,11 +1655,12 @@ const sfx = (() => {
       } else {
         trackIdx = (trackIdx + (dir >= 0 ? 1 : -1) + arr.length) % arr.length;
       }
+      dropQueued();
       step = 0;
+      rushBars = 0;
       songBar = cur().hard ? 4 : 2;
       newMelody(cur());
       smoothSwap();
-      if (ctx) nextStepTime = ctx.currentTime + 0.06;
       if (musicOff) { musicOff = false; try { localStorage.setItem('ngmi_music_off', '0'); } catch (e) {} applyGains(0.06); }
       if (!musicTimer && wantTheme) musicTimer = setInterval(tick, 25);
       if (onTrackChange) onTrackChange(cur().name);
@@ -1610,17 +1690,7 @@ const sfx = (() => {
       if (revInG) revInG.gain.setTargetAtTime(l ? 0.14 : 0.25, t, 0.4);
       if (dsendG) dsendG.gain.setTargetAtTime(l ? 0.08 : 0.21, t, 0.4);
     },
-    setRush(on) {
-      if (rush === on) return;
-      rush = on;
-      if (on && theme === 'zombie') rushIdx = (rushIdx + 1) % ZRUSH_LIST.length;
-      step = 0;
-      songBar = on ? 4 : 2;
-      newMelody(cur());
-      smoothSwap();
-      if (ctx) nextStepTime = ctx.currentTime + 0.06;
-      if (onTrackChange) onTrackChange(cur().name);
-    },
+    setRush(on) { wantRush = !!on; }, // takes effect on the next bar line, see newBar
     onTrack(fn) { onTrackChange = fn; },
     trackName() { return cur().name; },
     startMusic(th = 'main') {
@@ -1631,8 +1701,12 @@ const sfx = (() => {
         if (onTrackChange) onTrackChange(cur().name);
         return;
       }
+      dropQueued();
       theme = th;
       rush = false;
+      wantRush = null;
+      calmBar = 0;
+      combatOn = false;
       songBar = 0;
       step = 0;
       intensity = 0;
@@ -1641,10 +1715,12 @@ const sfx = (() => {
       newMelody(list()[trackIdx]);
       nextStepTime = ctx.currentTime + 0.08;
       if (!musicTimer) musicTimer = setInterval(tick, 25);
+      if (ctx.state === 'running') fill(5); // the first frames of a match compile everything: play through that
       if (onTrackChange) onTrackChange(cur().name);
     },
     stopMusic() {
       wantTheme = null;
+      dropQueued();
       if (musicTimer) clearInterval(musicTimer);
       musicTimer = null;
     }
@@ -11891,7 +11967,8 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       f.hp = 0;
       f.deaths += 1;
       f.streak = 0;
-      f.respawnT = zombie ? (zmode === 'extract' ? 15 : 9999) : 3.5; // zombie mode: you come back when the next wave starts (15 s in LAST CHOPPER OUT: there are no waves)
+      f.respawnT = zombie ? (zmode === 'extract' ? 15 : CITADEL && !OW && f.isBot ? 25 : 9999) : 3.5; // Citadel waves are 1,800 zombies long: a fallen squad bot is flown back in after 25 s
+      // zombie mode: you come back when the next wave starts (15 s in LAST CHOPPER OUT: there are no waves)
       const ev = { vid: f.id, vn: f.name, kid: killerId, kn: killerName, hs: hs ? 1 : 0 };
       handleDeath(ev);
       send({ t: 'x', id: myId, ...ev });
@@ -11913,7 +11990,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         if (f.isMe) hurtFx(dmg * 0.5);
         return;
       }
-      if (zombie && f.isBot) dmg *= OW ? 0.42 : DESK ? 0.88 : 0.7; // OVERWATCH: the 3 defenders hold a whole fortress alone, so they're far tougher // squad bots still soak a little extra, while strong desktop hordes can pressure them
+      if (zombie && f.isBot) dmg *= (OW ? 0.42 : DESK ? 0.88 : 0.7) * (CITADEL && f.cnSt ? 0.5 : 1); // half damage while fighting their way up the Citadel stairs. // OVERWATCH: the 3 defenders hold a whole fortress alone, so they're far tougher // squad bots still soak a little extra, while strong desktop hordes can pressure them
       // 🛡️ ARMOR (Counter-Strike style Kevlar): the vest soaks 60 % of every hit until it's used up,
       // so a survivor is worn down in two layers (armor, then HP) instead of being shredded in seconds
       let soaked = 0;
@@ -13782,7 +13859,18 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         if (clear(fl, p.x, p.z, t.pos.x, t.pos.z)) return null;
         return follow(fl, chaseField(t, fl), p);
       };
-      return { wp, stairs, at, block, idx, floorOf, inside, stairOf, H };
+      // squad bots (2026-12-23): same routes, towards their goal point. Point, null (walk straight) or undefined (not inside)
+      const route = (b, g) => {
+        const k = b.cnGoal || (b.cnGoal = { pos: { x: 0, y: 0, z: 0 } }), c = chase.get(k);
+        if (c && Math.hypot(k.pos.x - g.x, k.pos.z - g.z) > 0.8) c.at = -1e9;
+        k.pos.x = g.x; k.pos.y = g.y; k.pos.z = g.z;
+        const me0 = b.cnMe || (b.cnMe = { pos: b.pos, flank: 0 });
+        me0.pos = b.pos;
+        const w = wp(me0, k);
+        b.cnSt = me0.citSt;
+        return w;
+      };
+      return { wp, route, stairs, at, block, idx, floorOf, inside, stairOf, H };
     })() : null;
     // where to walk next: a point a few cells downhill, or null = walk straight at the target
     const flowWp = (zz, t) => {
@@ -14174,7 +14262,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     // for YOU to see and shoot: built-in nests and squad hits on it are scaled down (NEST_IN / SQUAD_IN). Off in OVERWATCH and
     // while every human is on floor 0-1 (zombies reach those floors anyway).
     const SQUAD_IN = 0.35;
-    const citLoose = z => !!CN && !OW && CN.inside(z.pos) && fighters.some(f => !f.isBot && !f.dead && f.pos.y > 8.5) && !fighters.some(f => !f.isBot && !f.dead && Math.abs(f.pos.y - z.pos.y) < 2.5 && Math.hypot(f.pos.x - z.pos.x, f.pos.z - z.pos.z) < (f.downed || f.hp < 40 ? 14 : 6));
+    const citLoose = z => !!CN && !OW && CN.inside(z.pos) && fighters.some(f => !f.isBot && !f.dead && f.pos.y > 8.5) && !fighters.some(f => !f.dead && Math.abs(f.pos.y - z.pos.y) < 2.5 && Math.hypot(f.pos.x - z.pos.x, f.pos.z - z.pos.z) < (f.isBot ? 5 : f.downed || f.hp < 40 ? 14 : 6)); // (5 m round a squad bot too: they must be able to defend themselves)
     const deskPlayerMul = zz => {
       const base = armoryMul();
       if (!DESK) return base;
@@ -15578,6 +15666,11 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           b.protT = 2.5;
           b.target = null;
           b.mesh.rotation.x = 0;
+          if (CITADEL && !OW && zd.phase === 'wave') {
+            b.leader = fighters.find(f => !f.isBot && !f.dead) || null;
+            if (b.leader) regroupBot(b, b.leader);
+            pushFeed(`🚁 ${b.name} is back in the fight`, '#86efac');
+          }
           if (b.golden) {
             b.golden = false;
             b.gunKey = null;
@@ -15751,7 +15844,13 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           const tg = zz.target;
           if (tg && tg !== b && Math.hypot(zz.pos.x - tg.pos.x, zz.pos.z - tg.pos.z) < 5 && (!DESK || Math.abs(zz.pos.y - tg.pos.y) < 3)) sc += 8; // protect whoever it's chasing
           // team play: finish what a teammate started, cover a revive, screen the medic
-          sc += Math.min(8, (focus.get(zz) || 0) * 4);
+          const onIt = focus.get(zz) || 0;
+          if (!DESK || !plainZ(zz)) sc += Math.min(8, onIt * 4);
+          else {
+            // 2026-12-23: three guns on one ordinary zombie is wasted fire: spread out, but finish the nearly dead ones
+            if (d > 7) sc -= onIt * 7;
+            sc += (1 - Math.min(1, zz.hp / (zz.maxHp || zz.hp || 1))) * 5;
+          }
           if (b.cover && Math.hypot(zz.pos.x - b.cover.pos.x, zz.pos.z - b.cover.pos.z) < 9) sc += 16;
           if (zz.kind === 'runner' && d < 18) sc += 10; // the fast ones are the ones that kill you
           if (tg && tg !== b && tg.hp < 45 && Math.hypot(zz.pos.x - tg.pos.x, zz.pos.z - tg.pos.z) < 9 && (!DESK || Math.abs(zz.pos.y - tg.pos.y) < 3)) sc += 12; // someone weak is being hunted
@@ -15759,7 +15858,11 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           if (HL) {
             // keep the human safe: the closer it is to you (and the lower your HP), the higher it goes on our list
             const dh = DESK ? Math.hypot(zz.pos.x - HL.pos.x, (zz.pos.y - HL.pos.y) * 1.5, zz.pos.z - HL.pos.z) : Math.hypot(zz.pos.x - HL.pos.x, zz.pos.z - HL.pos.z);
-            if (dh < 10) sc += (10 - dh) * 2.2 * (HL.hp < 50 || HL.downed ? 1.6 : 1);
+            if (dh < 10) sc += (10 - dh) * 2.2 * (HL.hp < 50 || HL.downed || (DESK && HL.isMe && me.reloadT > 0) ? 1.6 : 1); // cover your reloads too
+            if (DESK && zz.target === HL) {
+              const eta = dh / Math.max(2, (zz.spd || 5) * (zd.spdMul || 1)); // seconds until it reaches you
+              if (eta < 3) sc += (3 - eta) * 6;
+            }
             if (isGuard && dh < 12) sc += (12 - dh) * 2.2; // bodyguard prioritises threats closing on you!
           }
           if (zz.def.leap) sc += 12; // shoot jumpers before they land on us
@@ -15927,11 +16030,14 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         // OVERWATCH: each bot owns a floor of the Citadel (1, 2, roof) instead of following you
         if (OW && b.owFloor == null) { const wp = map.windowPosts; b.owFloor = wp[Math.min(wp.length - 1, 1 + (Math.max(0, fighters.filter(f => f.isBot).indexOf(b)) % 3))].y; } // floors 1, 2, roof (the map's own y values: 4.6 × 3 ≠ 13.8 in floating point)
         const lFloorY = OW ? b.owFloor : CITADEL && L0 && map.windowPosts && map.windowPosts.length ? map.windowPosts.reduce((a, fp) => (Math.abs(fp.y - L0.pos.y) < Math.abs(a - L0.pos.y) ? fp.y : a), map.windowPosts[0].y) : (L0 ? L0.pos.y : 0);
-        const citStair = CITADEL && (OW || L0) ? citadelStairWp(b.pos, lFloorY) : null;
+        // 2026-12-23: with CN the bot really walks the stairs (height-aware route) instead of getting lost and being teleported
+        const citStair = CN && CN.inside(b.pos)
+          ? ((OW || L0) && Math.abs(lFloorY - b.pos.y) > 1.7 ? (OW || !CN.inside(L0.pos) ? (map.windowPosts.find(fp => fp.y === lFloorY) || map.windowPosts[0]).pts[0] : [L0.pos.x, L0.pos.z]) : null)
+          : CITADEL && (OW || L0) ? citadelStairWp(b.pos, lFloorY) : null;
         if (DESK && CITADEL && (OW || L0) && Math.abs(lFloorY - b.pos.y) > 2.2 && !b.mate && !b.downed) {
           const nowC = performance.now();
           if (!b.climbAt || Math.hypot(b.pos.x - b.climbAt[0], b.pos.z - b.climbAt[1]) > 0.7 || Math.abs(b.pos.y - b.climbAt[2]) > 0.6) b.climbAt = [b.pos.x, b.pos.z, b.pos.y, nowC];
-          else if (nowC - b.climbAt[3] > 2000) {
+          else if (nowC - b.climbAt[3] > (CN ? 3000 : 2000)) {
             const flp = map.windowPosts.find(fp => fp.y === lFloorY);
             if (flp) {
               const taken = fighters.filter(f => f.isBot && f !== b && Math.abs(f.pos.y - lFloorY) < 1.5).map(f => f.pos);
@@ -16101,6 +16207,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           // stand in front of your gun. The old "way you walk" anchor put them in your face whenever you backed up
           // while shooting (the usual way you fight a horde).
           const slot = [Math.PI / 2 + 0.55, -(Math.PI / 2 + 0.55), Math.PI, Math.PI / 2 + 1.2][Math.max(0, bots.indexOf(b)) % 4];
+          b.watch = (b.lHead || 0) + slot; // nothing to shoot: each bot watches its own side
           const lookYaw = L0.isMe ? Math.atan2(-Math.sin(me.yaw), -Math.cos(me.yaw)) : L0.face || 0;
           if (b.lHead == null || b.lAnchorWho !== L0) { b.lHead = lookYaw; b.lAnchorWho = L0; }
           let dh = lookYaw - b.lHead;
@@ -16123,7 +16230,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           // 2026-12-11 laptop: zombies close but none in my sights -> find a firing spot near the leader that can see them
           // (8 spots on 2 rings round the leader, out of your aim cone, scored by how close to the threat line they are)
           let fireSpot = null;
-          if (DESK && !best && b.nearZ && b.nearD < 45 && zd.phase === 'wave') {
+          if (DESK && !best && b.nearZ && b.nearD < 60 && zd.phase === 'wave') {
             const th = b.myMark || b.nearZ;
             const thp = new THREE.Vector3(th.pos.x, th.pos.y + th.s * 1.1, th.pos.z);
             const tYaw = Math.atan2(th.pos.x - L0.pos.x, th.pos.z - L0.pos.z);
@@ -16152,7 +16259,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           b.goal = new THREE.Vector3((Math.random() - 0.5) * 12, 0, (Math.random() - 0.5) * 12);
           b.stuckT = 0;
         }
-        b.wp = b.goal ? navStep(b.pos, b.goal) : null;
+        if (!(CN && CN.inside(b.pos))) b.wp = b.goal ? navStep(b.pos, b.goal) : null;
       }
       // medic reaches the kit -> grabs it (the host owns the bots; everyone else hides the pickup via the 'p' packet)
       if (b.medRole === 'fetch' && !b.downed && !frozen && medPlan && medPlan.medic === b && medPlan.spot && medPlan.spot.t <= 0 && (b.medkits || 0) < 2 && Math.hypot(b.pos.x - medPlan.spot.x, b.pos.z - medPlan.spot.z) < 2.2 && Math.abs(b.pos.y - medPlan.spot.y) < 2) {
@@ -16362,9 +16469,16 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           botShove(b);
         }
       }
-      if (zombie && !frozen && !b.downed && !t && !(b.reloadT > 0) && !(world.frenzyT > 0) && (b.mag == null ? maxMag : b.mag) < maxMag * 0.5) {
-        b.reloadT = 0.8; // top up while nothing is in sight
+      if (zombie && !frozen && !b.downed && !t && !(b.reloadT > 0) && !(world.frenzyT > 0) && (b.mag == null ? maxMag : b.mag) < maxMag * 0.5 && !(DESK && fighters.some(o => o !== b && o.isBot && !o.dead && o.reloadT > 0))) {
+        b.reloadT = 0.8; // one at a time, so there's always a gun up
+        // top up while nothing is in sight
         b.mag = maxMag;
+      }
+      b.cnSt = null;
+      if (CN && b.goal && !b.downed && CN.inside(b.pos)) {
+        const w = CN.route(b, b.goal);
+        b.wp = w || null;
+        b.onCitStair = !!b.cnSt;
       }
       const goal = b.wp ? new THREE.Vector3(b.wp[0], 0, b.wp[1]) : b.goal;
       if (goal) {
@@ -16379,7 +16493,8 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           if (CITADEL && b.fireSpot && d <= stopR + 0.4 && Math.max(Math.abs(b.pos.x), Math.abs(b.pos.z)) > 11.5) {
             // Holding a window/parapet with no active target: face outward over the kill-zone instead of staring at the floor
             b.face = Math.abs(b.pos.x) > Math.abs(b.pos.z) ? Math.atan2(Math.sign(b.pos.x), 0) : Math.atan2(0, Math.sign(b.pos.z));
-          } else b.face = Math.atan2(gx, gz);
+          } else if (DESK && !CITADEL && d <= stopR && b.watch != null) b.face = b.watch;
+          else b.face = Math.atan2(gx, gz);
         }
       }
       // keep a safe distance (more from bloaters and the boss)
@@ -16418,7 +16533,34 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         }
       }
       if (frozen || b.downed) { dx = 0; dz = 0; } // downed bots stay put so you can reach them
-      if (dx || dz) {
+      // 2026-12-23 laptop squad: get out of the way of things that hurt
+      let dodge = false;
+      if (DESK && !b.downed && !frozen) {
+        for (const a of acids) {
+          if (Math.abs(a.y - b.pos.y) > 1.6) continue;
+          const ax = b.pos.x - a.x, az = b.pos.z - a.z, al = Math.hypot(ax, az) || 0.01;
+          if (al < 3.3) { dx += (ax / al) * 2.6; dz += (az / al) * 2.6; dodge = true; }
+        }
+        for (const zz of zombies) {
+          if (zz.dead || Math.abs(zz.pos.y - b.pos.y) > 2.5) continue;
+          const rx = b.pos.x - zz.pos.x, rz = b.pos.z - zz.pos.z, rl = Math.hypot(rx, rz) || 1;
+          if (zz.def.charge && zz.chargeDir && (zz.chargeWind > 0 || zz.chargeT > 0) && rl < 30) {
+            // MARGIN CALLER locked a line: side-step off it
+            const al = rx * zz.chargeDir[0] + rz * zz.chargeDir[1], side = rx * zz.chargeDir[1] - rz * zz.chargeDir[0];
+            if (al > 0 && Math.abs(side) < 3) {
+              const sg = side >= 0 ? 1 : -1;
+              dx = zz.chargeDir[1] * sg * 2;
+              dz = -zz.chargeDir[0] * sg * 2;
+              dodge = true;
+            }
+          } else if (zz.def.boss && zz.act === 2 && zz.actT > 0 && rl < 13) {
+            dx += (rx / rl) * 2.5; // Rug Lord winding up a slam: back off
+            dz += (rz / rl) * 2.5;
+            dodge = true;
+          }
+        }
+      }
+      if ((dx || dz) && !(CN && b.cnSt && !dodge)) {
         const blocked = (ax, az) => nearColliders(ax - 0.7, ax + 0.7, az - 0.7, az + 0.7).some(c => !c.off && !(CITADEL && c.stair) && c.top > b.pos.y + 0.6 && c.bottom < b.pos.y + 2 && ax > c.minX - 0.6 && ax < c.maxX + 0.6 && az > c.minZ - 0.6 && az < c.maxZ + 0.6);
         const ll = Math.hypot(dx, dz) || 1;
         const ux = dx / ll, uz = dz / ll;
@@ -16443,7 +16585,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       // EDGE GUARD (2026-12-02): on a roof or bridge, never step off the edge unless the goal really is lower down
       // or the bot is actively navigating Citadel stairs (stair treads are 0.7m deep and auto-stepped smoothly!)
       const onStairNow = CITADEL && (b.onCitStair || nearColliders(b.pos.x - 0.5, b.pos.x + 0.5, b.pos.z - 0.5, b.pos.z + 0.5).some(c => !c.off && c.stair && Math.abs(c.top - b.pos.y) < 1.1));
-      if ((dx || dz) && b.onGround && b.pos.y > 1.5 && !b.downed && !onStairNow && !(b.goal && b.goal.y < b.pos.y - 1.2)) {
+      if ((dx || dz) && b.onGround && b.pos.y > 1.5 && !b.downed && !onStairNow && !(CN && b.wp && b.cnSt) && !(b.goal && b.goal.y < b.pos.y - 1.2)) {
         const ll0 = Math.hypot(dx, dz) || 1, ex = dx / ll0, ez = dz / ll0;
         const onTop = (x, z) => standAt(x, z, b.pos.y) || standAt(x, z, b.pos.y - 0.3);
         if (!onTop(b.pos.x + ex * 0.9, b.pos.z + ez * 0.9)) {
@@ -16455,7 +16597,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       const l = Math.hypot(dx, dz);
       if (l > 1) { dx /= l; dz /= l; }
       // calm walk when nothing is happening, full sprint when it matters (revive, medkit run, catching up)
-      const pace = speed * (!t && !b.urgent && !b.farLead && !reviving && !b.fireSpot ? (DESK ? 0.82 : 0.68) : 1);
+      const pace = speed * (!dodge && !t && !b.urgent && !b.farLead && !reviving && !b.fireSpot ? (DESK ? 0.82 : 0.68) : 1);
       const acc = DESK ? 10 : 7;
       b.vel.x += (dx * pace - b.vel.x) * Math.min(1, dt * acc);
       b.vel.z += (dz * pace - b.vel.z) * Math.min(1, dt * acc);
@@ -16495,7 +16637,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       const leadRoofY = b.leader ? snapCitFloor(b.leader.pos.y) : 0;
       if (!OW && DESK && net.isHost && !frozen && !b.downed && b.leader && !b.leader.dead && !b.leader.downed && leadRoofY > 1.5 && !b.gunGoal && !b.kitGoal && !b.vestGoal && b.medRole !== 'fetch' && !(b.mate && b.mate.downed) && b.pos.y < leadRoofY - 1.5) {
         b.roofT = (b.roofT || 0) + dt;
-        if (b.roofT > 3 && regroupBot(b, b.leader)) b.roofT = 0;
+        if (b.roofT > (CN && me.hp > 40 ? 12 : 3) && regroupBot(b, b.leader)) b.roofT = 0; // Citadel: let them walk up, unless you're in trouble
       } else b.roofT = 0;
       const anc = !frozen && !b.downed && net.isHost ? (b.mate && b.mate.downed ? b.mate : !OW && b.leader && !b.leader.dead ? b.leader : null) : null;
       if (anc) {
@@ -16503,7 +16645,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         const dA = Math.hypot(anc.pos.x - b.pos.x, anc.pos.z - b.pos.z), dyA = Math.abs(ancY - b.pos.y);
         const holdingCitPost = CITADEL && b.fireSpot && dyA < 2.2 && Math.abs(b.pos.x) < 15.6 && Math.abs(b.pos.z) < 15.6;
         if (b.ancWho !== anc) { b.ancWho = anc; b.ancBest = dA; b.npT = 0; b.hops = 0; }
-        if ((dA < 9 && dyA < 2.5) || holdingCitPost || b.gunGoal || b.kitGoal || b.vestGoal || b.medRole === 'fetch') { b.ancBest = dA; b.npT = 0; if (!holdingCitPost) b.hops = 0; }
+        if ((dA < 9 && dyA < 2.5) || holdingCitPost || (CN && dyA > 2.2 && me.hp > 40 && !anc.downed) || b.gunGoal || b.kitGoal || b.vestGoal || b.medRole === 'fetch') { b.ancBest = dA; b.npT = 0; if (!holdingCitPost) b.hops = 0; }
         else if (dA < b.ancBest - 1.2) { b.ancBest = dA; b.npT = Math.max(0, b.npT - 1); }
         else b.npT = (b.npT || 0) + dt;
         const lim = anc.downed || (anc.isMe && me.hp < 40) ? 3 : 5;
@@ -25419,6 +25561,7 @@ function App() {
                       } else setMode('beatdown');
                       setResults(null);
                       enterMobileFullscreen(ch.mode === 'shootout');
+                      sfx.preroll();
                       setScreen(ch.mode === 'shootout' ? 'shootout' : 'playing');
                     };
                     const brief = () => {
@@ -25711,6 +25854,7 @@ function App() {
                       setStoryRun(null);
                       storyRunRef.current = null;
                       enterMobileFullscreen(mode === 'shootout');
+                sfx.preroll(); // keep the lobby song playing while the map loads
                 setScreen(mode === 'shootout' ? 'shootout' : 'playing');
                     }}
                     className={`play-btn ${mode === 'shootout' ? 'alt' : ''} ${IS_TOUCH ? 'hidden' : 'hidden md:block'} w-full py-4 rounded-2xl font-game text-2xl text-slate-950 cursor-pointer`}
@@ -25825,6 +25969,7 @@ function App() {
                 setStoryRun(null);
                       storyRunRef.current = null;
                       enterMobileFullscreen(mode === 'shootout');
+                sfx.preroll(); // keep the lobby song playing while the map loads
                 setScreen(mode === 'shootout' ? 'shootout' : 'playing');
               }}
               className={`play-btn ${mode === 'shootout' ? 'alt' : ''} w-full max-w-xl mx-auto block py-4 [@media(max-height:500px)]:py-2.5 rounded-2xl font-game text-xl text-slate-950 cursor-pointer`}
