@@ -4800,7 +4800,7 @@ const SHOOT_PICKUPS = {
   medkit: { icon: '➕', label: 'MEDKIT · H / tap ➕ to throw it to a teammate', color: '#ef4444' },
   nade: { icon: '💣', label: '+2 GRENADES · F / tap 💣 to throw', color: '#84cc16' },
   burger: { icon: '🍔', label: '+50 HP', color: '#facc15' },
-  vest: { icon: '🛡️', label: 'KEVLAR VEST · armor 100 · soaks 60 % of every hit', color: '#60a5fa' },
+  vest: { icon: '🛡️', label: IS_TOUCH ? 'KEVLAR VEST · armor 100 · soaks 60 % of every hit' : 'KEVLAR VEST MK2 · armor 200 · soaks 75 % of every hit', color: '#60a5fa' },
   knife: { icon: '🔪', label: 'COMBAT KNIFE · fast · press 6 / tap its name to wield', color: '#cbd5e1' },
   machete: { icon: '🗡️', label: 'MACHETE · wide chop · press 6 / tap its name to wield', color: '#a3e635' },
   katana: { icon: '⚔️', label: 'MOON KATANA · cuts 3 at once · press 6 / tap its name', color: '#67e8f9' },
@@ -11835,6 +11835,11 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     // from this pass is gated on DESK (zombie mode, not a touch device). Phones keep the 2026-12-02 morning build.
     const DESK = zombie && !IS_TOUCH;
     const CITADEL = DESK && map.venue === 'citadel';
+    // 2026-12-23 owner: "our bulletproof vest is rubbish, zombies wipe us out so fast". Measured: full HP + vest was gone 0.9 s after a
+    // pack arrived (laptop zombies hit 2.7-3.6x harder than their base numbers, the vest never grew with them). Laptop vest: twice the
+    // plates, stops 75 %, mends itself to half when nobody hits you for 5 s, and a pack can't land all its hits in the same instant (SWARM).
+    const armorMax = DESK ? 200 : 100, armorSoak = DESK ? 0.75 : ARMOR_SOAK;
+    const SWARM_T = 500, SWARM_K = 0.25; // ms after a full hit during which further zombie hits only do this share
     // OVERWATCH (2026-12-17, laptop Citadel): you fire support from the far tower (map.owPost), the squad holds the Citadel.
     // Zombies ignore humans on the post, bots don't follow you, the run ends when all 3 bots are down at once.
     const OW = CITADEL && !!map.owPost;
@@ -11872,7 +11877,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       }
       me.pitch = 0;
       me.hp = 100;
-      me.armor = CITADEL ? 100 : (zombie ? ARMOR_START : 0);
+      me.armor = CITADEL ? armorMax : (zombie ? armorMax / 2 : 0);
       me.dead = false;
       me.downed = false;
       me.revive = 0;
@@ -11981,25 +11986,56 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       }
 
     };
+    // REACTIVE PLATES (2026-12-23, laptop): when a vest breaks (you or a squad bot) or somebody goes down, a shock ring throws every zombie
+    // within PULSE_R on that floor back and staggers it, so a pile-on is broken up and there is room to run or revive. PULSE_CD per survivor.
+    // Each player runs it for themself; the host runs it for the bots. Hits go through hurtZombie, so guests' pulses reach the host.
+    const PULSE_R = 7.5, PULSE_CD = 9000;
+    const platePulse = f => {
+      const nowP = performance.now();
+      if (!DESK || nowP < (f.pulseAt || 0)) return;
+      f.pulseAt = nowP + PULSE_CD;
+      const x = f.pos.x, y = f.pos.y, z = f.pos.z;
+      [...zombies].forEach(zz => {
+        if (zz.dead || Math.abs(zz.pos.y - y) > 2.6) return;
+        const dx = zz.pos.x - x, dz = zz.pos.z - z, d = Math.hypot(dx, dz) || 0.01;
+        if (d > PULSE_R) return;
+        const k = 22 * (1 - d / PULSE_R) + 9;
+        hurtZombie(zz, 25, false, f, false, [dx / d * k, dz / d * k, zz.def.boss ? 0 : 1.7]);
+      });
+      const bm = takeBoom(0x60a5fa);
+      bm.ring.position.set(x, y + 0.15, z);
+      bm.ring.userData.base = 1.8;
+      bm.glow.position.set(x, y + 0.8, z);
+      bm.t = 0;
+      bm.s = 1.3;
+      booms.push(bm);
+      play3d('shove', f.pos, 1, 0.7, 50);
+    };
     const applyDamage = (f, fromId, fromName, dmg, hs) => {
       if (!f || f.dead || match.over || match.countdown > 0 || f.protT > 0) return;
       f.lastHitBy = { id: fromId, name: fromName };
       if (zombie && f.downed) {
         // zombies chewing on a downed survivor speed up the bleed-out
-        f.bleed -= dmg * 0.12;
+        f.bleed -= dmg * (DESK ? 0.05 : 0.12); // laptop: a pile-on can't delete a downed survivor before help arrives
         if (f.isMe) hurtFx(dmg * 0.5);
         return;
       }
-      if (zombie && f.isBot) dmg *= (OW ? 0.42 : DESK ? 0.88 : 0.7) * (CITADEL && f.cnSt ? 0.5 : 1); // half damage while fighting their way up the Citadel stairs. // OVERWATCH: the 3 defenders hold a whole fortress alone, so they're far tougher // squad bots still soak a little extra, while strong desktop hordes can pressure them
+      if (DESK && dmg > 0 && (f.isMe || f.isBot)) {
+        const nowH = performance.now();
+        if (nowH - (f.bigHitAt || -1e9) < SWARM_T) dmg *= SWARM_K; else f.bigHitAt = nowH;
+        f.hurtAt = nowH;
+      }
+      if (zombie && f.isBot) dmg *= (OW ? 0.42 : DESK ? 0.88 : 0.7) * (CITADEL && f.cnSt ? 0.3 : 1); // 30 % damage while fighting their way up the Citadel stairs. // OVERWATCH: the 3 defenders hold a whole fortress alone, so they're far tougher // squad bots still soak a little extra, while strong desktop hordes can pressure them
       // 🛡️ ARMOR (Counter-Strike style Kevlar): the vest soaks 60 % of every hit until it's used up,
       // so a survivor is worn down in two layers (armor, then HP) instead of being shredded in seconds
       let soaked = 0;
       if (f.armor > 0) {
-        soaked = Math.min(f.armor, dmg * ARMOR_SOAK);
+        soaked = Math.min(f.armor, dmg * armorSoak);
         f.armor -= soaked;
         dmg -= soaked;
         if (f.armor < 0.5) {
           f.armor = 0;
+          platePulse(f);
           if (f.isMe) { announceNow('🛡️ ARMOR BROKEN · find a vest', '#60a5fa'); sfx.play('armorBreak', 0.8); buzz([30, 20, 30]); }
         } else if (f.isMe) sfx.play('armorHit', 0.6, 0.9 + Math.random() * 0.2);
       }
@@ -12024,6 +12060,8 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       f.downed = true;
       f.hp = 0;
       f.bleed = 28;
+      f.pulseAt = 0;
+      platePulse(f);
       f.revive = 0;
       f.downs = (f.downs || 0) + 1;
       pushFeed(`🆘 ${f.name} is down!`, '#f87171');
@@ -12819,7 +12857,11 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     // zombies that got inside, so nobody reached the roof. The built-in nests now guard the OUTSIDE first and only
     // scratch zombies inside the tower (NEST_IN), until one gets close to a human (`citLoose`): full power.
     // Nests that you or the squad place are unchanged, and so is OVERWATCH (there the nests defend the building).
-    const NEST_IN = 0.25;
+    // 2026-12-23: they also got YOUR personal damage bonus (credited to you), so 8 guns did over half of all damage and the horde died
+    // far away. NEST_BASE takes that back out.
+    const NEST_IN = 0.4, NEST_BASE = 0.55;
+    // full power again on anything within 8 m of a squad bot (weak nests let the lower floors fill up and bots died on the stairs)
+    const nestBase = (t, z) => t.permanent && !OW && !fighters.some(f => f.isBot && !f.dead && Math.abs(f.pos.y - z.pos.y) < 4 && Math.hypot(f.pos.x - z.pos.x, f.pos.z - z.pos.z) < 8) ? NEST_BASE : 1;
     const nestLets = (t, z) => t.permanent && citLoose(z);
     const tickTurrets = dt => {
       if (me.turCd > 0 && (CITADEL || !turretOf(me))) me.turCd = Math.max(0, me.turCd - dt);
@@ -12880,7 +12922,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
                 spawnTracer(turretMuzzle, turretTgt, 0xffc25a);
                 const kd = horiz;
                 const dmgScale = CITADEL ? (t.permanent ? 0.92 + 0.07 * Math.max(0, zW() - 1) : 1.15 + 0.09 * Math.max(0, zW() - 1)) : (t.owner.isBot ? 1 + (DESK ? 0.07 : 0.1) * Math.max(0, zW() - 1) : 1);
-                hurtZombie(z, TURRET_DMG * dmgScale * (nestLets(t, z) ? NEST_IN : 1), false, t.owner, false, [(dx / kd) * (DESK ? 1.4 : 2.5), (dz / kd) * (DESK ? 1.4 : 2.5), DESK ? 0 : 0.06]);
+                hurtZombie(z, TURRET_DMG * dmgScale * (nestLets(t, z) ? NEST_IN : 1) * nestBase(t, z), false, t.owner, false, [(dx / kd) * (DESK ? 1.4 : 2.5), (dz / kd) * (DESK ? 1.4 : 2.5), DESK ? 0 : 0.06]);
                 t.flashT = 0.05;
                 if (!CITADEL || Math.random() < 0.24) play3d('shot_gatling', turretMuzzle, CITADEL ? 0.16 : 0.28, 0.64, 48);
               }
@@ -13144,7 +13186,8 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       rpg: { dmg: 27, burst: [3, 5], cd: 0.1, mag: 3 } // the AK-style sidearm numbers it uses up close
     };
     const botGunKey = b => (b.golden ? 'golden' : b.wkey || 'ak');
-    const botGun = b => BOT_GUN[botGunKey(b)] || BOT_GUN.ak;
+    // laptop: a launcher bot's second gun is the Golden AK too (it was a plain AK), used up close and between rockets
+    const botGun = b => (DESK && BOOM[botGunKey(b)] ? BOT_GUN.golden : BOT_GUN[botGunKey(b)] || BOT_GUN.ak);
     const botShoot = (b, t) => {
       const fx0 = Math.sin(b.face), fz0 = Math.cos(b.face);
       const muzzle = new THREE.Vector3(b.pos.x + fx0 * 0.9 + fz0 * 0.35, b.pos.y + 1.45, b.pos.z + fz0 * 0.9 - fx0 * 0.35);
@@ -13169,7 +13212,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       const shotFrom = DESK && b.pos.y > 2.5 && t.isZombie ? eyeOf(b) : muzzle;
       const dir = aim.sub(shotFrom).normalize();
       const res = traceShot(shotFrom, dir, b);
-      spawnTracer(muzzle, res.point, b.golden ? 0xffc93c : 0xfff1a8);
+      spawnTracer(muzzle, res.point, b.golden || botGun(b) === BOT_GUN.golden ? 0xffc93c : 0xfff1a8);
       queueTracer(muzzle, res.point);
       const vol = Math.max(0, 1 - me.pos.distanceTo(b.pos) / 70);
       b.shotN = (b.shotN || 0) + 1;
@@ -13216,13 +13259,13 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         const nAtk = fighters.filter(f => f.team === 'atk').length, nDef = fighters.filter(f => f.team === 'def').length;
         const b = createFighter(`${myId}_b${i}`, RIVAL_NAMES[i % RIVAL_NAMES.length], klass, { isBot: true, team: zombie ? 'surv' : siege ? (nAtk <= nDef ? 'atk' : 'def') : null });
         b.skill = 0.85 + Math.random() * 0.5;
-        b.wkey = zombie ? (CITADEL ? ['mgl', 'gatling', 'rpg', 'golden'] : DESK ? ['mgl', 'gatling', 'rpg', 'golden'] : ['rpg', 'gatling', 'ak', 'ak'])[i % 4] : ['ak', 'ak', 'ak', 'gatling', 'rpg'][Math.floor(Math.random() * 5)];
+        b.wkey = zombie ? (DESK ? ['golden', 'mgl', 'rpg', 'golden'] /* 2026-12-23: strongest guns: Golden AK (500 dps, Gatling 274) for the bodyguard, launchers for the scouts */ : ['rpg', 'gatling', 'ak', 'ak'])[i % 4] : ['ak', 'ak', 'ak', 'gatling', 'rpg'][Math.floor(Math.random() * 5)];
         swapGun(b, b.mesh, b.wkey);
         b.dropSeeker = Math.random() < 0.5;
         if (zombie) {
           b.nades = CITADEL ? 6 : (DESK ? 4 : 2);
           b.medkits = CITADEL ? 2 : 1;
-          if (CITADEL) b.armor = 100;
+          if (CITADEL) b.armor = armorMax;
           b.mag = DESK ? (BOT_GUN[b.wkey] || BOT_GUN.ak).mag : 30;
           if (DESK) { b.rk = b.wkey === 'mgl' ? 6 : b.wkey === 'rpg' ? (CITADEL ? 6 : 3) : b.rk; b.skill = 0.85 + Math.random() * 0.2; }
           b.dropSeeker = false;
@@ -14263,6 +14306,14 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     // while every human is on floor 0-1 (zombies reach those floors anyway).
     const SQUAD_IN = 0.35;
     const citLoose = z => !!CN && !OW && CN.inside(z.pos) && fighters.some(f => !f.isBot && !f.dead && f.pos.y > 8.5) && !fighters.some(f => !f.dead && Math.abs(f.pos.y - z.pos.y) < 2.5 && Math.hypot(f.pos.x - z.pos.x, f.pos.z - z.pos.z) < (f.isBot ? 5 : f.downed || f.hp < 40 ? 14 : 6)); // (5 m round a squad bot too: they must be able to defend themselves)
+    // 2026-12-23 owner: "it feels like the zombies never come". Measured on Sunnybank: the squad killed 238 zombies in 75 s and not one
+    // got within 9 m of the player, they all died 50+ m out. Squad hits on a zombie that is > FAR_R from every living human and > 14 m
+    // from the bot itself now do FAR_K; full power once it gets near you. Dangerous ones (boss, bomber, spitter, screamer, charger) excluded.
+    const FAR_R = 26, FAR_K = 0.45;
+    const farZ = (zz, b) => DESK && !OW && !(zz.def.boss || zz.def.bomb || zz.def.spit || zz.def.scream || zz.def.charge)
+      && Math.hypot(b.pos.x - zz.pos.x, b.pos.z - zz.pos.z) > 14
+      && !fighters.some(f => (f.downed && !f.dead) || f.hp < 55) // anyone in trouble: everybody shoots to kill
+      && !fighters.some(f => !f.isBot && !f.dead && ( Math.hypot(f.pos.x - zz.pos.x, f.pos.z - zz.pos.z) < FAR_R));
     const deskPlayerMul = zz => {
       const base = armoryMul();
       if (!DESK) return base;
@@ -14286,6 +14337,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       if (chilled) dmg *= 1.8; // Cryo-EMP shatter multiplier!
       if (src && src.isBot && myKill(zz)) dmg *= 0.55; // leave the player's kills to the player (laptop)
       if (src && src.isBot && !zz.def.boss && citLoose(zz)) dmg *= SQUAD_IN;
+      else if (src && src.isBot && farZ(zz, src)) dmg *= FAR_K;
       if (DESK && src && src.isBot) dmg *= deskPlayerMul(zz) * (OW ? 1.5 : 1); // OVERWATCH defenders hit 1.5× harder. 2026-12-17: squad damage follows zombie HP like yours (bullets, rockets, nests)
       // ARMORY (2026-12-01 owner: "more powerful weapons"): your guns hit 15 % harder in zombie mode, +7 % per wave (+HVT/Overdrive/Double-DMG boosts!)
       if (src && src.isMe) dmg *= deskPlayerMul(zz) * (world.hvtBoostT > 0 ? 1.3 : 1) * (DESK && me.odT > 0 ? 1.25 : 1) * (DESK && world.dblDmgT > 0 ? 1.6 : 1);
@@ -14332,7 +14384,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
             me.grenades = Math.min(NADE_MAX + 2, (me.grenades || 0) + 1);
             announceNow('🔥 5× HEAT · +1 💣 GRENADE!', '#facc15');
           } else if (me.combo === 10) {
-            me.armor = Math.min(100, (me.armor || 0) + 25);
+            me.armor = Math.min(armorMax, (me.armor || 0) + 25);
             const cw = me.weapons[me.slot];
             if (cw && !isMelee(cw.key)) cw.mag = weaponMag(cw);
             announceNow('⚡ 10× RAMPAGE · +25 🛡️ + INSTANT REFILL!', '#38bdf8');
@@ -14344,7 +14396,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
             sfx.play('streak');
             if (clipRef.current) clipRef.current.highlight('20x COMBO');
           } else if (me.combo === 35) {
-            fighters.forEach(f => { if (!f.dead) { f.hp = Math.min(100, f.hp + 35); f.armor = Math.min(100, (f.armor || 0) + 35); } });
+            fighters.forEach(f => { if (!f.dead) { f.hp = Math.min(100, f.hp + 35); f.armor = Math.min(armorMax, (f.armor || 0) + 35); } });
             spawnAirdrop();
             announceNow('👑 35× CITADEL GOD · SQUAD SURGE + GOLDEN DROP!', '#facc15');
             sfx.play('streak');
@@ -15411,7 +15463,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
             me.grenades = Math.min(NADE_MAX + 3, (me.grenades || 0) + 3);
             me.dynCd = 0;
           } else if (d.id === 'shield') {
-            fighters.forEach(f => { if (!f.dead) { f.armor = Math.min(100, (f.armor || 0) + 50); f.hp = Math.min(100, f.hp + 35); } });
+            fighters.forEach(f => { if (!f.dead) { f.armor = Math.min(armorMax, (f.armor || 0) + 50); f.hp = Math.min(100, f.hp + 35); } });
           } else if (d.id === 'dbl') {
             world.dblDmgT = Math.max(world.dblDmgT || 0, 12);
           }
@@ -15483,7 +15535,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       const bots = fighters.filter(f => f.isBot && !f.dead);
       const have = botGunKey(b);
       const haveBoom = !!BOOM[have] && !b.golden;
-      const botArmed = haveBoom || b.golden || botDps(have) >= botDps('gatling') * 0.88;
+      const botArmed = haveBoom || b.golden || botDps(have) >= botDps('golden') * 0.88; // only the very best counts as armed
       // On Final Citadel all bots already spawn with elite fortress weapons & armory is at player's feet: stay on the windows!
       if (CITADEL && botArmed) return;
       const boomBots = bots.filter(o => o !== b && BOOM[o.wkey] && !o.golden).length;
@@ -15660,7 +15712,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           b.pos.set(x, sy, z);
           b.vel.set(0, 0, 0);
           b.hp = 100;
-          b.armor = CITADEL ? 100 : (zombie ? ARMOR_START : 0);
+          b.armor = CITADEL ? armorMax : (zombie ? armorMax / 2 : 0);
           b.dead = false;
           b.downed = false;
           b.protT = 2.5;
@@ -16004,7 +16056,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         }
         // armour run (2026-12-01): low armour -> grab nearest free vest (laptop scouts roam wider; guard stays within 10 m)
         if (b.vestGoal && (b.vestGoal.t > 0 || (b.vestGoal.claim && b.vestGoal.claim !== b))) b.vestGoal = null;
-        const vestThresh = (CITADEL && zd.phase === 'wave') ? 35 : (DESK && !isGuard ? 65 : 45);
+        const vestThresh = (CITADEL && zd.phase === 'wave') ? 80 : (DESK && !isGuard ? 110 : DESK ? 90 : 45);
         if (!b.vestGoal && !b.gunGoal && !b.kitGoal && zombie && !frozen && !b.downed && !b.mate && !b.medRole && (b.armor || 0) < vestThresh && b.nearD > (DESK && !isGuard ? 7 : 10) && !(DESK && isGuard && b.leader && b.leader.pos.y > 1.5)) {
           let vp = null, vd = DESK ? (isGuard ? 10 : 55) : 30;
           const vLeadMax = DESK ? (isGuard ? 10 : 65) : 38;
@@ -16019,7 +16071,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           }
           if (vp) { vp.claim = b; b.vestGoal = vp; }
         }
-        if (b.vestGoal && (b.armor || 0) >= 90) { b.vestGoal.claim = null; b.vestGoal = null; }
+        if (b.vestGoal && (b.armor || 0) >= armorMax * 0.9) { b.vestGoal.claim = null; b.vestGoal = null; }
         // where to stand
         const L0 = b.leader;
         // 2026-12-17 owner: "my squad is still sleeping" (playing from the Citadel roof). Measured with you on the roof for
@@ -16326,11 +16378,11 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       if (vg && !b.downed && !frozen && vg.t <= 0 && Math.hypot(b.pos.x - vg.x, b.pos.z - vg.z) < 2.2 && Math.abs(b.pos.y - vg.y) < 2) {
         vg.claim = null;
         b.vestGoal = null;
-        if ((b.armor || 0) < 85) {
+        if ((b.armor || 0) < armorMax * 0.85) {
           vg.t = CITADEL ? 6 : 30;
           vg.grp.visible = false;
           send({ t: 'p', id: myId, i: pickups.indexOf(vg) });
-          b.armor = 100;
+          b.armor = armorMax;
           if (IS_TOUCH) play3d('shield', b.pos, 0.6, 1, 50);
         }
       }
@@ -16643,13 +16695,14 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       if (anc) {
         const ancY = snapCitFloor(anc.pos.y);
         const dA = Math.hypot(anc.pos.x - b.pos.x, anc.pos.z - b.pos.z), dyA = Math.abs(ancY - b.pos.y);
-        const holdingCitPost = CITADEL && b.fireSpot && dyA < 2.2 && Math.abs(b.pos.x) < 15.6 && Math.abs(b.pos.z) < 15.6;
+        const saveIt = DESK && anc.downed; // 2026-12-23: a reviver stuck 4-9 m away counted as "close enough" (revives need REVIVE_RANGE), so you bled out beside it
+        const holdingCitPost = !saveIt && CITADEL && b.fireSpot && dyA < 2.2 && Math.abs(b.pos.x) < 15.6 && Math.abs(b.pos.z) < 15.6;
         if (b.ancWho !== anc) { b.ancWho = anc; b.ancBest = dA; b.npT = 0; b.hops = 0; }
-        if ((dA < 9 && dyA < 2.5) || holdingCitPost || (CN && dyA > 2.2 && me.hp > 40 && !anc.downed) || b.gunGoal || b.kitGoal || b.vestGoal || b.medRole === 'fetch') { b.ancBest = dA; b.npT = 0; if (!holdingCitPost) b.hops = 0; }
-        else if (dA < b.ancBest - 1.2) { b.ancBest = dA; b.npT = Math.max(0, b.npT - 1); }
+        if ((saveIt ? dA < REVIVE_RANGE - 0.3 && dyA < 2 : dA < 9 && dyA < 2.5) || holdingCitPost || (CN && dyA > 2.2 && me.hp > 40 && !anc.downed) || (!saveIt && (b.gunGoal || b.kitGoal || b.vestGoal || b.medRole === 'fetch'))) { b.ancBest = dA; b.npT = 0; if (!holdingCitPost) b.hops = 0; }
+        else if (dA < b.ancBest - (saveIt ? 0.6 : 1.2)) { b.ancBest = dA; b.npT = Math.max(0, b.npT - 1); }
         else b.npT = (b.npT || 0) + dt;
         const lim = anc.downed || (anc.isMe && me.hp < 40) ? 3 : 5;
-        if ((b.npT > lim || (b.hops || 0) >= 3) && regroupBot(b, !OW && b.leader && !b.leader.dead ? b.leader : anc)) {
+        if ((b.npT > lim || (b.hops || 0) >= 3) && regroupBot(b, !saveIt && !OW && b.leader && !b.leader.dead ? b.leader : anc)) {
           b.npT = 0;
           b.hops = 0;
           b.ancBest = 1e9;
@@ -16668,7 +16721,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       const base = Math.atan2(-fx, -fz); // behind the human's view
       for (let k = 0; k < 16; k++) {
         const a = base + (k % 2 ? 1 : -1) * Math.floor((k + 1) / 2) * 0.42;
-        for (const rr of [3.2, 4.6, 2.2]) {
+        for (const rr of DESK && L.downed ? [2.4, 3, 1.6] : [3.2, 4.6, 2.2]) {
           const x = L.pos.x + Math.sin(a) * rr, z = L.pos.z + Math.cos(a) * rr, y = yBase;
           if (y > 1.5) { if (!standAt(x, z, y)) continue; }
           else if (nearColliders(x - 0.9, x + 0.9, z - 0.9, z + 0.9).some(c => !c.off && c.top > y + 0.3 && c.bottom < y + 2 && x > c.minX - 0.75 && x < c.maxX + 0.75 && z > c.minZ - 0.75 && z < c.maxZ + 0.75)) continue;
@@ -16680,6 +16733,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         }
         if (best && bestSc > 0.6) break;
       }
+      if (!best && DESK && L.downed) best = [L.pos.x, L.pos.y, L.pos.z]; // nowhere clear: right on top of them, they need the revive
       if (!best && CITADEL && map.windowPosts && map.windowPosts.length) {
         // Fallback on Citadel (e.g. leader standing on helipad or parapet rim): pick nearest free window/parapet post on yBase!
         const flp = map.windowPosts.find(fp => fp.y === yBase);
@@ -16769,7 +16823,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         if (me.dead) spawnMe();
         else if (me.downed) reviveFighter(me, 'wave');
         else me.hp = Math.min(100, me.hp + 40);
-        if (!me.dead) me.armor = Math.min(100, (me.armor || 0) + (CITADEL ? 100 : 25));
+        if (!me.dead) me.armor = Math.min(armorMax, (me.armor || 0) + (CITADEL ? armorMax : DESK ? 100 : 25));
         if (n >= 2) {
           me.grenades = Math.min(NADE_MAX, (me.grenades || 0) + (CITADEL ? 4 : 1));
           if (n % 2 === 1 || CITADEL) me.medkits = Math.min(CITADEL ? 3 : 2, (me.medkits || 0) + 1);
@@ -16779,11 +16833,11 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           if (f.dead) f.respawnT = 0;
           else if (f.downed) reviveFighter(f, 'wave');
           else f.hp = Math.min(100, f.hp + 40);
-          f.armor = Math.min(100, (f.armor || 0) + (CITADEL ? 100 : 25));
+          f.armor = Math.min(armorMax, (f.armor || 0) + (CITADEL ? armorMax : DESK ? 100 : 25));
           f.nades = Math.min(CITADEL ? 6 : 3, (f.nades || 0) + (CITADEL ? 3 : 1));
           f.medkits = Math.min(CITADEL ? 2 : 1, (f.medkits || 0) + 1);
         });
-        if (n >= 2) pushFeed('💚 Squad regrouped · +25 🛡️ armor · +1 💣 · fallen teammates are back', '#4ade80');
+        if (n >= 2) pushFeed('💚 Squad regrouped · 🛡️ armor refilled · +1 💣 · fallen teammates are back', '#4ade80');
         if (n >= 2) pushFeed(`🔧 ARMORY UPGRADE · your guns now hit +${Math.round((armoryMul() - 1) * 100)}%`, '#fbbf24');
         if (n >= 2 && n % 2 === 0) {
           match.evIdx = n;
@@ -16835,7 +16889,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       if (CITADEL) {
         // Final Citadel Mega-Siege: 14 hordes, 7-8 simultaneous 360° fronts, 1,800+ siege-grade zombies in Wave 1!
         zd.hpMul = (1 + (w - 1) * 0.28) * 1.75;
-        zd.dmgMul = (1 + (w - 1) * 0.15) * 1.55;
+        zd.dmgMul = (1 + (w - 1) * 0.15) * 1.25; // 2026-12-23: was 1.55 (squad wiped too fast)
         zd.spdMul = 1 + Math.min(0.55, (w - 1) * 0.05) + 0.12;
         zd.toSpawn = 400 + (zd.wave - 1) * 100;
         zd.hordes = 14 + (zd.wave - 1) * 2;
@@ -16844,7 +16898,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       } else if (DESK) {
         // Laptop raid/incoming: strong, fast, high-pressure zombies that truly challenge you and your 3 squad bots
         zd.hpMul = (1 + (w - 1) * (zmode === 'incoming' ? 0.24 : 0.22)) * 1.65;
-        zd.dmgMul = (1 + (w - 1) * 0.13) * 1.5;
+        zd.dmgMul = (1 + (w - 1) * 0.13) * 1.15; // 2026-12-23: was 1.5
         zd.spdMul = 1 + Math.min(0.46, (w - 1) * 0.045) + 0.12;
         zd.toSpawn = Math.round((zd.bossWave ? 12 + w * 2 : 14 + w * 7) * c);
         zd.hordeLeft = Math.round((zd.bossWave ? 12 + w : 9 + w * 4) * c);
@@ -17125,7 +17179,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       const w = zd.wave;
       if (DESK) {
         zd.hpMul = (1 + (w - 1) * 0.24) * 1.55;
-        zd.dmgMul = (1 + (w - 1) * 0.13) * 1.4;
+        zd.dmgMul = (1 + (w - 1) * 0.13) * 1.1; // 2026-12-23: was 1.4
         zd.spdMul = 1 + Math.min(0.45, (w - 1) * 0.045) + 0.1;
       } else {
         zd.hpMul = 1 + (w - 1) * 0.15;
@@ -17274,8 +17328,8 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         const first = ext.lastStage === 0;
         ext.lastStage = zd.wave;
         if (!first) {
-          if (!me.dead) { me.armor = Math.min(100, (me.armor || 0) + 15); me.grenades = Math.min(NADE_MAX, (me.grenades || 0) + 1); }
-          if (net.isHost) fighters.forEach(f => { if (f.isBot && !f.dead) { f.armor = Math.min(100, (f.armor || 0) + 15); f.nades = Math.min(3, (f.nades || 0) + 1); } });
+          if (!me.dead) { me.armor = Math.min(armorMax, (me.armor || 0) + 15); me.grenades = Math.min(NADE_MAX, (me.grenades || 0) + 1); }
+          if (net.isHost) fighters.forEach(f => { if (f.isBot && !f.dead) { f.armor = Math.min(armorMax, (f.armor || 0) + 15); f.nades = Math.min(3, (f.nades || 0) + 1); } });
           pushFeed(`⏫ STAGE ${zd.wave} · they get tougher · +15 armor +1 grenade`, '#fbbf24');
           if (zd.wave % 2 === 0) { match.evIdx = zd.wave; spawnAirdrop(); }
         }
@@ -17424,7 +17478,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       fighters.forEach(f => {
         if (f.dead) return;
         f.hp = 100;
-        f.armor = Math.min(100, (f.armor || 0) + 50);
+        f.armor = Math.min(armorMax, (f.armor || 0) + 50);
         if (f.isMe) f.grenades = Math.min(NADE_MAX + 2, (f.grenades || 0) + 2);
       });
       puff(pos.clone().add(new THREE.Vector3(0, 1.4, 0)), '#facc15', 18, 12);
@@ -17514,8 +17568,8 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       if (tacObj.prog >= tacObj.need) {
         const pt = new THREE.Vector3(tacObj.x, 1.2, tacObj.z0);
         if (tacObj.kind === 'pod') {
-          me.hp = 100; me.armor = 100; me.grenades = NADE_MAX + 1; me.medkits = Math.min(2, (me.medkits || 0) + 1);
-          fighters.forEach(f => { if (f.isBot && !f.dead) { f.hp = 100; f.armor = 100; f.medkits = Math.min(2, (f.medkits || 0) + 1); } });
+          me.hp = 100; me.armor = armorMax; me.grenades = NADE_MAX + 1; me.medkits = Math.min(2, (me.medkits || 0) + 1);
+          fighters.forEach(f => { if (f.isBot && !f.dead) { f.hp = 100; f.armor = armorMax; f.medkits = Math.min(2, (f.medkits || 0) + 1); } });
           puff(pt, '#4ade80', 18, 11);
           announceNow('📡 SUPPLY POD SECURED · FULL ARMOR + KIT + NADES!', '#4ade80');
           pushFeed('📡 SUPPLY POD SECURED · Full squad resupply + Golden AK airdrop incoming!', '#4ade80');
@@ -17846,7 +17900,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       me.weapons.forEach(wp => { if (wp && !isMelee(wp.key)) wp.mag = weaponMag(wp); });
       me.reloadT = 0;
       me.hp = Math.min(100, me.hp + 20);
-      me.armor = Math.min(100, (me.armor || 0) + 20);
+      me.armor = Math.min(armorMax, (me.armor || 0) + 20);
       announceNow('⚡ PANDAMONIUM OVERDRIVE! ♾️ AMMO · +35% ROF · LIFESTEAL!', '#facc15');
       pushFeed('⚡ OVERDRIVE ACTIVE (10s) · Unlimited ammo, rapid fire, +25% DMG & kill lifesteal!', '#facc15');
       sfx.play('overdrive', 0.95);
@@ -18065,7 +18119,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       me.saved = (me.saved || 0) + 1;
       // Thank-you stash reward!
       me.hp = Math.min(100, me.hp + 30);
-      me.armor = Math.min(100, (me.armor || 0) + 35);
+      me.armor = Math.min(armorMax, (me.armor || 0) + 35);
       addOverdrive(25);
       me.grenades = Math.min(NADE_MAX + 2, (me.grenades || 0) + 2);
       me.medkits = Math.min(2, (me.medkits || 0) + 1);
@@ -19563,7 +19617,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     };
     const applyRemote = (f, d) => {
       f.tx = d.x; f.ty = d.y; f.tz = d.z; f.tface = d.f;
-      f.hp = netNum(d.hp, -50, 100, 100); f.armor = netNum(d.ar, 0, 100, 0); f.dead = !!d.dd; f.kills = d.k || 0; f.deaths = d.dt || 0;
+      f.hp = netNum(d.hp, -50, 100, 100); f.armor = netNum(d.ar, 0, 200, 0); f.dead = !!d.dd; f.kills = d.k || 0; f.deaths = d.dt || 0;
       f.dancing = !!d.dn;
       f.remoteProt = !!d.sp;
       if (zombie) {
@@ -20376,8 +20430,8 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
               if (me.hp >= 100) return;
               me.hp = Math.min(100, me.hp + 50);
             } else if (p.kind === 'vest') {
-              if (me.armor >= 100) return;
-              me.armor = 100;
+              if (me.armor >= armorMax) return;
+              me.armor = armorMax;
               sfx.play('shield', 0.9);
             } else if (p.kind === 'medkit') {
               if (me.medkits >= (CITADEL ? 3 : 2)) return;
@@ -20643,6 +20697,9 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         if (sh.life <= 0) sh.m.visible = false;
       });
       drawShells();
+      if (DESK && !match.over) {
+        for (const f of fighters) if ((f.isMe || f.isBot) && !f.dead && !f.downed && (f.armor || 0) < armorMax / 2 && now - (f.hurtAt || 0) > 5000) f.armor = Math.min(armorMax / 2, (f.armor || 0) + 10 * dt);
+      }
       muzzleLight.intensity *= Math.exp(-dt * 30);
       vmMuzzleLight.intensity *= Math.exp(-dt * 30);
       if (gunModel && gunModel.userData.heatMat) {
@@ -20873,7 +20930,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           if (!me.dead && match.countdown <= 0) {
             if (zd.wave >= 1) showTip('move', IS_TOUCH ? '🕹️ Left thumb moves · right thumb looks · your gun locks on and fires by itself' : 'WASD moves · mouse aims · click shoots · R reloads');
             if (nz < 14) showTip('head', '🎯 Headshots do 2× damage');
-            if (me.armor > 0 && me.armor < ARMOR_START) showTip('armor', '🛡️ Your vest soaks 60% of every hit. Blue 🛡️ pickups refill it · the squad gets +25 every wave');
+            if (me.armor > 0 && me.armor < ARMOR_START) showTip('armor', DESK ? '🛡️ Your MK2 vest soaks 75% of every hit and mends itself to half when nobody hits you for 5 s · blue 🛡️ pickups fill it up' : '🛡️ Your vest soaks 60% of every hit. Blue 🛡️ pickups refill it · the squad gets +25 every wave');
             if (nz < 3.2) showTip('shove', IS_TOUCH ? '✋ Tap SHOVE to knock zombies back' : '🖱️ Right-click SHOVES zombies back');
             if (me.nearDowned) showTip('revive', '🆘 Hold FIRE next to a downed teammate to revive them');
             if (zd.phase === 'wave') {
@@ -21477,7 +21534,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         {/* 🛡️ armor (desktop): soaks 60 % of every hit until it's gone (inline colours so the theme can't recolour it) */}
         {!IS_TOUCH && <div className="flex items-center gap-2 rounded-lg mt-1 shadow px-2.5 py-1" style={{ background: hud.armor > 0 ? 'rgba(242,235,223,0.9)' : 'rgba(28,27,33,0.65)' }}>
           <span className={`font-game text-right ${IS_TOUCH ? (isPortrait ? 'text-sm w-9' : 'text-base w-10') : 'text-lg md:text-2xl w-14 md:w-20'}`} style={{ color: hud.armor > 0 ? '#233a70' : '#9a8f82' }}>🛡️{hud.armor}</span>
-          <div className={`rounded overflow-hidden ${IS_TOUCH ? (isPortrait ? 'w-20 h-2' : 'w-24 h-2.5') : 'w-28 md:w-56 h-3'}`} style={{ background: 'rgba(120,108,96,0.45)' }}><div className="h-full" style={{ width: `${hud.armor}%`, background: '#3f5fa8' }} /></div>
+          <div className={`rounded overflow-hidden ${IS_TOUCH ? (isPortrait ? 'w-20 h-2' : 'w-24 h-2.5') : 'w-28 md:w-56 h-3'}`} style={{ background: 'rgba(120,108,96,0.45)' }}><div className="h-full" style={{ width: `${Math.min(100, hud.zombie ? hud.armor / 2 : hud.armor)}%`, background: '#3f5fa8' }} /></div>
         </div>}
         {IS_TOUCH && isPortrait && !results && (
           <div className="flex items-center gap-1.5 mt-1.5 pointer-events-auto">
