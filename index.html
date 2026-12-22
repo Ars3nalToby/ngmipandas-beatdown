@@ -12738,6 +12738,12 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       sfx.play('powerup');
     };
     const turretMuzzle = new THREE.Vector3(), turretTgt = new THREE.Vector3();
+    // 2026-12-22 owner: "I can't see the zombies coming up to the top floor". The 8 built-in Citadel nests killed 261 of the 262
+    // zombies that got inside, so nobody reached the roof. The built-in nests now guard the OUTSIDE first and only
+    // scratch zombies inside the tower (NEST_IN), until one gets close to a human (`citLoose`): full power.
+    // Nests that you or the squad place are unchanged, and so is OVERWATCH (there the nests defend the building).
+    const NEST_IN = 0.25;
+    const nestLets = (t, z) => t.permanent && citLoose(z);
     const tickTurrets = dt => {
       if (me.turCd > 0 && (CITADEL || !turretOf(me))) me.turCd = Math.max(0, me.turCd - dt);
       const tRange = CITADEL ? 86 : TURRET_RANGE;
@@ -12765,7 +12771,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
               if (z.dead || z.hp <= 0 || z.rise > 0) continue;
               const d = Math.hypot(z.pos.x - t.x, z.pos.z - t.z);
               if (d > tRange || Math.abs(z.pos.y - t.y) > tVert) continue;
-              const sc = d - (z.def.bomb ? 25 : 0) - (z.def.scream ? 12 : 0) - (z.def.boss ? 18 : 0);
+              const sc = d - (z.def.bomb ? 25 : 0) - (z.def.scream ? 12 : 0) - (z.def.boss ? 18 : 0) + (nestLets(t, z) ? 90 : 0);
               if (sc >= bs) continue;
               turretTgt.set(z.pos.x, z.pos.y + z.s * 0.95, z.pos.z);
               if (!hasLOS(turretMuzzle, turretTgt)) continue;
@@ -12797,7 +12803,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
                 spawnTracer(turretMuzzle, turretTgt, 0xffc25a);
                 const kd = horiz;
                 const dmgScale = CITADEL ? (t.permanent ? 0.92 + 0.07 * Math.max(0, zW() - 1) : 1.15 + 0.09 * Math.max(0, zW() - 1)) : (t.owner.isBot ? 1 + (DESK ? 0.07 : 0.1) * Math.max(0, zW() - 1) : 1);
-                hurtZombie(z, TURRET_DMG * dmgScale, false, t.owner, false, [(dx / kd) * (DESK ? 1.4 : 2.5), (dz / kd) * (DESK ? 1.4 : 2.5), DESK ? 0 : 0.06]);
+                hurtZombie(z, TURRET_DMG * dmgScale * (nestLets(t, z) ? NEST_IN : 1), false, t.owner, false, [(dx / kd) * (DESK ? 1.4 : 2.5), (dz / kd) * (DESK ? 1.4 : 2.5), DESK ? 0 : 0.06]);
                 t.flashT = 0.05;
                 if (!CITADEL || Math.random() < 0.24) play3d('shot_gatling', turretMuzzle, CITADEL ? 0.16 : 0.28, 0.64, 48);
               }
@@ -13649,8 +13655,141 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         return (Math.abs(pos.x - sx) < 1.25 && pos.z < 5.8 && pos.z > -4.8) ? [sx, -5.0] : [sx, 5.4];
       }
     };
+    // ---- 2026-12-22 CITADEL FLOOR ROUTES (laptop). Owner: zombies "always lost somewhere in second floor".
+    // citadelStairWp decided "I'm on the stairs" from x/z only, so a zombie standing UNDER a staircase was sent to its far end,
+    // then back, forever; straight lines also ran into stair sides and over the stairwell holes. Now every floor has a 0.5 m
+    // walk grid (stairs, pillar, crates and holes blocked) with ready-made routes to the stairs up / down, plus a route to
+    // each survivor on that floor. Zombies only; squad bots still use citadelStairWp.
+    const CN = CITADEL && DESK ? (() => {
+      const N = 58, C = 0.5, O = -N * C / 2, H = 4.6, INF = 65535;
+      // along: -4.33 (bottom) .. 4.25 (top). axis z = runs along z at x = fix
+      const stairs = [];
+      for (let lvl = 0; lvl < 3; lvl++) (lvl === 1 ? [-7.2, 7.2] : [-5, 5]).forEach(fix => stairs.push({ lvl, fix, z: lvl !== 1 }));
+      const at = (st, along, side = 0) => (st.z ? [st.fix + side, along] : [along, st.fix + side]);
+      const cell = v => Math.floor((v - O) / C);
+      const idx = (x, z) => { const i = cell(x), k = cell(z); return i < 0 || k < 0 || i >= N || k >= N ? -1 : k * N + i; };
+      const cx = i => O + ((i % N) + 0.5) * C, cz = i => O + (Math.floor(i / N) + 0.5) * C;
+      const block = [0, 1, 2, 3].map(fl => {
+        const y = fl * H, b = new Uint8Array(N * N);
+        for (let i = 0; i < N * N; i++) {
+          const x = cx(i), z = cz(i);
+          let solid = false, floor = fl === 0;
+          for (const c of nearColliders(x - 1, x + 1, z - 1, z + 1)) {
+            if (c.off) continue;
+            if (c.top > y + 0.55 && c.bottom < y + 2.2 && x > c.minX - 0.5 && x < c.maxX + 0.5 && z > c.minZ - 0.5 && z < c.maxZ + 0.5) { solid = true; break; }
+            if (Math.abs(c.top - y) < 0.3 && x > c.minX && x < c.maxX && z > c.minZ && z < c.maxZ) floor = true;
+          }
+          b[i] = solid || !floor ? 1 : 0;
+        }
+        return b;
+      });
+      const near = (fl, x, z) => {
+        const b = block[fl], i0 = idx(Math.max(-14.2, Math.min(14.2, x)), Math.max(-14.2, Math.min(14.2, z)));
+        if (!b[i0]) return i0;
+        let best = i0, bd = 1e9;
+        for (let dk = -6; dk <= 6; dk++) for (let di = -6; di <= 6; di++) {
+          const i = (i0 % N) + di, k = Math.floor(i0 / N) + dk;
+          if (i < 0 || k < 0 || i >= N || k >= N || b[k * N + i]) continue;
+          const d = di * di + dk * dk;
+          if (d < bd) { bd = d; best = k * N + i; }
+        }
+        return best;
+      };
+      const q = new Int32Array(N * N);
+      const flood = (fl, seeds, out) => {
+        const b = block[fl], D = out || new Uint16Array(N * N);
+        D.fill(INF);
+        let h = 0, n = 0;
+        seeds.forEach(i => { if (D[i] === INF) { D[i] = 0; q[n++] = i; } });
+        while (h < n) {
+          const i = q[h++], x = i % N, d = D[i] + 1;
+          if (x > 0 && !b[i - 1] && D[i - 1] === INF) { D[i - 1] = d; q[n++] = i - 1; }
+          if (x < N - 1 && !b[i + 1] && D[i + 1] === INF) { D[i + 1] = d; q[n++] = i + 1; }
+          if (i >= N && !b[i - N] && D[i - N] === INF) { D[i - N] = d; q[n++] = i - N; }
+          if (i < N * (N - 1) && !b[i + N] && D[i + N] === INF) { D[i + N] = d; q[n++] = i + N; }
+        }
+        return D;
+      };
+      const UP = [0, 1, 2].map(fl => flood(fl, stairs.filter(st => st.lvl === fl).map(st => near(fl, ...at(st, -5.1)))));
+      const DOWN = [0, 1, 2, 3].map(fl => (fl ? flood(fl, stairs.filter(st => st.lvl === fl - 1).map(st => near(fl, ...at(st, 5.3)))) : null));
+      const clear = (fl, x0, z0, x1, z1) => {
+        const b = block[fl], l = Math.hypot(x1 - x0, z1 - z0), n = Math.ceil(l / 0.3);
+        for (let k = 1; k <= n; k++) { const i = idx(x0 + ((x1 - x0) * k) / n, z0 + ((z1 - z0) * k) / n); if (i < 0 || b[i]) return false; }
+        return true;
+      };
+      // walk down the distance field, aim at the farthest point that is still a clear straight line
+      const follow = (fl, D, pos) => {
+        let i = idx(pos.x, pos.z), wp = null;
+        if (i < 0 || block[fl][i] || D[i] === INF) { i = near(fl, pos.x, pos.z); wp = [cx(i), cz(i)]; if (D[i] === INF) return null; if (Math.hypot(wp[0] - pos.x, wp[1] - pos.z) > 0.4) return wp; }
+        for (let k = 0; k < 14 && D[i] > 0; k++) {
+          let b = i, bd = D[i];
+          for (const o of [-1, 1, -N, N]) { const j = i + o; if (j >= 0 && j < N * N && D[j] < bd) { bd = D[j]; b = j; } }
+          if (b === i) break;
+          i = b;
+          if (wp && !clear(fl, pos.x, pos.z, cx(i), cz(i))) break;
+          wp = [cx(i), cz(i)];
+        }
+        return wp;
+      };
+      const stairOf = p => {
+        for (const st of stairs) {
+          const a = st.z ? p.z : p.x, l = (st.z ? p.x : p.z) - st.fix;
+          if (Math.abs(l) > 1.6 || a < -4.6 || a > 4.5) continue;
+          const h = st.lvl * H + Math.max(0, Math.min(H, ((a + 4.33) / 8.58) * H + 0.18));
+          if (Math.abs(p.y - h) < 0.95) return st; // the height check that was missing
+        }
+        return null;
+      };
+      const inside = p => Math.abs(p.x) < 14.4 && Math.abs(p.z) < 14.4;
+      const floorOf = y => Math.max(0, Math.min(3, Math.floor(y / H + 0.12)));
+      const chase = new Map(); // survivor -> { at, fl, D }
+      const chaseField = (t, fl) => {
+        let c = chase.get(t);
+        if (!c) chase.set(t, (c = { at: 0, fl: -1, D: new Uint16Array(N * N) }));
+        const now = performance.now();
+        if (c.fl !== fl || now - c.at > 250) { c.at = now; c.fl = fl; flood(fl, [near(fl, t.pos.x, t.pos.z)], c.D); }
+        return c.D;
+      };
+      // next point for a zombie inside the tower; undefined = not my job (use the ground routes), null = straight at the target
+      const wp = (zz, t) => {
+        const p = zz.pos;
+        zz.citSt = null;
+        zz.citFl = -1;
+        if (!inside(p)) return undefined;
+        const ts = inside(t.pos) ? stairOf(t.pos) : null, tf = inside(t.pos) || t.pos.y > 2.6 ? floorOf(t.pos.y) : 0;
+        const zs = stairOf(p), lane = Math.max(-0.45, Math.min(0.45, zz.flank * 0.45));
+        if (zs) {
+          const up = ts === zs ? t.pos.y > p.y : tf > zs.lvl, a = zs.z ? p.z : p.x;
+          if (ts !== zs || Math.abs(t.pos.y - p.y) > 0.9) {
+            zz.citSt = zs;
+            return at(zs, up ? Math.min(5.6, a + 1.8) : Math.max(-5.6, a - 1.8), lane);
+          }
+          return null;
+        }
+        const fl = floorOf(p.y);
+        zz.citFl = fl;
+        // target is standing on a staircase that touches my floor: walk to that end and climb/descend to them
+        const goUp = ts ? fl <= ts.lvl : tf > fl, goDown = ts ? fl > ts.lvl : tf < fl;
+        if (goUp || goDown) {
+          for (const st of stairs) {
+            if (st.lvl !== (goUp ? fl : fl - 1)) continue;
+            const a = st.z ? p.z : p.x, l = (st.z ? p.x : p.z) - st.fix;
+            if (Math.abs(l) < 1.1 && (goUp ? a < -4.4 && a > -6.2 : a > 4.3 && a < 6.4)) { zz.citSt = st; return at(st, goUp ? -3 : 3, lane); }
+          }
+          return follow(fl, goUp ? UP[fl] : DOWN[fl], p) || undefined;
+        }
+        if (!inside(t.pos)) return undefined;
+        if (clear(fl, p.x, p.z, t.pos.x, t.pos.z)) return null;
+        return follow(fl, chaseField(t, fl), p);
+      };
+      return { wp, stairs, at, block, idx, floorOf, inside, stairOf, H };
+    })() : null;
     // where to walk next: a point a few cells downhill, or null = walk straight at the target
     const flowWp = (zz, t) => {
+      if (CN) {
+        const w = CN.wp(zz, t);
+        if (w !== undefined) return w;
+      }
       if (!FF) return navStep(zz.pos, t.pos);
       if (map.venue === 'citadel') {
         const swp = citadelStairWp(zz.pos, t.pos.y);
@@ -14031,6 +14170,11 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     // 1.57× (1.78×). Now YOUR damage follows the zombies' real HP multiplier, so a zombie takes ~1.3× its base number of
     // hits from you on wave 1 (+0.12× per real wave). Never below the old ARMORY bonus; Rug Lords capped at 1.6× ARMORY
     // so boss fights stay boss fights. Zombie speed/damage/numbers are unchanged — the pressure stays, you just hit harder.
+    // 2026-12-22 Citadel: a zombie inside the tower that is not yet close to a human (6 m; 14 m when they're hurt or down) is left
+    // for YOU to see and shoot: built-in nests and squad hits on it are scaled down (NEST_IN / SQUAD_IN). Off in OVERWATCH and
+    // while every human is on floor 0-1 (zombies reach those floors anyway).
+    const SQUAD_IN = 0.35;
+    const citLoose = z => !!CN && !OW && CN.inside(z.pos) && fighters.some(f => !f.isBot && !f.dead && f.pos.y > 8.5) && !fighters.some(f => !f.isBot && !f.dead && Math.abs(f.pos.y - z.pos.y) < 2.5 && Math.hypot(f.pos.x - z.pos.x, f.pos.z - z.pos.z) < (f.downed || f.hp < 40 ? 14 : 6));
     const deskPlayerMul = zz => {
       const base = armoryMul();
       if (!DESK) return base;
@@ -14053,6 +14197,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       }
       if (chilled) dmg *= 1.8; // Cryo-EMP shatter multiplier!
       if (src && src.isBot && myKill(zz)) dmg *= 0.55; // leave the player's kills to the player (laptop)
+      if (src && src.isBot && !zz.def.boss && citLoose(zz)) dmg *= SQUAD_IN;
       if (DESK && src && src.isBot) dmg *= deskPlayerMul(zz) * (OW ? 1.5 : 1); // OVERWATCH defenders hit 1.5× harder. 2026-12-17: squad damage follows zombie HP like yours (bullets, rockets, nests)
       // ARMORY (2026-12-01 owner: "more powerful weapons"): your guns hit 15 % harder in zombie mode, +7 % per wave (+HVT/Overdrive/Double-DMG boosts!)
       if (src && src.isMe) dmg *= deskPlayerMul(zz) * (world.hvtBoostT > 0 ? 1.3 : 1) * (DESK && me.odT > 0 ? 1.25 : 1) * (DESK && world.dblDmgT > 0 ? 1.6 : 1);
@@ -14274,6 +14419,26 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         }
       }
       zz.noProg = (zz.noProg || 0) + dt;
+      if (CN && CN.inside(zz.pos)) {
+        // inside the tower "progress" = getting to your floor, not flat distance (the way up often leads away from you first)
+        const cf = CN.floorOf(zz.pos.y), tf = zz.target ? CN.floorOf(zz.target.pos.y) : cf;
+        if (cf !== zz.lastFl) { zz.lastFl = cf; zz.flT = 0; zz.noProg = 0; }
+        zz.flT = cf === tf ? 0 : (zz.flT || 0) + dt;
+        if (cf !== tf) zz.noProg = 0;
+        // safety net: 14 s on a wrong floor = jammed; move it to the next landing, but never in front of a human
+        if (zz.flT > 14 && !def.boss && zz.onGround) {
+          zz.flT = 8;
+          const upw = tf > cf, opts = CN.stairs.filter(st => st.lvl === (upw ? cf : cf - 1)), st = opts[Math.floor(Math.random() * opts.length)];
+          if (st) {
+            const [lx, lz] = CN.at(st, upw ? 5.4 : -5.2), ly = (upw ? cf + 1 : cf - 1) * CN.H;
+            const p0 = new THREE.Vector3(zz.pos.x, zz.pos.y + 1.2, zz.pos.z), p1 = new THREE.Vector3(lx, ly + 1.2, lz);
+            if (!fighters.some(f => !f.dead && !f.isBot && (hasLOS(p0, chestOf(f)) || hasLOS(p1, chestOf(f))))) {
+              zz.pos.set(lx, ly + 0.05, lz);
+              zz.vel.set(0, 0, 0);
+            }
+          }
+        }
+      }
       if (zz.hp < (zz.lastHp ?? zz.hp)) zz.noProg = 0;
       zz.lastHp = zz.hp;
       const t = zz.target && !zz.target.dead ? zz.target : null;
@@ -14438,13 +14603,23 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           }
         }
         // survivors camping a rooftop? zombies climb the wall after them
-        if (dy > 2 && zz.stuckT > 0.5 && zz.onGround && !def.boss) {
+        if (dy > 2 && zz.stuckT > 0.5 && zz.onGround && !def.boss && !(CN && CN.inside(zz.pos))) { // inside the Citadel there is a ceiling: use the stairs
           zz.vel.y = Math.sqrt(2 * 26 * (dy + 1.8));
           zz.stuckT = 0;
         }
       }
       if (frozen) { dx = 0; dz = 0; }
-      if (dx || dz) {
+      if (CN && zz.citFl >= 0 && !zz.wp && t && (dx || dz)) {
+        // fanning out / zig-zagging must not walk into a stairwell hole
+        const ci = CN.idx(zz.pos.x + dx, zz.pos.z + dz);
+        if (ci >= 0 && CN.block[zz.citFl][ci]) {
+          const l = Math.hypot(t.pos.x - zz.pos.x, t.pos.z - zz.pos.z) || 1;
+          dx = (t.pos.x - zz.pos.x) / l;
+          dz = (t.pos.z - zz.pos.z) / l;
+        }
+      }
+      const citRoute = CN && zz.wp && (zz.citSt || zz.citFl >= 0); // this route already avoids every wall
+      if ((dx || dz) && !citRoute) {
         const ux = dx, uz = dz;
         const look = zz.wp ? 1.2 : 2;
         if (zBlocked(zz.pos.x + ux * look, zz.pos.z + uz * look, zz.pos.y)) {
@@ -14485,6 +14660,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         zz.sepX = sx;
         zz.sepZ = sz;
       }
+      if (zz.citSt) { sx *= 0.35; sz *= 0.35; } // don't shove each other off the stairs
       if (zz.chargeT > 0 && !frozen) {
         // the charge: locked direction, high speed, knocks survivors aside, ends early on a wall
         zz.chargeT -= dt;
@@ -14522,7 +14698,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       }
       zz.vel.y -= (world.moonT > 0 ? 9 : 26) * dt;
       const ox = zz.pos.x, oz = zz.pos.z;
-      zz.onGround = moveBody(zz.pos, zz.vel, def.boss ? Math.min(1.6, 0.42 * zz.s * def.w) : Math.min(0.75, 0.42 * zz.s * def.w), dt);
+      zz.onGround = moveBody(zz.pos, zz.vel, def.boss ? Math.min(CN && CN.inside(zz.pos) ? 0.8 : 1.6, 0.42 * zz.s * def.w) : Math.min(0.75, 0.42 * zz.s * def.w), dt);
       const moved = Math.hypot(zz.pos.x - ox, zz.pos.z - oz);
       if ((dx || dz) && moved < spd * dt * 0.3) zz.stuckT += dt;
       else zz.stuckT = Math.max(0, zz.stuckT - dt);
