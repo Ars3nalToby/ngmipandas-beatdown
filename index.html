@@ -1889,11 +1889,13 @@ function flipShaders(on) {
 }
 // ink outline = the same geometry pushed out along its normals, drawn back-faces only, flat ink colour
 const FLIP_INK = new Map();
-function inkMat(t, vm = false) {
-  const k = t.toFixed(4) + (vm ? 'v' : '');
+function inkMat(t, vm = false, flagged = false) {
+  const k = t.toFixed(4) + (vm ? 'v' : '') + (flagged ? 'z' : '');
   if (FLIP_INK.has(k)) return FLIP_INK.get(k);
   const m = new THREE.MeshBasicMaterial({ color: FLIP.ink, side: THREE.BackSide, depthTest: true, depthWrite: true, fog: !vm });
-  m.onBeforeCompile = sh => { sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', `vec3 transformed = vec3( position ) + normal * ${t.toFixed(4)};`); };
+  m.onBeforeCompile = sh => {
+    sh.vertexShader = (flagged ? 'attribute float aNoInk;\n' : '') + sh.vertexShader.replace('#include <begin_vertex>', `vec3 transformed = (vec3( position ) + normal * ${t.toFixed(4)})${flagged ? ' * ( 1.0 - aNoInk )' : ''};`);
+  };
   m.customProgramCacheKey = () => 'ink' + k;
   m.userData.shared = true;
   FLIP_INK.set(k, m);
@@ -1951,7 +1953,7 @@ function addInk(root, t, vm = false) {
     if (!o.visible || !o.parent) return;
     if (o.isSkinnedMesh) {
       o.userData.ink = true;
-      const h = new THREE.SkinnedMesh(o.geometry, inkMat(t));
+      const h = new THREE.SkinnedMesh(o.geometry, inkMat(t, false, !!o.geometry.attributes.aNoInk));
       h.bind(o.skeleton, o.bindMatrix);
       h.position.copy(o.position);
       h.quaternion.copy(o.quaternion);
@@ -4159,14 +4161,151 @@ function bakeMeshes(list, matrixOf, ao = false) {
   if (list[0].raycast === noRay) out.raycast = noRay;
   return out;
 }
+// ---- 2026-12-22 FUSED PARTS (laptop FLIPSIDE only) ----
+// mergeStaticParts still needs one draw call per material setting, so a zombie, nest, bot or pickup cost 5-15 draw calls.
+// Here every untextured, opaque part of one moving piece shares ONE material: its colour, glow (emissive, or the flat colour
+// of an unlit part) and roughness/metalness live in the vertices. Same picture, 1 draw call per moving piece.
+const FUSE = FLIP_ART && !IS_TOUCH;
+const FUSE_MATS = new Map();
+const fuseShader = sh => {
+  sh.vertexShader = 'attribute vec3 aGlow;\nattribute vec2 aSurf;\nvarying vec3 vGlow;\nvarying vec2 vSurf;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvGlow = aGlow;\n\tvSurf = aSurf;');
+  sh.fragmentShader = 'varying vec3 vGlow;\nvarying vec2 vSurf;\n' + sh.fragmentShader
+    .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n\troughnessFactor = vSurf.x;\n\tmetalnessFactor = vSurf.y;')
+    .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\ttotalEmissiveRadiance += vGlow;');
+};
+function fuseMat(key, opts = {}) {
+  if (!FUSE_MATS.has(key)) {
+    const m = new THREE.MeshStandardMaterial({ vertexColors: true, ...opts });
+    m.onBeforeCompile = fuseShader;
+    m.customProgramCacheKey = () => 'fuse';
+    m.userData.shared = true;
+    FUSE_MATS.set(key, m);
+  }
+  return FUSE_MATS.get(key);
+}
+function fusable(o, keep) {
+  const m = o.material, g = o.geometry;
+  if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || o.children.length || o.renderOrder || !m || Array.isArray(m) || o.userData.isInk || o.userData.noFuse) return false;
+  if (keep && (keep.has(o) || keep.has(m))) return false;
+  if (o.onBeforeRender !== THREE.Object3D.prototype.onBeforeRender || !g.attributes.position || !g.attributes.normal || g.morphAttributes.position) return false;
+  if (!(m.isMeshStandardMaterial || m.isMeshBasicMaterial) || m.onBeforeCompile !== THREE.Material.prototype.onBeforeCompile) return false;
+  if (m.transparent || m.alphaTest || m.flatShading || m.wireframe || m.polygonOffset || m.stencilWrite || !m.depthTest || !m.depthWrite || !m.colorWrite || m.blending !== THREE.NormalBlending || m.side === THREE.BackSide) return false;
+  if (m.map || m.alphaMap || m.emissiveMap || m.normalMap || m.bumpMap || m.roughnessMap || m.metalnessMap || m.aoMap || m.lightMap || m.envMap || m.transmission) return false;
+  return !m.vertexColors || !!g.attributes.color;
+}
+// parts: [{ o, mx, extra }] -> growing arrays. `lift` = emissive the target material already adds by itself.
+const fuseN = new THREE.Vector3(), fuseV = new THREE.Vector3(), fuseNM = new THREE.Matrix3();
+function fusePush(A, o, mx, lift = null) {
+  const g = o.geometry, m = o.material, P = g.attributes.position, N = g.attributes.normal, C = m.vertexColors ? g.attributes.color : null;
+  const basic = m.isMeshBasicMaterial, c = m.color, e = basic ? null : m.emissive, ei = basic ? 0 : m.emissiveIntensity;
+  const flip = mx.determinant() < 0, n = P.count, src = g.index ? g.index.array : null, nI = src ? src.length : n;
+  fuseNM.getNormalMatrix(mx);
+  for (let side = 0; side < (m.side === THREE.DoubleSide ? 2 : 1); side++) {
+    const off = A.pos.length / 3;
+    for (let i = 0; i < n; i++) {
+      fuseV.fromBufferAttribute(P, i).applyMatrix4(mx);
+      fuseN.fromBufferAttribute(N, i).applyMatrix3(fuseNM).normalize();
+      if (side) fuseN.negate();
+      A.pos.push(fuseV.x, fuseV.y, fuseV.z);
+      A.nor.push(fuseN.x, fuseN.y, fuseN.z);
+      const r = c.r * (C ? C.getX(i) : 1), gg = c.g * (C ? C.getY(i) : 1), b = c.b * (C ? C.getZ(i) : 1);
+      if (basic) { A.col.push(0, 0, 0); A.glow.push(r, gg, b); } else { A.col.push(r, gg, b); A.glow.push(e.r * ei, e.g * ei, e.b * ei); }
+      if (lift) { const k = A.glow.length; A.glow[k - 3] -= lift.r; A.glow[k - 2] -= lift.g; A.glow[k - 1] -= lift.b; }
+      A.surf.push(basic ? 1 : m.roughness, basic ? 0 : m.metalness);
+    }
+    const back = flip !== (side === 1);
+    for (let i = 0; i < nI; i += 3) {
+      const a = src ? src[i] : i, b = src ? src[i + 1] : i + 1, d = src ? src[i + 2] : i + 2;
+      if (back) A.idx.push(off + a, off + d, off + b); else A.idx.push(off + a, off + b, off + d);
+    }
+  }
+}
+const fuseArrays = () => ({ pos: [], nor: [], col: [], glow: [], surf: [], idx: [] });
+function fuseGeo(A) {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(A.pos, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(A.nor, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(A.col, 3));
+  geo.setAttribute('aGlow', new THREE.Float32BufferAttribute(A.glow, 3));
+  geo.setAttribute('aSurf', new THREE.Float32BufferAttribute(A.surf, 2));
+  geo.setIndex(A.idx);
+  geo.computeBoundingSphere();
+  return geo;
+}
+// Collapse a model. Anything its userData points at (arms, head, muzzle, spinning barrels, heat material…) keeps moving on
+// its own; `rigid` = ignore those handles (a pickup on the floor never animates its inner parts). Run it AFTER addInk.
+function fuseParts(root, rigid = false) {
+  if (!FUSE || !root) return root;
+  const keep = new Set();
+  const scan = v => { if (!v || typeof v !== 'object') return; if (Array.isArray(v)) v.forEach(scan); else if (v.isObject3D || v.isMaterial) keep.add(v); };
+  if (!rigid) root.traverse(o => Object.values(o.userData || {}).forEach(scan));
+  root.traverse(o => { if (o.parent && o.onBeforeRender !== THREE.Object3D.prototype.onBeforeRender) { keep.add(o); keep.add(o.parent); } });
+  root.updateMatrixWorld(true);
+  const groups = new Map(), inv = new THREE.Matrix4();
+  const visit = (o, anchor) => {
+    if (o !== root && !o.visible && !keep.has(o)) return;
+    const a = o === root || keep.has(o) ? o : anchor;
+    if (o !== root && fusable(o, keep)) {
+      const k = o.material.fog === false ? 'nf' : 'f';
+      if (!groups.has(a)) groups.set(a, {});
+      (groups.get(a)[k] || (groups.get(a)[k] = [])).push(o);
+      return;
+    }
+    o.children.forEach(ch => visit(ch, a));
+  };
+  visit(root, root);
+  groups.forEach((byFog, anchor) => {
+    inv.copy(anchor.matrixWorld).invert();
+    Object.keys(byFog).forEach(k => {
+      const list = byFog[k];
+      if (list.length < 2) return;
+      const A = fuseArrays();
+      list.forEach(o => fusePush(A, o, new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld)));
+      const h = new THREE.Mesh(fuseGeo(A), fuseMat(k, { fog: k === 'f' }));
+      h.castShadow = h.receiveShadow = false;
+      if (list.every(o => o.raycast === noRay)) h.raycast = noRay;
+      h.userData.ink = true; // its outline shell was already made from the original parts
+      list.forEach(o => {
+        o.parent.remove(o);
+        if (!o.geometry.userData?.shared) o.geometry.dispose();
+      });
+      anchor.add(h);
+    });
+  });
+  return root;
+}
+// copy a finished model: shares geometry + materials, re-points the userData handles at the copy
+function cloneModel(tpl) {
+  const ud = tpl.userData;
+  tpl.userData = {};
+  const copy = tpl.clone(true);
+  tpl.userData = ud;
+  const src = [], dst = [];
+  tpl.traverse(o => src.push(o));
+  copy.traverse(o => dst.push(o));
+  dst.forEach((o, i) => { if (src[i].raycast === noRay) o.raycast = noRay; });
+  copy.userData = {};
+  Object.keys(ud).forEach(k => { const v = ud[k]; copy.userData[k] = v && v.isObject3D ? (dst[src.indexOf(v)] || v) : v; });
+  return copy;
+}
+const shareModel = tpl => {
+  tpl.traverse(o => {
+    if (o.geometry) o.geometry.userData.shared = true;
+    if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { m.userData.shared = true; });
+  });
+  return tpl;
+};
 // Bake a whole static map into a few draw calls. The original pieces stay (detached) in `solids`
 // so bullets and line-of-sight still test small boxes instead of one giant mesh.
 function mergeSceneStatic(scene, keepRefs) {
+  // 2026-12-22: on Final Citadel ~100 fixed boxes stayed separate only because an animated prop (radar, holo ring, pads) uses
+  // the same cached material. Those props move, their materials don't, so `soft` materials may be merged (laptop only).
+  const soft = new Set();
   const keep = new Set();
   const scan = (v, depth = 0) => {
     if (!v || typeof v !== 'object' || depth > 4) return;
     if (v.isMaterial) keep.add(v);
-    else if (v.isObject3D) v.traverse(c => { keep.add(c); if (c.material) keep.add(c.material); });
+    else if (v.isObject3D) v.traverse(c => { keep.add(c); if (c.material) (FUSE ? soft : keep).add(c.material); });
     else if (Array.isArray(v)) v.forEach(x => scan(x, depth + 1));
     else Object.values(v).forEach(x => scan(x, depth + 1));
   };
@@ -4201,7 +4340,7 @@ function mergeSceneStatic(scene, keepRefs) {
     if (o.isMesh) {
       if (FLIP_ART && o.material && !Array.isArray(o.material)) {
         const m = o.material;
-        if (!keep.has(m) && !recolored.has(m) && m.color && !m.userData.shared && !m.userData.noFlip) {
+        if (!keep.has(m) && !soft.has(m) && !recolored.has(m) && m.color && !m.userData.shared && !m.userData.noFlip) {
           recolored.add(m);
           m.color.setHex(flipHex(m.color.getHex(), 0.8));
         }
@@ -4248,7 +4387,7 @@ function mergeSceneStatic(scene, keepRefs) {
     geos.forEach(x => x.dispose());
     list.forEach(l => l.parent && l.parent.remove(l));
   });
-  return { before, after };
+  return { before, after, keep };
 }
 
 // Every panda of the same kind looks identical, so each kind is built (and baked) once and then
@@ -5636,6 +5775,74 @@ function skinZombie(src) {
   bones[1].rotation.z = ud.headTilt || 0;
   out.userData = { head: bones[1], headTilt: ud.headTilt || 0, arms: [bones[2], bones[3]], legs: [bones[4], bones[5]], limp: ud.limp, hang: ud.hang, skin: sk };
   return mergeStaticParts(out);
+}
+
+// 2026-12-22 (laptop): eyes, warts, tanks, crystals… used to ride on the bones as separate meshes, each with its own outline
+// (6-10 extra draw calls per zombie, never culled by the outline distance LOD). They now live inside the skinned mesh.
+function fuseZombie(out) {
+  const sk = out.userData.skin, geo = sk.geometry, bones = sk.skeleton.bones, inv = sk.skeleton.boneInverses, E = ZSKIN_MAT;
+  const lift = E.emissive.clone().multiplyScalar(E.emissiveIntensity);
+  const A = fuseArrays(), nV = geo.attributes.position.count;
+  const list = [];
+  bones.forEach((b, bi) => b.children.forEach(o => { if (fusable(o, null)) list.push([o, bi]); }));
+  const noInk = new Array(nV).fill(0), si = Array.from(geo.attributes.skinIndex.array), sw = Array.from(geo.attributes.skinWeight.array);
+  A.pos = Array.from(geo.attributes.position.array);
+  A.nor = Array.from(geo.attributes.normal.array);
+  A.col = Array.from(geo.attributes.color.array);
+  A.glow = new Array(nV * 3).fill(0);
+  for (let i = 0; i < nV; i++) A.surf.push(E.roughness, E.metalness);
+  A.idx = Array.from(geo.index.array);
+  list.forEach(([o, bi]) => {
+    o.updateMatrix();
+    if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+    const small = o.geometry.boundingSphere.radius * o.matrix.getMaxScaleOnAxis() * out.scale.x < 0.09; // same rule as addInk: tiny bits get no outline
+    const v0 = A.pos.length / 3;
+    fusePush(A, o, new THREE.Matrix4().copy(inv[bi]).invert().multiply(o.matrix), lift);
+    const v1 = A.pos.length / 3, half = o.material.side === THREE.DoubleSide ? v0 + (v1 - v0) / 2 : v1;
+    for (let i = v0; i < v1; i++) { noInk.push(small || i >= half ? 1 : 0); si.push(bi, 0, 0, 0); sw.push(1, 0, 0, 0); }
+    o.parent.remove(o);
+    if (!o.geometry.userData?.shared) o.geometry.dispose();
+  });
+  const g2 = fuseGeo(A);
+  g2.setAttribute('aNoInk', new THREE.Float32BufferAttribute(noInk, 1));
+  g2.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
+  g2.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
+  g2.boundingSphere.radius += 0.6;
+  geo.dispose();
+  sk.geometry = g2;
+  sk.material = fuseMat('zombie', { roughness: E.roughness, emissive: E.emissive, emissiveIntensity: E.emissiveIntensity });
+  return out;
+}
+// Building a zombie from ~60 parts takes milliseconds and used to happen in the middle of a horde. Each kind is now built
+// once (3 looks for the common ones) during the loading frame; a new zombie is just new bones around the shared body.
+const ZTPL = {};
+const zLooks = kind => (kind === 'walker' || kind === 'runner' ? 3 : 1);
+function warmZombieLooks(kind) {
+  const L = ZTPL[kind] || (ZTPL[kind] = []);
+  while (L.length < zLooks(kind)) L.push(shareModel(fuseZombie(buildZombieMesh(kind))));
+  return L;
+}
+function cloneZombie(kind) {
+  const L = warmZombieLooks(kind), T = L[Math.floor(Math.random() * L.length)], ud = T.userData, sk0 = ud.skin, src = sk0.skeleton.bones;
+  const def = ZOMBIE_KINDS[kind] || {};
+  const bones = src.map(b => { const n = new THREE.Bone(); n.position.copy(b.position); n.rotation.copy(b.rotation); n.scale.copy(b.scale); return n; });
+  for (let i = 1; i < bones.length; i++) bones[0].add(bones[i]);
+  src.forEach((b, i) => b.children.forEach(o => { if (!o.isBone) bones[i].add(o.clone()); })); // see-through or textured leftovers
+  const sk = new THREE.SkinnedMesh(sk0.geometry, sk0.material);
+  sk.add(bones[0]);
+  sk.bind(new THREE.Skeleton(bones, sk0.skeleton.boneInverses), sk0.bindMatrix);
+  const out = new THREE.Group();
+  out.rotation.order = 'YXZ';
+  out.scale.copy(T.scale);
+  out.add(sk);
+  const headTilt = (Math.random() - 0.5) * 0.45;
+  bones[1].rotation.z = headTilt;
+  out.userData = {
+    head: bones[1], headTilt, arms: [bones[2], bones[3]], legs: [bones[4], bones[5]], skin: sk,
+    limp: Math.random() < 0.4 ? 0.5 + Math.random() * 0.4 : 1,
+    hang: Math.random() < 0.35 && !def.shield && !def.cleave ? (Math.random() < 0.5 ? 0 : 1) : -1
+  };
+  return out;
 }
 
 function makeInkTexture() {
@@ -10484,7 +10691,48 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       stG.setAttribute('position', new THREE.BufferAttribute(sp, 3));
       scene.add(new THREE.Points(stG, new THREE.PointsMaterial({ color: 0xdfe8ff, size: 1.6, sizeAttenuation: false, fog: false, transparent: true, opacity: 0.85, depthWrite: false })));
     }
-    mergeSceneStatic(scene, [map.pads, map.anim, map.clouds, moonMeshMat, moonHaloMat]);
+    const mapKeep = mergeSceneStatic(scene, [map.pads, map.anim, map.clouds, moonMeshMat, moonHaloMat]).keep;
+    if (FUSE && scene.fog) {
+      // three.js r149 converts the fog colour again for every material, every frame: remember the answer until it changes
+      const fc = scene.fog.color, conv = fc.getRGB, memo = {};
+      fc.getRGB = (t, space) => {
+        if (memo.r !== fc.r || memo.g !== fc.g || memo.b !== fc.b || memo.s !== space) {
+          conv.call(fc, t, space);
+          Object.assign(memo, { r: fc.r, g: fc.g, b: fc.b, s: space, R: t.r, G: t.g, B: t.b });
+        }
+        t.r = memo.R;
+        t.g = memo.G;
+        t.b = memo.B;
+        return t;
+      };
+    }
+    if (FUSE) {
+      // 2026-12-22: three.js recomputed the position of ~2,500 objects every frame. The fixed map is positioned once here, and
+      // hidden things (far pickups, pooled FX, casings) are skipped until they are shown again.
+      scene.updateMatrixWorld(true);
+      scene.children.forEach(o => {
+        if (o.isLight || o.isCamera) return;
+        let moves = false;
+        o.traverse(c => { if (mapKeep.has(c)) moves = true; });
+        if (!moves) o.userData.still = true;
+      });
+      const plain = THREE.Object3D.prototype.updateMatrixWorld;
+      const walk = (o, force) => {
+        if (o.updateMatrixWorld !== plain) { o.updateMatrixWorld(force); return; } // cameras, skinned meshes, lights with targets
+        if (o.matrixAutoUpdate) o.updateMatrix();
+        if (o.matrixWorldNeedsUpdate || force) {
+          if (o.parent) o.matrixWorld.multiplyMatrices(o.parent.matrixWorld, o.matrix); else o.matrixWorld.copy(o.matrix);
+          o.matrixWorldNeedsUpdate = false;
+          force = true;
+        }
+        const ch = o.children;
+        for (let i = 0; i < ch.length; i++) if (ch[i].visible) walk(ch[i], force);
+      };
+      scene.updateMatrixWorld = () => {
+        const ch = scene.children;
+        for (let i = 0; i < ch.length; i++) if (ch[i].visible && !ch[i].userData.still) walk(ch[i], false);
+      };
+    }
     // 2026-12-16 PRO NIGHT ATMOSPHERE (desktop only): 1-draw-call rising battle embers (Citadel) / twilight fireflies (Brisbane/town)
     let emberSys = null;
     if (zombie && !IS_TOUCH) {
@@ -11264,6 +11512,28 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       return { m, v: new THREE.Vector3(), life: 0, bounced: 0 };
     });
     let shellIdx = 0;
+    // 2026-12-22 (laptop): flying casings are one instanced draw per colour instead of up to 40 (sh.m only carries the position)
+    const shellInst = FUSE ? [shellMat, shellRedMat].map(m => {
+      const im = new THREE.InstancedMesh(shellGeo, m, 40);
+      im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      im.frustumCulled = false;
+      im.raycast = noRay;
+      im.count = 0;
+      scene.add(im);
+      return im;
+    }) : null;
+    if (shellInst) shells.forEach(sh => scene.remove(sh.m));
+    const drawShells = () => {
+      if (!shellInst) return;
+      shellInst[0].count = shellInst[1].count = 0;
+      for (const sh of shells) {
+        if (!(sh.life > 0)) continue;
+        const im = shellInst[sh.m.material === shellRedMat ? 1 : 0];
+        sh.m.updateMatrix();
+        im.setMatrixAt(im.count++, sh.m.matrix);
+      }
+      shellInst.forEach(im => { if (im.count) im.instanceMatrix.needsUpdate = true; });
+    };
     const camRight = new THREE.Vector3(), camUp = new THREE.Vector3(), camFwd = new THREE.Vector3();
     const ejectShell = red => {
       const sh = shells[shellIdx++ % shells.length];
@@ -11311,17 +11581,23 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     flash.scale.set(0.35, 0.35, 1);
     const vmCache = new Map();
     let gunModel = null;
+    // first-person model of a gun (built once; laptops build them all while loading, so the first pick-up doesn't hitch)
+    const vmModel = (key, dual) => {
+      const ck = `${key}|${dual ? 1 : 0}`;
+      let g = vmCache.get(ck);
+      if (!g) {
+        g = makeGunModel(key, true, dual);
+        g.userData.vmScale = SHOOT_WEAPONS[key].vmScale || 0.72;
+        g.scale.setScalar(g.userData.vmScale);
+        if (FLIP_ART) addInk(g, 0.012, true);
+        fuseParts(g);
+        vmCache.set(ck, g);
+      }
+      return g;
+    };
     const equipModel = (key, dual = false) => {
       if (gunModel) vm.remove(gunModel);
-      const ck = `${key}|${dual ? 1 : 0}`;
-      gunModel = vmCache.get(ck);
-      if (!gunModel) {
-        gunModel = makeGunModel(key, true, dual);
-        gunModel.userData.vmScale = SHOOT_WEAPONS[key].vmScale || 0.72;
-        gunModel.scale.setScalar(gunModel.userData.vmScale);
-        if (FLIP_ART) addInk(gunModel, 0.012, true);
-        vmCache.set(ck, gunModel);
-      }
+      gunModel = vmModel(key, dual);
       vm.add(gunModel);
       gunModel.add(armGroup);
       armGroup.position.set(0.05, -0.2, 0.22);
@@ -11370,6 +11646,9 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         f.tag = makeTag(nm, color);
         mesh.add(f.tag.sprite);
         if (FLIP_ART) addInk(mesh, 0.03);
+        mesh.userData.gunHold = gun; // the gun is swapped later: keep it its own piece
+        mesh.userData.tagHold = [f.bubble, f.tag.sprite];
+        fuseParts(mesh);
         scene.add(mesh);
       }
       fighters.push(f);
@@ -11383,13 +11662,24 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       const i = fighters.indexOf(f);
       if (i >= 0) fighters.splice(i, 1);
     };
+    // guns in other pandas' hands: outlined + fused once per kind, then copied (swapping guns mid-fight costs nothing)
+    const handGuns = new Map();
+    const handGun = key => {
+      if (!FUSE) return makeGunModel(key, false);
+      if (!handGuns.has(key)) {
+        const g = makeGunModel(key, false);
+        addInk(g, 0.02);
+        handGuns.set(key, shareModel(fuseParts(g, true))); // nothing inside a held gun moves on its own
+      }
+      return cloneModel(handGuns.get(key));
+    };
     const swapGun = (holder, mesh, key) => {
       if (holder.gunKey === key) return;
       if (holder.gun) {
         mesh.userData.rightArmGroup.remove(holder.gun);
         disposeObj(holder.gun);
       }
-      holder.gun = makeGunModel(key, false);
+      holder.gun = handGun(key);
       holder.gun.rotation.y = Math.PI;
       if (holder.gun.userData.melee) holder.gun.rotation.set(-0.8, Math.PI, 0); // blade up, not down
       holder.gun.position.set(-0.05, 0.1, 0.55);
@@ -12268,7 +12558,12 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     const tg = (k, mk) => turGeo[k] || ((turGeo[k] = mk()).userData.shared = true, turGeo[k]);
     // 2026-12-02 owner: "make it more beautiful, it's so shit". M2 .50 cal on an M3 tripod behind a sandbag
     // half-ring, with a gun shield, finned barrel jacket, flash hider, ammo can + brass belt feeding in.
+    let turretTpl = null;
     const buildTurret = () => {
+      if (FUSE) return cloneModel(turretTpl || (turretTpl = shareModel(fuseParts(buildTurretFresh()))));
+      return buildTurretFresh();
+    };
+    const buildTurretFresh = () => {
       const g = new THREE.Group();
       const cyl = (r0, r1, h, m, x, y, z, rx = 0, rz = 0, par = g, seg = 10) => {
         const o = new THREE.Mesh(tg(`c${r0}|${r1}|${h}|${seg}`, () => new THREE.CylinderGeometry(r0, r1, h, seg)), m);
@@ -13062,7 +13357,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     const corpses = [];
     const takeZMesh = kind => {
       const pl = zPool[kind] || (zPool[kind] = []);
-      const m = pl.pop() || buildZombieMesh(kind);
+      const m = pl.pop() || (FUSE ? cloneZombie(kind) : buildZombieMesh(kind));
       if (FLIP_ART && !m.userData.inked) addInk(m, 0.034);
       if (m.userData.ink) m.userData.ink.visible = true;
       zXray(m, false); // a recycled body never comes back tinted
@@ -14659,6 +14954,36 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       colliders.push(col);
       return { i, x, z, m, col, btype, hp: 30, dead: false, respawn: 0 };
     }) : [];
+    // 2026-12-22 (laptop): all barrels of a type are one instanced draw call (32 barrels were 64). `b.m` stays as the invisible
+    // hit target for bullets; showBarrel() is the only thing that shows/hides one.
+    const barrelInst = {};
+    if (FUSE) {
+      const one = new THREE.Matrix4();
+      ['fuel', 'cryo', 'cluster'].forEach(tp => {
+        const list = barrels.filter(b => b.btype === tp);
+        if (!list.length) return;
+        const A = fuseArrays(), band = list[0].m.children[0];
+        band.updateMatrix();
+        fusePush(A, { geometry: list[0].m.geometry, material: list[0].m.material }, one);
+        fusePush(A, band, band.matrix);
+        const im = new THREE.InstancedMesh(fuseGeo(A), fuseMat('f', { fog: true }), list.length);
+        im.frustumCulled = false;
+        im.raycast = noRay;
+        scene.add(im);
+        barrelInst[tp] = im;
+        list.forEach((b, k) => { b.k = k; b.m.updateMatrixWorld(true); });
+      });
+    }
+    const barrelM = new THREE.Matrix4();
+    const showBarrel = (b, on) => {
+      const im = barrelInst[b.btype];
+      if (!im) { b.m.visible = on; return; }
+      b.m.visible = false;
+      if (on) barrelM.makeTranslation(b.x, 0.65, b.z); else barrelM.makeScale(0, 0, 0);
+      im.setMatrixAt(b.k, barrelM);
+      im.instanceMatrix.needsUpdate = true;
+    };
+    barrels.forEach(b => showBarrel(b, true));
     const pendingBoom = [];
     // Pooled napalm burning ground patches & mini-cluster bomblets (DESK)
     const firePatches = [];
@@ -14678,7 +15003,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
     const detonateBarrel = (b, owner, auth) => {
       if (!b || b.dead) return;
       b.dead = true;
-      b.m.visible = false;
+      showBarrel(b, false);
       b.col.off = true;
       b.respawn = DESK ? (CITADEL ? 18 : 20) : 45; // laptop: barrels come back faster for chain-reaction fun
       const si = solids.indexOf(b.m);
@@ -14767,7 +15092,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         if (fighters.some(f => Math.hypot(f.pos.x - b.x, f.pos.z - b.z) < 2) || zombies.some(o => Math.hypot(o.pos.x - b.x, o.pos.z - b.z) < 2)) return;
         b.dead = false;
         b.hp = 30;
-        b.m.visible = true;
+        showBarrel(b, true);
         b.col.off = false;
         solids.push(b.m);
       });
@@ -18563,7 +18888,13 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       patty: new THREE.MeshStandardMaterial({ color: 0x5b2e16, roughness: 0.9 }),
       lettuce: new THREE.MeshStandardMaterial({ color: 0x65a30d, roughness: 0.8 })
     };
+    const pickupTpl = new Map();
     const pickupModel = kind => {
+      if (!FUSE) return pickupModelFresh(kind);
+      if (!pickupTpl.has(kind)) pickupTpl.set(kind, shareModel(fuseParts(pickupModelFresh(kind), true)));
+      return cloneModel(pickupTpl.get(kind));
+    };
+    const pickupModelFresh = kind => {
       const g = new THREE.Group();
       const B = (w, h, d, m, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); g.add(o); return o; };
       const C = (r0, r1, h, m, y = 0, seg = 14) => { const o = new THREE.Mesh(new THREE.CylinderGeometry(r0, r1, h, seg), m); o.position.y = y; g.add(o); return o; };
@@ -18627,11 +18958,32 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       ring.position.y = 0.05;
       const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.75, 0.3, 16), new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.5 }));
       ped.position.y = 0.15;
-      grp.add(icon, ring, ped);
+      grp.add(icon);
+      if (!FUSE) grp.add(ring, ped);
       grp.position.set(x, py, z);
       scene.add(grp);
       return { x, y: py, z, kind, grp, icon, t: 0, ph: Math.random() * 6 };
     });
+    // 2026-12-22 (laptop): all pickup pedestals = 1 draw, all glowing rings = 1 draw (were 2 per pickup)
+    let pedInst = null, pedRing = null;
+    const pedM = new THREE.Matrix4();
+    const showPed = (i, on) => {
+      const p = pickups[i];
+      if (!pedInst || p.pedOn === on) return;
+      p.pedOn = on;
+      if (on) pedM.makeTranslation(p.x, p.y, p.z); else pedM.makeScale(0, 0, 0);
+      pedInst.setMatrixAt(i, pedM);
+      pedRing.setMatrixAt(i, pedM);
+      pedInst.instanceMatrix.needsUpdate = pedRing.instanceMatrix.needsUpdate = true;
+    };
+    if (FUSE && pickups.length) {
+      pedInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.6, 0.75, 0.3, 16).translate(0, 0.15, 0), new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.5 }), pickups.length);
+      pedRing = new THREE.InstancedMesh(new THREE.RingGeometry(0.75, 1.0, 28).rotateX(-Math.PI / 2).translate(0, 0.05, 0), new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, transparent: true, opacity: 0.9 }), pickups.length);
+      const pc = new THREE.Color();
+      pickups.forEach((p, i) => pedRing.setColorAt(i, pc.set(SHOOT_PICKUPS[p.kind].color)));
+      [pedInst, pedRing].forEach(im => { im.frustumCulled = false; im.raycast = noRay; scene.add(im); });
+      pickups.forEach((p, i) => { p.pedOn = null; showPed(i, true); });
+    }
 
     // ---------- input ----------
     const keys = {};
@@ -19146,10 +19498,12 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         const put = o => { o.position.copy(at); scene.add(o); tmp.push(o); return o; };
         const zm = [];
         if (zombie) ZKIND_IDS.forEach(k => { const m = takeZMesh(k); m.position.copy(at); zm.push([k, m]); });
+        if (zombie && FUSE) ZKIND_IDS.forEach(warmZombieLooks);
         if (zm.length) zXray(zm[0][1], true, false);
         if (zombie) put(buildTurret());
         const op = null;
-        Object.keys(SHOOT_WEAPONS).forEach(k => put(makeGunModel(k, false)));
+        Object.keys(SHOOT_WEAPONS).forEach(k => { if (FUSE) { handGun(k); vmModel(k, false); } else put(makeGunModel(k, false)); });
+        if (FUSE) { put(handGun('gatling')); vmModel('rpg', true); }
         const bm = takeBoom();
         bm.ring.position.copy(at);
         bm.glow.position.copy(at);
@@ -19184,8 +19538,21 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
           const avg = perf.acc / Math.max(1, perf.n);
           const lo = IS_TOUCH ? 1 / 42 : 1 / 48;
           if (perf.warm > 0) perf.warm -= perf.t;
-          else if (avg > lo && perf.pr > perf.min) setPR(Math.max(perf.min, perf.pr - 0.15));
-          else if (avg < 1 / 57 && perf.pr < perf.max) setPR(Math.min(perf.max, perf.pr + 0.1));
+          else if (avg > lo && perf.pr > perf.min) {
+            // 2026-12-22: every resolution change re-allocates the whole picture (a visible hitch). If a raise didn't hold, wait
+            // longer before trying again (10 s, 20 s, 40 s… max 2 min) instead of see-sawing every second.
+            if (FUSE && perf.upAt && now - perf.upAt < 8000) perf.wait = Math.min(120000, (perf.wait || 5000) * 2);
+            perf.good = 0;
+            perf.dnAt = now;
+            setPR(Math.max(perf.min, perf.pr - 0.15));
+          } else if (avg < 1 / 57 && perf.pr < perf.max) {
+            perf.good = (perf.good || 0) + 1;
+            if (!FUSE || (perf.good >= 3 && now - (perf.dnAt || 0) > (perf.wait || 0))) {
+              perf.good = 0;
+              perf.upAt = now;
+              setPR(Math.min(perf.max, perf.pr + 0.1));
+            }
+          } else perf.good = 0;
           if (perf.warm <= 0) perf.slow = avg > (IS_TOUCH ? 1 / 42 : 1 / 46) ? true : avg < (IS_TOUCH ? 1 / 52 : 1 / 53) ? false : perf.slow;
           fxSlow = perf.slow;
           perf.fps = Math.round(1 / Math.max(0.001, avg));
@@ -19670,6 +20037,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         let tradeTaken = false;
         me.swapKind = null;
         pickups.forEach((p, pi) => {
+          if (pedInst) showPed(pi, p.grp.visible && p.near !== false);
           if (p.t > 0) {
             p.t -= dt;
             if (p.t <= 0) p.grp.visible = true;
@@ -19956,6 +20324,7 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
         }
         if (sh.life <= 0) sh.m.visible = false;
       });
+      drawShells();
       muzzleLight.intensity *= Math.exp(-dt * 30);
       vmMuzzleLight.intensity *= Math.exp(-dt * 30);
       if (gunModel && gunModel.userData.heatMat) {
@@ -20461,6 +20830,14 @@ function ShootoutGame({ cls, name, room, fillBots, gfx, onExit, onAgain, variant
       medGlowTex.dispose();
       fxBasePlane.dispose();
       gibGeo.dispose();
+      if (FUSE) {
+        const free = o => o.traverse(c => { if (c.geometry) c.geometry.dispose(); });
+        Object.values(ZTPL).forEach(L => L.forEach(free));
+        handGuns.forEach(free);
+        pickupTpl.forEach(free);
+        if (turretTpl) free(turretTpl);
+        FUSE_MATS.forEach(m => m.dispose());
+      }
       disposeObj(vmScene);
       disposeObj(scene);
       if (gunEnvRT) { gunEnvRT.dispose(); gunEnvRT = null; }
