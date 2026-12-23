@@ -190,6 +190,7 @@ Record every decided `OPEN` item here with a date, then update the section above
 
 | Date | Decision |
 |---|---|
+| 2026-12-23 | Laptop zombies: every run is a different build (perks, 1 of 3 per wave, no pause), a daily challenge that is identical worldwide with a share picture, and an AI director that adds pressure when the squad is bored and gives it air when it is dying. New Rug Lord. Every weapon hits harder. Clips are recorded in HD |
 | 2026-12-23 | Laptop: the squad carries the best guns but hits far-away zombies weaker, so they reach the player; vest MK2 (200, 75 %, mends to half, shock ring when it breaks); a pile-on can't land all its hits at once. |
 | 2026-12-23 | Music must never stop or restart mid-fight: changes land on bar lines, loading is played through. Squad on Citadel walks the stairs, dodges, spreads fire, and a fallen bot returns after 25 s |
 | 2026-12-22 | Final Citadel (laptop): zombies must actually reach the floor you stand on. Built-in nests and squad go easy on zombies inside the tower while you are on floor 2 / the roof, until they get close to you |
